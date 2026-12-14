@@ -16,8 +16,23 @@ impl LayoutEngine {
     objects: &[Option<Size>],
   ) -> LayoutResult {
     #[cfg(feature = "markdown")]
-    if let Some(styled) = self.styled_input_styles(state, style, objects) {
-      return self.layout_decorated_input(glyph_engine, state, style, constraints, styled, padding);
+    {
+      // A document that runs right to left has what its paragraphs draw round their text at the right: it is laid
+      // out from the left with its alignment on the other side, and mirrored when it is whole.
+      let mirrored = self.starts_at_right() && state.overflow() == TextInputOverflow::Multiline && state.wraps_lines();
+      let turned;
+      let style = if mirrored {
+        turned = TextStyle {
+          text_align: style.text_align.other_side(),
+          ..style.clone()
+        };
+        &turned
+      } else {
+        style
+      };
+      if let Some(styled) = self.styled_input_styles(state, style, objects) {
+        return self.layout_decorated_input(glyph_engine, state, style, constraints, styled, padding, mirrored);
+      }
     }
     #[cfg(not(feature = "markdown"))]
     let _ = objects;
@@ -49,7 +64,7 @@ impl LayoutEngine {
     // can never reach them. Single-line (Scroll) inputs never wrap, but aligned
     // text still needs the finite content width so caret/selection geometry
     // follows centered or right-aligned glyphs.
-    let caret_width = if wraps || display_style.text_align != crate::layout::text_style::TextAlign::Left {
+    let caret_width = if wraps || !display_style.text_align.starts_at_left() {
       width
     } else {
       f32::MAX

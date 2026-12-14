@@ -518,12 +518,20 @@ impl LayoutEngine {
         if let Some(color) = look.color.as_ref().and_then(|color| color.resolve(&palette)) {
           text.color = color;
         }
-        let align = match align {
+        let said = align;
+        let align = match said {
           crate::components::styled_text::CellAlign::Start | crate::components::styled_text::CellAlign::Left => {
             crate::layout::text_style::TextAlign::Left
           }
           crate::components::styled_text::CellAlign::Center => crate::layout::text_style::TextAlign::Center,
           crate::components::styled_text::CellAlign::Right => crate::layout::text_style::TextAlign::Right,
+        };
+        // A document that runs right to left is mirrored when it is laid out: a cell that says a side is given
+        // the other one, which is the one it says once turned over, and one at its start is laid out at the left
+        // as ever, and ends up at the right.
+        let align = match (said, self.starts_at_right()) {
+          (crate::components::styled_text::CellAlign::Start, _) | (_, false) => align,
+          (_, true) => align.other_side(),
         };
         text.text_align = align;
         let resolve = |color: &crate::node::TextColor| color.resolve(&palette);

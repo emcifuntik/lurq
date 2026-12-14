@@ -14,7 +14,7 @@ use std::{
 
 use lurq::{
   app::{App, Tree},
-  layout::layout_result::LayoutResult,
+  layout::{Direction, layout_result::LayoutResult},
   node::ElementRef,
 };
 
@@ -78,7 +78,13 @@ fn laid(element: ElementRef<'_>, layout: &LayoutResult, x: f32, y: f32) -> Laid 
 /// The gallery on `route` in a window `width` wide, laid out until it is settled, and once more a moment later:
 /// what moves for ever (the bar of a progress with no value) is somewhere else then.
 fn gallery(route: &str, width: u32) -> [Laid; 2] {
+  gallery_in(route, width, Direction::Ltr)
+}
+
+/// [`gallery`] in an app that runs in `direction`.
+fn gallery_in(route: &str, width: u32, direction: Direction) -> [Laid; 2] {
   let mut app = App::new();
+  app.set_direction(direction);
   let mut tree = Tree::new();
   tree.resize(width, HEIGHT);
   crate::pages::engine::prepare(&mut tree);
@@ -372,6 +378,42 @@ fn nothing_runs_past_its_box_in_a_narrow_window() {
     "{} run past their boxes in a narrow window:\n{}",
     lines.len(),
     lines.join("\n")
+  );
+}
+
+/// Every page in an app that runs right to left, at a desktop's width: it is built and laid out, and what it
+/// lays out has a size. What a page looks like there is not judged here; a page that cannot be laid out at all
+/// (a size that turns negative, an index that a mirrored place breaks) fails, by its name.
+#[test]
+fn every_page_is_laid_out_right_to_left() {
+  let only = only();
+  let mut failed = Vec::new();
+  for page in PAGES {
+    if only
+      .as_ref()
+      .is_some_and(|only| !only.iter().any(|named| named == page.path))
+    {
+      continue;
+    }
+    let laid = std::panic::catch_unwind(|| {
+      let [root, _] = gallery_in(page.path, WIDE, Direction::Rtl);
+      (root.width, root.height)
+    });
+    match laid {
+      Ok((width, height)) if width > 0.0 && height > 0.0 => {}
+      Ok(size) => failed.push(format!("{}: laid out at {size:?}", page.path)),
+      Err(_) => failed.push(format!("{}: panicked", page.path)),
+    }
+  }
+  assert!(
+    failed.is_empty(),
+    "{} pages are not laid out right to left:
+{}",
+    failed.len(),
+    failed.join(
+      "
+"
+    )
   );
 }
 

@@ -26,6 +26,7 @@ mod box_shadow;
 mod box_shadow_math;
 mod column;
 mod constraints;
+mod direction;
 mod drop_outside;
 mod edge_cases;
 mod ellipsis_fit;

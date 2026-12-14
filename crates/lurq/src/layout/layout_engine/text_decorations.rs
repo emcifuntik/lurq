@@ -96,7 +96,7 @@ impl LayoutEngine {
     let Some(TextLayoutOutput::Text(output)) = result.text_layout.as_deref() else {
       return;
     };
-    let style = style.resolve(&self.typography.borrow(), &self.palette.borrow());
+    let style = self.text_by_side(node, style.resolve(&self.typography.borrow(), &self.palette.borrow()));
     if style.underline.is_none() && style.strikethrough.is_none() {
       return;
     }

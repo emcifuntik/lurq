@@ -13,8 +13,6 @@ use lurq::{
   router::{RouterHandle, Routes},
 };
 
-use crate::support::run_pass;
-
 #[derive(lurq::DevtoolsInspectable)]
 struct SharedRouter(Arc<Mutex<Option<RouterHandle>>>);
 
@@ -215,14 +213,35 @@ impl Component for Root {
 }
 
 fn setup() -> (Tree, RouterHandle) {
+  setup_in(lurq::layout::Direction::Ltr)
+}
+
+fn setup_in(direction: lurq::layout::Direction) -> (Tree, RouterHandle) {
   let router_out = Arc::new(Mutex::new(None));
   let mut app = App::new();
+  app.set_direction(direction);
   let mut tree = Tree::new();
   tree.resize(400, 800);
   tree.mount_root::<Root>(&mut app, SharedRouter(router_out.clone()));
+  // The app is kept as long as the test: every pass of the tree is its own.
+  APPS.with(|apps| apps.borrow_mut().push(app));
   run_pass(&mut tree);
   let router = router_out.lock().unwrap().clone().unwrap();
   (tree, router)
+}
+
+thread_local! {
+  /// The app of this test's tree, the last one set up.
+  static APPS: std::cell::RefCell<Vec<App>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A pass of `tree` as the pass of the app it was set up in: it is laid out in that app's direction. A tree
+/// mounted by a test itself has a pass with an app of its own, as `support::run_pass` gives.
+fn run_pass(tree: &mut Tree) {
+  APPS.with(|apps| match apps.borrow_mut().last_mut() {
+    Some(app) => crate::support::run_pass_in(tree, app),
+    None => crate::support::run_pass(tree),
+  })
 }
 
 thread_local! {
@@ -324,13 +343,34 @@ fn a_screen_reads_the_params_of_its_own_entry() {
 
 /// A finger lands at the left edge and goes `to` logical pixels across before it lifts.
 fn swipe_from_the_left_edge(tree: &mut Tree, to: f32) {
-  tree.touch_event(1, TouchPhase::Start, 2.0, 300.0, None);
+  swipe_across(tree, 2.0, to);
+}
+
+/// A finger lands `from` across the window and goes `by` logical pixels before it lifts.
+fn swipe_across(tree: &mut Tree, from: f32, by: f32) {
+  tree.touch_event(1, TouchPhase::Start, from, 300.0, None);
   for step in 1..=10 {
-    tree.touch_event(1, TouchPhase::Move, 2.0 + to * step as f32 / 10.0, 300.0, None);
+    tree.touch_event(1, TouchPhase::Move, from + by * step as f32 / 10.0, 300.0, None);
   }
   std::thread::sleep(Duration::from_millis(150));
-  tree.touch_event(1, TouchPhase::Move, 2.0 + to, 300.0, None);
-  tree.touch_event(1, TouchPhase::End, 2.0 + to, 300.0, None);
+  tree.touch_event(1, TouchPhase::Move, from + by, 300.0, None);
+  tree.touch_event(1, TouchPhase::End, from + by, 300.0, None);
+}
+
+#[test]
+fn right_to_left_a_finger_from_the_right_edge_takes_the_top_screen_back() {
+  let (mut tree, router) = setup_in(lurq::layout::Direction::Rtl);
+  router.push("/second");
+  settle(&mut tree);
+  // The left edge is not where the screen under is.
+  swipe_from_the_left_edge(&mut tree, 300.0);
+  settle(&mut tree);
+  assert_eq!(router.path().get_untracked(), "/second");
+
+  swipe_across(&mut tree, 398.0, -300.0);
+  settle(&mut tree);
+  assert_eq!(router.path().get_untracked(), "/first");
+  assert!(shows(&mut tree, "first screen"));
 }
 
 #[test]

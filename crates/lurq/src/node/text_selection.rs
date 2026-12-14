@@ -167,8 +167,9 @@ pub(crate) struct ParagraphCarets {
 
 impl ParagraphCarets {
   /// The carets of a paragraph's laid-out rows; `text` is the paragraph's
-  /// text, which its glyphs index.
-  pub(crate) fn new(text: &str, layouts: &[cosmic_text::LayoutLine]) -> Self {
+  /// text, which its glyphs index, and `empty_x` where a row of it with no
+  /// glyph has its caret.
+  pub(crate) fn new(text: &str, layouts: &[cosmic_text::LayoutLine], empty_x: f32) -> Self {
     let count = layouts.iter().map(|line| (line.glyphs.len() * 2).max(1)).sum();
     let mut positions = Vec::with_capacity(count);
     let mut runs = Vec::with_capacity(layouts.len());
@@ -177,7 +178,7 @@ impl ParagraphCarets {
       if line.glyphs.is_empty() {
         positions.push(CaretPosition {
           index: 0,
-          x: 0.0,
+          x: empty_x,
           y: 0.0,
         });
       }

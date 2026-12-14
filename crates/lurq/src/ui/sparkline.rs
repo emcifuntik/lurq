@@ -185,6 +185,11 @@ impl Sparkline {
   /// Builds the sparkline in `theme`. Converting a sparkline into an element does this in the theme of what is
   /// being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    crate::ui::theme::held_left_to_right(|| self.build_as_written(theme))
+  }
+
+  fn build_as_written(self, theme: &Theme) -> Element {
     let view = self.view(theme);
     match theme.renderer::<Sparkline>() {
       Some(renderer) => renderer(view),

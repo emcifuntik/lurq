@@ -87,7 +87,11 @@ impl DragScroll {
     };
     let across = if scrolls_x(self.direction) {
       let most = (self.state.content_width() - self.state.viewport_width()).max(0.0);
-      toward(axis_speed(into_band(pointer.0, x, width)), self.state.scroll_x(), most)
+      toward(
+        axis_speed(into_band(pointer.0, x, width)),
+        self.state.scroll_left(),
+        most,
+      )
     } else {
       0.0
     };
@@ -282,9 +286,9 @@ impl Tree {
     }
     let seconds = elapsed.as_secs_f32();
     let state = scroll.state.clone();
-    let previous = (state.scroll_x(), state.scroll_y());
-    state.scroll_by_with_overflow(vx * seconds, vy * seconds);
-    if (state.scroll_x(), state.scroll_y()) == previous {
+    let previous = (state.scroll_left(), state.scroll_y());
+    state.scroll_sideways_by_with_overflow(vx * seconds, vy * seconds);
+    if (state.scroll_left(), state.scroll_y()) == previous {
       return;
     }
     let held = scroll.target_id;
@@ -393,10 +397,10 @@ impl Tree {
     let seconds = elapsed.as_secs_f32();
     let state = autoscroll.state.clone();
     let (x, y) = autoscroll.pointer;
-    let previous = (state.scroll_x(), state.scroll_y());
+    let previous = (state.scroll_left(), state.scroll_y());
     let previous_max_scroll_y = (state.content_height() - state.viewport_height()).max(0.0);
-    state.scroll_by_with_overflow(vx * seconds, vy * seconds);
-    if (state.scroll_x(), state.scroll_y()) == previous {
+    state.scroll_sideways_by_with_overflow(vx * seconds, vy * seconds);
+    if (state.scroll_left(), state.scroll_y()) == previous {
       return;
     }
     let Some(target_id) = self

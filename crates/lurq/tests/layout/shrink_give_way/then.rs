@@ -19,8 +19,18 @@ fn line() -> Row {
         .shrink_then(2, ShrinkLimit::MinSize)
         .min_width(48.0),
     )
-    .child(Rect::new(400.0, LINE_HEIGHT).flex_shrink(1.0).shrink_order(1).min_width(100.0))
-    .child(Rect::new(50.0, LINE_HEIGHT).flex_shrink(1.0).shrink_order(3).min_width(20.0))
+    .child(
+      Rect::new(400.0, LINE_HEIGHT)
+        .flex_shrink(1.0)
+        .shrink_order(1)
+        .min_width(100.0),
+    )
+    .child(
+      Rect::new(50.0, LINE_HEIGHT)
+        .flex_shrink(1.0)
+        .shrink_order(3)
+        .min_width(20.0),
+    )
 }
 
 fn widths_at(short_by: f32) -> Vec<f32> {
@@ -59,7 +69,12 @@ fn a_second_order_not_after_the_first_is_one_step_to_the_lower_floor() {
         .shrink_then(0, ShrinkLimit::MinSize)
         .min_width(48.0),
     )
-    .child(Rect::new(400.0, LINE_HEIGHT).flex_shrink(1.0).shrink_order(2).min_width(100.0));
+    .child(
+      Rect::new(400.0, LINE_HEIGHT)
+        .flex_shrink(1.0)
+        .shrink_order(2)
+        .min_width(100.0),
+    );
   let (_, layout) = layout_once(row, 700.0 - 200.0, LINE_HEIGHT);
   assert_eq!(child_widths(&layout), [100.0, 400.0]);
 }
@@ -79,9 +94,12 @@ fn nested() -> Row {
         .min_width(48.0),
     )
     .child(Rect::new(50.0, LINE_HEIGHT));
-  Row::new()
-    .child(group)
-    .child(Rect::new(400.0, LINE_HEIGHT).flex_shrink(1.0).shrink_order(1).min_width(100.0))
+  Row::new().child(group).child(
+    Rect::new(400.0, LINE_HEIGHT)
+      .flex_shrink(1.0)
+      .shrink_order(1)
+      .min_width(100.0),
+  )
 }
 
 // Issue #351: the first floor of a line that gives way in two steps is its content at its children's first floors,
@@ -95,7 +113,11 @@ fn a_lines_first_floor_is_its_content_before_any_second_step_in_it() {
   };
   assert_eq!(widths_at(100.0), (vec![250.0, 400.0], 200.0));
   assert_eq!(widths_at(160.0), (vec![190.0, 400.0], 140.0), "at its first floor");
-  assert_eq!(widths_at(460.0), (vec![190.0, 100.0], 140.0), "the later order gives way");
+  assert_eq!(
+    widths_at(460.0),
+    (vec![190.0, 100.0], 140.0),
+    "the later order gives way"
+  );
   assert_eq!(widths_at(500.0), (vec![150.0, 100.0], 100.0), "then its second step");
   assert_eq!(widths_at(552.0), (vec![98.0, 100.0], 48.0), "down to its last floor");
 }
@@ -108,7 +130,11 @@ fn a_lines_content_counts_the_marker_of_what_it_can_drop() {
   // On the other axis between the two lines, as a tab strip holds its list: the outer line does not collapse it.
   let list = Row::new()
     .child(Rect::new(100.0, LINE_HEIGHT))
-    .child(Rect::new(80.0, LINE_HEIGHT).flex_shrink(1.0).shrink_limit(ShrinkLimit::Drop))
+    .child(
+      Rect::new(80.0, LINE_HEIGHT)
+        .flex_shrink(1.0)
+        .shrink_limit(ShrinkLimit::Drop),
+    )
     .child(Row::new().drop_marker(true).child(Rect::new(30.0, LINE_HEIGHT)));
   let row = Row::new()
     .child(

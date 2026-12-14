@@ -107,9 +107,43 @@ impl InputWords {
     ])
   }
 
-  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`); of any other, English.
+  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`, `ar`, `he`); of any other, English.
   pub fn for_language(language: &str) -> Self {
     match language {
+      "ar" => Self::of([
+        "التوقيع",
+        "الزاوية",
+        "وقّع فوق الخط",
+        "موقَّع",
+        "غير موقَّع",
+        "تراجع",
+        "مسح",
+        "المتاح",
+        "المحدَّد",
+        "تحديد الكل",
+        "إضافة",
+        "إزالة",
+        "لا توجد عناصر",
+        "لا توجد خيارات",
+        "جارٍ التحميل",
+      ]),
+      "he" => Self::of([
+        "חתימה",
+        "זווית",
+        "יש לחתום מעל הקו",
+        "נחתם",
+        "לא נחתם",
+        "ביטול פעולה",
+        "ניקוי",
+        "זמינים",
+        "נבחרו",
+        "בחירת הכול",
+        "הוספה",
+        "הסרה",
+        "אין פריטים",
+        "אין אפשרויות",
+        "טעינה",
+      ]),
       "uk" => Self::of([
         "Підпис",
         "Кут",
@@ -212,7 +246,7 @@ mod tests {
 
   #[test]
   fn every_language_has_every_word_and_another_is_english() {
-    for language in ["en", "uk", "de", "fr", "es", "pl"] {
+    for language in ["en", "uk", "de", "fr", "es", "pl", "ar", "he"] {
       let words = InputWords::for_language(language);
       let all = [
         &words.signature,

@@ -20,7 +20,7 @@ use lurq::{
   node::{Element, color::Color, dimension::Dimension},
 };
 
-use crate::support::{pointer_click, run_pass};
+use crate::support::{pointer_click, run_pass, run_pass_in};
 
 #[derive(Clone)]
 struct Setup {
@@ -72,6 +72,8 @@ impl Component for Page {
 }
 
 struct Stage {
+  /// The app the tree is of: a pass in it is laid out in its direction.
+  app: App,
   tree: Tree,
   open: Signal<i8>,
   deleted: Arc<AtomicUsize>,
@@ -79,8 +81,13 @@ struct Stage {
 }
 
 fn stage() -> Stage {
+  stage_in(lurq::layout::Direction::Ltr)
+}
+
+fn stage_in(direction: lurq::layout::Direction) -> Stage {
   let (open, deleted, flagged) = (Signal::new(0), Arc::default(), Arc::default());
   let mut app = App::new();
+  app.set_direction(direction);
   let mut tree = Tree::new();
   tree.resize(400, 300);
   tree.mount_root::<Page>(
@@ -91,8 +98,9 @@ fn stage() -> Stage {
       flagged: Arc::clone(&flagged),
     },
   );
-  run_pass(&mut tree);
+  run_pass_in(&mut tree, &mut app);
   Stage {
+    app,
     tree,
     open,
     deleted,
@@ -102,16 +110,21 @@ fn stage() -> Stage {
 
 /// A finger that lands on the row, goes `by` sideways, rests and lifts: it throws the row nowhere.
 fn swipe(tree: &mut Tree, by: f32) {
-  tree.touch_event(1, TouchPhase::Start, 300.0, 30.0, None);
+  swipe_from(tree, &mut App::new(), 300.0, by);
+}
+
+/// The same finger, landing `from` across the row of a tree whose passes are `app`'s.
+fn swipe_from(tree: &mut Tree, app: &mut App, from: f32, by: f32) {
+  tree.touch_event(1, TouchPhase::Start, from, 30.0, None);
   for step in 1..=10 {
-    tree.touch_event(1, TouchPhase::Move, 300.0 + by * step as f32 / 10.0, 30.0, None);
-    run_pass(tree);
+    tree.touch_event(1, TouchPhase::Move, from + by * step as f32 / 10.0, 30.0, None);
+    run_pass_in(tree, app);
   }
   std::thread::sleep(Duration::from_millis(250));
-  tree.touch_event(1, TouchPhase::Move, 300.0 + by, 30.0, None);
-  tree.touch_event(1, TouchPhase::End, 300.0 + by, 30.0, None);
-  run_pass(tree);
-  run_pass(tree);
+  tree.touch_event(1, TouchPhase::Move, from + by, 30.0, None);
+  tree.touch_event(1, TouchPhase::End, from + by, 30.0, None);
+  run_pass_in(tree, app);
+  run_pass_in(tree, app);
 }
 
 #[test]
@@ -188,4 +201,18 @@ fn a_row_at_rest_has_nothing_under_its_content() {
     shows(&mut stage.tree, "Delete"),
     "the actions stay while the row closes"
   );
+}
+
+#[test]
+fn right_to_left_the_trailing_actions_are_at_the_left_and_a_swipe_to_the_right_shows_them() {
+  let mut stage = stage_in(lurq::layout::Direction::Rtl);
+  swipe_from(&mut stage.tree, &mut stage.app, 100.0, 120.0);
+  assert_eq!(
+    stage.open.get_untracked(),
+    -1,
+    "toward the leading edge, which is the right one"
+  );
+  let mut other = stage_in(lurq::layout::Direction::Rtl);
+  swipe_from(&mut other.tree, &mut other.app, 300.0, -90.0);
+  assert_eq!(other.open.get_untracked(), 0, "the row has nothing at its leading side");
 }

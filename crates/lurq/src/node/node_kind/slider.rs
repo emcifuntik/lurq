@@ -54,6 +54,9 @@ struct SliderInner {
   on_change_end: Vec<SliderChangeHandler>,
   /// The value as a person first changed it in the interaction going on: what its end compares with.
   changed_from: Option<(f32, f32)>,
+  /// Whether the slider was last laid out right to left: one that goes across then has its least value at the
+  /// right, where its line starts.
+  starts_at_right: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -91,6 +94,8 @@ pub(crate) struct SliderParts {
   thumbs: [SliderPartRect; 2],
   range: bool,
   vertical: bool,
+  /// The least value is at the right: see `SliderState::runs_right_to_left`.
+  reversed: bool,
 }
 
 impl SliderParts {
@@ -131,7 +136,13 @@ impl SliderParts {
     } else {
       let height = thickness.unwrap_or(track.height).max(0.0);
       let right = track.x + track.width;
-      let (from, to) = if self.range { (low_x, high_x) } else { (track.x, low_x) };
+      let (from, to) = match (self.range, self.reversed) {
+        (true, false) => (low_x, high_x),
+        (true, true) => (high_x, low_x),
+        (false, false) => (track.x, low_x),
+        // From the thumb to the track's start, which is its right end.
+        (false, true) => (low_x, right),
+      };
       let from = from.clamp(track.x, right);
       let to = to.clamp(track.x, right);
       SliderPartRect {
@@ -158,18 +169,21 @@ impl SliderParts {
         start,
         length,
         vertical: true,
+        reversed: false,
       }
     } else {
       let travel = track.width - thumb.width;
-      let (start, length) = if travel > 0.0 {
-        (track.x + thumb.width * 0.5, travel)
-      } else {
-        (track.x, track.width)
+      let (start, length) = match (travel > 0.0, self.reversed) {
+        (true, false) => (track.x + thumb.width * 0.5, travel),
+        (false, false) => (track.x, track.width),
+        (true, true) => (track.x + track.width - thumb.width * 0.5, travel),
+        (false, true) => (track.x + track.width, track.width),
       };
       SliderAxis {
         start,
         length,
         vertical: false,
+        reversed: self.reversed,
       }
     }
   }
@@ -181,6 +195,8 @@ pub(crate) struct SliderAxis {
   start: f32,
   length: f32,
   vertical: bool,
+  /// Across, the least value is at the right end of the line.
+  reversed: bool,
 }
 
 impl SliderAxis {
@@ -192,6 +208,8 @@ impl SliderAxis {
     }
     if self.vertical {
       (self.start - y) / self.length
+    } else if self.reversed {
+      (self.start - x) / self.length
     } else {
       (x - self.start) / self.length
     }
@@ -297,6 +315,7 @@ impl SliderInner {
       on_change: Vec::new(),
       on_change_end: Vec::new(),
       changed_from: None,
+      starts_at_right: false,
     }
   }
 }
@@ -332,6 +351,18 @@ impl SliderState {
 
   pub(crate) fn orientation(&self) -> SliderOrientation {
     self.inner.lock().unwrap().orientation
+  }
+
+  /// Tells the slider which way its line runs, as it is laid out.
+  pub(crate) fn set_starts_at_right(&self, starts_at_right: bool) {
+    self.inner.lock().unwrap().starts_at_right = starts_at_right;
+  }
+
+  /// Whether the least value is at the right: a slider across that is laid out right to left. Its track fills
+  /// from the right, a point further left is a greater value, and the arrow that points left steps up.
+  pub(crate) fn runs_right_to_left(&self) -> bool {
+    let inner = self.inner.lock().unwrap();
+    inner.starts_at_right && inner.orientation != SliderOrientation::Vertical
   }
 
   pub(crate) fn set_orientation(&self, orientation: SliderOrientation) {
@@ -848,6 +879,7 @@ impl SliderState {
     default_thumb_size: f32,
   ) -> SliderParts {
     let vertical = self.orientation() == SliderOrientation::Vertical;
+    let reversed = self.runs_right_to_left();
     let track_style = self.track_style(hovered);
     // Only the size is read, and the focused layer never changes it.
     let thumb_style = self.thumb_style(hovered, false);
@@ -869,10 +901,10 @@ impl SliderState {
         (track_x + track_width * 0.5, center_y)
       } else {
         let travel = (track_width - thumb_width).max(0.0);
-        let center_x = if travel > 0.0 {
-          track_x + thumb_width * 0.5 + travel * ratio
-        } else {
-          track_x + track_width * 0.5
+        let center_x = match (travel > 0.0, reversed) {
+          (true, false) => track_x + thumb_width * 0.5 + travel * ratio,
+          (true, true) => track_x + track_width - thumb_width * 0.5 - travel * ratio,
+          (false, _) => track_x + track_width * 0.5,
         };
         (center_x, track_y + track_height * 0.5)
       };
@@ -900,6 +932,7 @@ impl SliderState {
       thumbs: [low, high],
       range: self.is_range(),
       vertical,
+      reversed,
     }
   }
 }

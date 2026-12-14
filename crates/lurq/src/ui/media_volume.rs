@@ -303,6 +303,11 @@ impl MediaVolume {
   /// [`build`](Self::build) does, and it keeps whether the pointer is over it, whether the focus is in it and
   /// whether its slider is being dragged, so that a collapsed control shows its slider while any of them is so.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    ctx.in_direction(crate::layout::Direction::Ltr, |ctx| self.mount_as_written(ctx))
+  }
+
+  fn mount_as_written(self, ctx: &mut Ctx) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
   }
@@ -336,6 +341,11 @@ impl MediaVolume {
   /// Builds a still picture of the volume control in `theme`, for a test or a screenshot: collapsed, it is the
   /// button alone. An app gives the control to its tree, or mounts it ([`MediaVolume::mount`]).
   pub fn build(self, theme: &Theme) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    crate::ui::theme::held_left_to_right(|| self.build_as_written(theme))
+  }
+
+  fn build_as_written(self, theme: &Theme) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
   }

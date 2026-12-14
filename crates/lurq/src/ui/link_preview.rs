@@ -1462,7 +1462,7 @@ impl LinkPreviewView {
               .stack_align(StackAlignment::TopEnd)
               .hit_test(HitTestBehavior::ContentOnly)
               .padding_top(8.0)
-              .padding_right(8.0)
+              .padding_end(8.0)
               .child(close),
           );
         }

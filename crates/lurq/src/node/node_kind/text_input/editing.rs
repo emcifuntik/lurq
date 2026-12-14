@@ -305,6 +305,27 @@ impl TextInputState {
     true
   }
 
+  /// Whether the paragraph the caret is in runs right to left: what its first strong character says, as the text
+  /// is shaped, and `around` (the direction the input is laid out in) where it has none: an empty line, digits.
+  /// There an arrow that points left goes on, to the next character. A masked value is drawn as a row of marks,
+  /// which runs as the input does.
+  pub(crate) fn caret_line_runs_right_to_left(&self, around: crate::layout::Direction) -> bool {
+    let value = self.value();
+    let inner = self.inner.lock();
+    if inner.mask.is_some() {
+      return around.is_rtl();
+    }
+    let caret = clamp_to_char_boundary(&value, inner.caret);
+    let start = value[..caret].rfind('\n').map_or(0, |at| at + 1);
+    let end = value[caret..].find('\n').map_or(value.len(), |at| caret + at);
+    let line = value[start..end].trim_end_matches('\r');
+    match unicode_bidi::get_base_direction(line) {
+      unicode_bidi::Direction::Ltr => false,
+      unicode_bidi::Direction::Rtl => true,
+      unicode_bidi::Direction::Mixed => around.is_rtl(),
+    }
+  }
+
   pub(crate) fn move_left(&self, selecting: bool) {
     self.break_typing();
     let value = self.value();

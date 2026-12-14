@@ -54,13 +54,15 @@ impl Tree {
     } else if named("ArrowUp") && vertical {
       state.scroll_by(0.0, -LINE);
     } else if named("ArrowRight") && horizontal {
-      state.scroll_by(LINE, 0.0);
+      // An arrow points at a side, in either direction.
+      state.scroll_sideways_by(LINE, 0.0);
     } else if named("ArrowLeft") && horizontal {
-      state.scroll_by(-LINE, 0.0);
+      state.scroll_sideways_by(-LINE, 0.0);
     } else if named("PageDown") || (key == " " || code == "Space") && !shift {
-      state.page_axis(along, true);
+      // A page on is toward the content's end: the left, across a right-to-left container.
+      state.page_axis(along, along == ScrollAxis::Vertical || !state.starts_at_right());
     } else if named("PageUp") || (key == " " || code == "Space") && shift {
-      state.page_axis(along, false);
+      state.page_axis(along, along == ScrollAxis::Horizontal && state.starts_at_right());
     } else if named("Home") {
       match along {
         ScrollAxis::Vertical => state.set_scroll(state.scroll_x(), 0.0),

@@ -19,6 +19,7 @@ mod links;
 mod marks;
 mod outer_id;
 mod parse;
+mod right_to_left;
 mod selection;
 mod speed;
 mod strikethrough;

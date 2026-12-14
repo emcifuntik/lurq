@@ -1428,6 +1428,11 @@ impl VideoPlayer {
   /// closed, nothing kept between two of them. An app gives the player to its tree, or mounts it
   /// ([`mount`](Self::mount)).
   pub fn build(self, theme: &Theme) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    crate::ui::theme::held_left_to_right(|| self.build_as_written(theme))
+  }
+
+  fn build_as_written(self, theme: &Theme) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
   }
@@ -1441,6 +1446,11 @@ impl VideoPlayer {
   /// plays, its menus and its tooltips. Converting it into an element does the same once the render that returns
   /// it has returned.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    ctx.in_direction(crate::layout::Direction::Ltr, |ctx| self.mount_as_written(ctx))
+  }
+
+  fn mount_as_written(self, ctx: &mut Ctx) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
   }

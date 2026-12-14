@@ -691,7 +691,8 @@ impl RatingView {
         if !event.focus_within || event.ctrl || event.alt || event.meta || event.composing {
           return;
         }
-        let Some((_, Some(asked))) = asks.iter().find(|(key, _)| *key == event.key) else {
+        // The stars run with the line: one more is toward its end.
+        let Some((_, Some(asked))) = asks.iter().find(|(key, _)| *key == event.line_key()) else {
           return;
         };
         event.prevent_default();

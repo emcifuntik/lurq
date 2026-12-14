@@ -874,7 +874,7 @@ impl WindowChromeView {
         .min_width(0.0)
         // No narrower than its icon: the title gives way in it, and then the tabs do.
         .shrink_limit(ShrinkLimit::Content)
-        .padding_right(gap)
+        .padding_end(gap)
         .with_children([icon, title].into_iter().flatten())
         .into(),
     )

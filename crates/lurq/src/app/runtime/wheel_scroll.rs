@@ -153,7 +153,9 @@ impl Tree {
     }
     if self.wheel_motion {
       let now = self.now();
-      state.wheel_by_with_overflow(delta_x, delta_y, now);
+      // The offsets are from the content's start; a wheel turns the content by its sides.
+      let sideways = if state.starts_at_right() { -delta_x } else { delta_x };
+      state.wheel_by_with_overflow(sideways, delta_y, now);
       Self::wheel_turned(
         &mut self.wheel_scrolls,
         target_id,

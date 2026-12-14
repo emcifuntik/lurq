@@ -363,6 +363,25 @@ impl TableSort {
   }
 }
 
+/// What sticks at the start of a table's line: `inset` from the viewport's left edge, and from its right one where
+/// the table is built right to left ([`current_direction`](super::current_direction)).
+pub(super) fn sticky_start(inset: f32) -> Sticky {
+  if super::current_direction().is_rtl() {
+    Sticky::right(inset)
+  } else {
+    Sticky::left(inset)
+  }
+}
+
+/// What sticks at the end of a table's line: see [`sticky_start`].
+pub(super) fn sticky_end(inset: f32) -> Sticky {
+  if super::current_direction().is_rtl() {
+    Sticky::left(inset)
+  } else {
+    Sticky::right(inset)
+  }
+}
+
 /// Where a cell's content sits in its column.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ColumnAlign {
@@ -2340,9 +2359,9 @@ impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Tab
     let columns_count = self.columns.len();
     let sticky_of = |column: usize| -> Option<Sticky> {
       if column < start_pins {
-        Some(Sticky::left(lead_inset + (0..column).map(width_of).sum::<f32>()))
+        Some(sticky_start(lead_inset + (0..column).map(width_of).sum::<f32>()))
       } else if column + end_pins >= columns_count {
-        Some(Sticky::right((column + 1..columns_count).map(width_of).sum::<f32>()))
+        Some(sticky_end((column + 1..columns_count).map(width_of).sum::<f32>()))
       } else {
         None
       }
@@ -2940,7 +2959,7 @@ impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Tab
             line = line.ref_element(element.clone());
           }
           if view_width > 0.0 {
-            line = line.width(Dimension::Px(view_width)).sticky(Sticky::left(0.0));
+            line = line.width(Dimension::Px(view_width)).sticky(sticky_start(0.0));
           }
           if let Some(id) = id_of(&format!("detail-{index}")) {
             line = line.id(id);
@@ -3781,10 +3800,10 @@ impl TableView {
       .describe("a11y_role", "row")
       .describe("a11y_rowindex", "1");
     if self.pinned_start {
-      header = header.padding_left(0.0);
+      header = header.padding_start(0.0);
     }
     if self.pinned_end {
-      header = header.padding_right(0.0);
+      header = header.padding_end(0.0);
     }
     if self.numbered {
       header = header.child(self.number_header());
@@ -3819,7 +3838,7 @@ impl TableView {
       lead_cell(&part, self.geometry, self.pinned_start && !self.numbered).child(checkbox.build(self.theme()));
     if self.pinned_start {
       // It covers what scrolls under it, in the header's fill.
-      cell = cell.sticky(Sticky::left(self.number_lead));
+      cell = cell.sticky(sticky_start(self.number_lead));
       if let Some(fill) = self.part(TablePart::Header).rest().background {
         cell = cell.background(fill);
       }
@@ -3834,9 +3853,9 @@ impl TableView {
       .part(&part)
       .align_items(Alignment::Center)
       .justify(Justify::End)
-      .padding_left(self.geometry.padding_start)
-      .padding_right(self.geometry.gap)
-      .sticky(Sticky::left(0.0))
+      .padding_start(self.geometry.padding_start)
+      .padding_end(self.geometry.gap)
+      .sticky(sticky_start(0.0))
       .describe("a11y_role", "columnheader")
       .describe("a11y_name", self.select_all_label.clone())
       .child(part.text(&self.numbers_label).nowrap());
@@ -3943,7 +3962,7 @@ impl TableView {
             .child(Skeleton::line().width(Length::Fill).build(self.theme()));
           let mut wrapper = Row::new().part(&cell).align_items(Alignment::Center).child(line);
           if column + 1 < columns {
-            wrapper = wrapper.padding_right(self.geometry.gap);
+            wrapper = wrapper.padding_end(self.geometry.gap);
           }
           wrapper
         }))
@@ -4073,9 +4092,9 @@ fn lead_cell(part: &ResolvedPart, geometry: Geometry, sticky: bool) -> Row {
     .align_items(Alignment::Center)
     .part(part)
     .width(Dimension::Auto)
-    .padding_right(geometry.gap);
+    .padding_end(geometry.gap);
   if sticky {
-    cell = cell.padding_left(geometry.padding_start);
+    cell = cell.padding_start(geometry.padding_start);
   }
   cell
 }
@@ -4147,13 +4166,13 @@ impl TableHeader {
       cell = cell.describe("a11y_sort", sort);
     }
     if !self.last {
-      cell = cell.padding_right(self.gap);
+      cell = cell.padding_end(self.gap);
     }
     if self.trail > 0.0 {
-      cell = cell.padding_right(self.trail);
+      cell = cell.padding_end(self.trail);
     }
     if self.lead > 0.0 {
-      cell = cell.padding_left(self.lead);
+      cell = cell.padding_start(self.lead);
     }
     if let Some(pinned) = self.pinned {
       cell = cell.sticky(pinned);
@@ -4381,7 +4400,11 @@ impl TableHeader {
         .describe("a11y_valuenow", format!("{}", width.round()))
         .start_drag_buttons(MouseButtonMask::LEFT)
         .on_drag_start(move |_: DragEvent| start.begin())
-        .on_drag_move(move |event: DragEvent| moved.drag(event.total_delta_x))
+        .on_drag_move({
+          // A drag is by the sides, and a column grows toward the end of the table's line.
+          let toward_end = if super::current_direction().is_rtl() { -1.0 } else { 1.0 };
+          move |event: DragEvent| moved.drag(toward_end * event.total_delta_x)
+        })
         .on_drag_end(move |_: DragEvent| end.finish())
         // A press of it is its own: it does not sort the rows.
         .on_click(|event: MouseEvent| event.stop_propagation())
@@ -4534,7 +4557,7 @@ impl TableHeader {
           return;
         }
         let step = if event.shift { RESIZE_STEP_SHIFT } else { RESIZE_STEP };
-        let by = match event.key.as_str() {
+        let by = match event.line_key() {
           "ArrowLeft" => -step,
           "ArrowRight" => step,
           _ => return,
@@ -4550,7 +4573,7 @@ impl TableHeader {
       // The label takes the room the resizer leaves, which stands in the room after the column, on its edge.
       let half = px(self.part(TablePart::Resizer).rest().width, self.recipe.theme()).unwrap_or(8.0) / 2.0;
       let after = if self.last { self.trail } else { self.gap };
-      cell = cell.padding_right((after / 2.0 - half).max(0.0));
+      cell = cell.padding_end((after / 2.0 - half).max(0.0));
     }
     // The title where its column puts it, in the room the trigger at the header's end leaves.
     let titled = Row::new()
@@ -4721,13 +4744,13 @@ impl TableCell {
       }
     }
     if !self.last {
-      cell = cell.padding_right(self.gap);
+      cell = cell.padding_end(self.gap);
     }
     if self.trail > 0.0 {
-      cell = cell.padding_right(self.trail);
+      cell = cell.padding_end(self.trail);
     }
     if self.lead > 0.0 {
-      cell = cell.padding_left(self.lead);
+      cell = cell.padding_start(self.lead);
     }
     if let Some(pinned) = self.pinned {
       cell = cell.sticky(pinned);
@@ -4779,7 +4802,7 @@ fn tree_cell(
   let mut cell = Row::new()
     .align_items(Alignment::Center)
     .spacing(6.0)
-    .padding_left(18.0 * level as f32)
+    .padding_start(18.0 * level as f32)
     .child(chevron)
     .child(content);
   // In the room of its cell: a text that wraps takes all of it, and one on a line gives way to it.
@@ -4881,10 +4904,10 @@ impl TableRow {
       }
     }
     if self.pinned_start {
-      row = row.padding_left(0.0);
+      row = row.padding_start(0.0);
     }
     if self.pinned_end {
-      row = row.padding_right(0.0);
+      row = row.padding_end(0.0);
     }
     if let Some(name) = &self.name {
       row = row.describe("a11y_name", name.clone()).focus_label(name.clone());
@@ -4979,7 +5002,7 @@ impl TableRow {
     let mut cell =
       lead_cell(&part, self.geometry, self.pinned_start && !numbered).child(Row::new().inert(true).child(checkbox));
     if self.pinned_start {
-      cell = cell.sticky(Sticky::left(self.number_lead));
+      cell = cell.sticky(sticky_start(self.number_lead));
     }
     if let Some(fill) = self.lead_fill.clone() {
       cell = cell.background(fill);
@@ -5002,9 +5025,9 @@ impl TableRow {
       .part(&part)
       .align_items(Alignment::Center)
       .justify(Justify::End)
-      .padding_left(self.geometry.padding_start)
-      .padding_right(self.geometry.gap)
-      .sticky(Sticky::left(0.0))
+      .padding_start(self.geometry.padding_start)
+      .padding_end(self.geometry.gap)
+      .sticky(sticky_start(0.0))
       .describe("a11y_role", "rowheader")
       .describe("a11y_name", number.to_string())
       .child(part.text(&number.to_string()).nowrap());
@@ -5735,7 +5758,7 @@ impl GridCell {
       let (last_row, last_column) = (rows.saturating_sub(1), columns.saturating_sub(1));
       // Shift with a key that moves takes the range's moving corner there, and leaves the focus where it is.
       let (at_row, at_column) = grid.extent().unwrap_or((row, column));
-      let reach = match event.key.as_str() {
+      let reach = match event.line_key() {
         _ if !event.shift => None,
         "ArrowUp" if !command => Some((at_row.saturating_sub(1), at_column)),
         "ArrowDown" if !command => Some(((at_row + 1).min(last_row), at_column)),
@@ -5761,7 +5784,7 @@ impl GridCell {
         && !event.shift
         && let Some((open, parent)) = grid.opener(row)
       {
-        match (event.key.as_str(), open, parent) {
+        match (event.line_key(), open, parent) {
           ("ArrowRight", Some(false), _) => {
             event.prevent_default();
             grid.open_row(row, true);
@@ -6938,7 +6961,8 @@ impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Com
           return;
         };
         let built = watcher.built.lock().clone();
-        let scroll_x = (watcher.scroll.scroll_x() - event.delta_x).max(0.0);
+        let toward_end = if watcher.scroll.starts_at_right() { -1.0 } else { 1.0 };
+        let scroll_x = (watcher.scroll.scroll_x() - toward_end * event.delta_x).max(0.0);
         if (first.saturating_sub(OVERSCAN / 2)..(last + OVERSCAN / 2).min(metrics.count))
           .any(|index| !built.contains(&index))
           || watcher.needs_columns(scroll_x)

@@ -596,12 +596,18 @@ impl Component for CarouselHost {
             *from.lock() = current.load(Ordering::Relaxed);
           }
         }),
-        moved: Arc::new(move |by: f32| scroll.scroll_by(-by, 0.0)),
+        moved: Arc::new({
+          let scroll = scroll.clone();
+          move |by: f32| scroll.scroll_sideways_by(-by, 0.0)
+        }),
         end: Arc::new(move |by: f32| {
           let start = *from.lock();
           let step = placed.lock().map_or(0.0, |(_, step)| step);
           let far = step > 0.0 && by.abs() > step * DRAG_TURNS_AT;
-          let to = match (far, by < 0.0) {
+          // Carried toward the start of the strip, the slides go on to the next one: to the left, and to the
+          // right where the strip runs right to left.
+          let on = (by < 0.0) != scroll.starts_at_right();
+          let to = match (far, on) {
             (true, true) => (start + 1).min(places - 1),
             (true, false) => start.saturating_sub(1),
             (false, _) => start,
@@ -808,7 +814,7 @@ impl CarouselView {
         if !event.focus_within {
           return;
         }
-        let to = match event.key.as_str() {
+        let to = match event.line_key() {
           "ArrowLeft" => before,
           "ArrowRight" => after,
           _ => return,
@@ -862,7 +868,7 @@ impl CarouselView {
       let mut room = Column::new()
         .part(&self.part(CarouselPart::Slide))
         .align_items(Alignment::Stretch)
-        .padding_right(carousel.gap)
+        .padding_end(carousel.gap)
         .describe("a11y_role", "group")
         .describe(
           "a11y_roledescription",

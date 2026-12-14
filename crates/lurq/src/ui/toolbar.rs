@@ -1027,7 +1027,13 @@ fn labelled(recipe: &ResolvedRecipe, label: &str, controls: Vec<Element>, line: 
     .into();
   if !line {
     // The last group of the bar, or the last before its spacer: no line stands after it.
-    NodeUpdate::border_right(&mut *group.node, Border::inside(0.0, PaletteColor::Border));
+    // The line is at the end of the group (`end_line`): its left side where the bar is built right to left.
+    let none = Border::inside(0.0, PaletteColor::Border);
+    if super::current_direction().is_rtl() {
+      NodeUpdate::border_left(&mut *group.node, none);
+    } else {
+      NodeUpdate::border_right(&mut *group.node, none);
+    }
   }
   group
 }

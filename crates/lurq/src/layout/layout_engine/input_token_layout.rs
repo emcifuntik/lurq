@@ -67,6 +67,7 @@ impl LayoutEngine {
       constraints,
       (tokens.source, styles, Vec::new()),
       padding,
+      false,
     )
   }
 
@@ -165,6 +166,8 @@ impl LayoutEngine {
     constraints: Constraints,
     (source, styles, paragraphs): (Arc<str>, Vec<TokenStyle>, Vec<ParagraphFormat>),
     padding: ResolvedPadding,
+    // The layout is mirrored when it is whole: `base` and the cells' alignments are given on the other side.
+    mirrored: bool,
   ) -> crate::layout::layout_result::LayoutResult {
     let multiline = state.overflow() == TextInputOverflow::Multiline;
     // A multiline input whose lines do not wrap is as wide as its longest line, and the caret after it: its
@@ -189,6 +192,7 @@ impl LayoutEngine {
       min_width: constraints.min_width.max(least).min(width),
       wrap: multiline,
       // Kinds of paragraphs are laid out where the text wraps, a paragraph at a time.
+      mirrored,
       paragraphs: if wrap { paragraphs } else { Vec::new() },
       exact_rows: false,
     });

@@ -950,7 +950,8 @@ impl ListboxOption {
       return option.into();
     };
     // Beside the option, as a select's list shows it: over no other option.
-    let tooltip = super::Tooltip::new(&text).placement(crate::app::ctx::Placement::Right);
+    let tooltip =
+      super::Tooltip::new(&text).placement(crate::app::ctx::Placement::Right.toward_end(super::current_direction()));
     match &self.cut {
       // Only while its label is cut, as an option of a select's list told the same. It describes the option to what
       // reads the tree either way, where it says more than the label and the option has no detail that does.

@@ -9,6 +9,18 @@ use cosmic_text::Buffer;
 
 use crate::node::text_selection::{CaretIndex, CaretPosition, CaretPositions, glyph_carets};
 
+/// Where a row of `buffer`'s paragraph `line` that has no glyph has its caret: where its first glyph would start,
+/// which is at the right of a row aligned there and in the middle of a centered one. A buffer of no width has
+/// every row at its left. Every way the carets of a buffer are built asks this, so that they agree.
+pub(super) fn empty_row_x(buffer: &Buffer, line: usize) -> f32 {
+  let width = buffer.size().0.filter(|width| width.is_finite());
+  match (width, buffer.lines.get(line).and_then(|line| line.align())) {
+    (Some(width), Some(cosmic_text::Align::Right | cosmic_text::Align::End)) => width,
+    (Some(width), Some(cosmic_text::Align::Center)) => width * 0.5,
+    _ => 0.0,
+  }
+}
+
 /// The caret positions of `buffer`, whose lines hold `text_len` bytes of
 /// text with their line endings. A row without glyphs gets one caret at its
 /// start, and the end of the text gets one after the last glyph when no
@@ -21,6 +33,8 @@ pub(super) fn buffer_caret_positions(buffer: &Buffer, text_len: usize) -> CaretP
     offset += line.text().len() + line.ending().as_str().len();
   }
 
+  let empty_x = |line: usize| empty_row_x(buffer, line);
+
   let mut positions = Vec::with_capacity(text_len + buffer.lines.len().max(1));
   let mut index = CaretIndex::default();
   for run in buffer.layout_runs() {
@@ -30,7 +44,7 @@ pub(super) fn buffer_caret_positions(buffer: &Buffer, text_len: usize) -> CaretP
     if run.glyphs.is_empty() {
       positions.push(CaretPosition {
         index: line_offset,
-        x: 0.0,
+        x: empty_x(run.line_i),
         y,
       });
       index.push_line(start, positions.len(), line_offset, line_offset, y);
@@ -56,7 +70,7 @@ pub(super) fn buffer_caret_positions(buffer: &Buffer, text_len: usize) -> CaretP
   if positions.is_empty() {
     positions.push(CaretPosition {
       index: 0,
-      x: 0.0,
+      x: empty_x(0),
       y: 0.0,
     });
     index.push_line(0, 1, 0, 0, 0.0);

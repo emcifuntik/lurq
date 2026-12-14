@@ -731,7 +731,7 @@ impl FieldView {
       // 6 after what is before it, as an info label has its mark: 2 more than the label's own gap.
       label = label
         .overflow_visible()
-        .child(Row::new().padding_left(2.0).overflow_visible().child(info.clone()));
+        .child(Row::new().padding_start(2.0).overflow_visible().child(info.clone()));
     }
     label
   }
@@ -928,7 +928,7 @@ impl FieldView {
       // 6 after what is before it, as in a field's label above its control.
       label = label.overflow_visible().child(
         Row::new()
-          .padding_left(2.0)
+          .padding_start(2.0)
           .flex_shrink(0.0)
           .overflow_visible()
           .hit_test(HitTestBehavior::ContentOnly)

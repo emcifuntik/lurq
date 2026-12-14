@@ -428,7 +428,7 @@ impl SearchFieldView {
       None
     };
     if let Some(end) = end {
-      control = control.padding_right(self.input.end_room(end));
+      control = control.padding_end(self.input.end_room(end));
     }
     if let Some(element) = &self.element_ref {
       control = control.ref_element(element.clone());

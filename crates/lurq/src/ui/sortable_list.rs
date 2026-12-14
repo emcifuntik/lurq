@@ -886,7 +886,13 @@ impl SortableListView {
         Row::new()
           .justify(Justify::End)
           .overflow_visible()
-          .absolute(0.0, -8.0, width + 4.0, side)
+          // The room is 4 wider than the row at the row's end: at its left where the list runs right to left.
+          .absolute(
+            if super::current_direction().is_rtl() { -4.0 } else { 0.0 },
+            -8.0,
+            width + 4.0,
+            side,
+          )
           .child(badge),
       );
     }

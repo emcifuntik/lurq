@@ -920,7 +920,7 @@ impl TokenInputView {
         // A token and the mark that ends it are one step of Left and Right: the caret does not rest between them.
         let (stepped, value) = (list.clone(), self.value.clone());
         control = control.on_key_down(move |event: KeyboardEvent| {
-          let on = match event.key.as_str() {
+          let right = match event.key.as_str() {
             "ArrowRight" => true,
             "ArrowLeft" => false,
             _ => return,
@@ -934,7 +934,16 @@ impl TokenInputView {
           if selection.anchor.is_some_and(|anchor| anchor != selection.caret) {
             return;
           }
-          if let Some(to) = token_list::step(&value.get(), selection.caret, on)
+          // The caret goes on with the arrow that points the way the text runs: what its first strong character
+          // says, as the input's own caret does, and the input's direction where it has none.
+          let text = value.get();
+          let turned = match unicode_bidi::get_base_direction(&text[..]) {
+            unicode_bidi::Direction::Ltr => false,
+            unicode_bidi::Direction::Rtl => true,
+            unicode_bidi::Direction::Mixed => event.direction.is_rtl(),
+          };
+          let on = right != turned;
+          if let Some(to) = token_list::step(&text, selection.caret, on)
             && stepped.controller.select(to, to).is_ok()
           {
             event.prevent_default();

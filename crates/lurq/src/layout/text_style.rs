@@ -147,7 +147,7 @@ impl Default for TextStyle {
       line_height: DEFAULT_LINE_HEIGHT,
       weight: FontWeight::Normal,
       style: FontStyle::Normal,
-      text_align: TextAlign::Left,
+      text_align: TextAlign::Start,
       vertical_align: VerticalAlign::default(),
       trim_line_box: false,
       letter_spacing: 0.0,
@@ -375,9 +375,15 @@ impl FontStyle {
   }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+/// Where the lines of a text stand in its box.
+///
+/// `Start` and `End` are the sides a line starts and ends at in the direction of the element the text is in
+/// ([`Direction`](crate::layout::Direction)): the left and the right left to right, the right and the left right to
+/// left. `Left` and `Right` are those sides in either direction. A text is at its start unless told.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextAlign {
   #[default]
+  Start,
   Left,
   Center,
   Right,
@@ -386,13 +392,40 @@ pub enum TextAlign {
 }
 
 impl TextAlign {
+  /// The alignment by sides in `direction`: `Start` and `End` as the side each is there, and the others as they
+  /// are. It is what a text is laid out and drawn by.
+  pub fn by_side(self, direction: crate::layout::Direction) -> Self {
+    match (self, direction.is_rtl()) {
+      (Self::Start, false) | (Self::End, true) => Self::Left,
+      (Self::Start, true) | (Self::End, false) => Self::Right,
+      (by_side, _) => by_side,
+    }
+  }
+
+  /// The side across from this one: the left for the right and for an end, the right for the left and for a
+  /// start, and what is neither as it is. A layout that is mirrored when it is whole is asked for with it.
+  pub(crate) fn other_side(self) -> Self {
+    match self {
+      Self::Left | Self::Start => Self::Right,
+      Self::Right | Self::End => Self::Left,
+      Self::Center | Self::Justified => self,
+    }
+  }
+
+  /// Whether the lines start at the left as the glyph engine reads this: `Left`, and a `Start` that reaches it
+  /// as it was written. Such a text is laid out the same in a box of any width.
+  pub(crate) fn starts_at_left(self) -> bool {
+    matches!(self, Self::Left | Self::Start)
+  }
+
+  /// What cosmic-text is told. A text is laid out by sides ([`Self::by_side`]): where one reaches here as it was
+  /// written, it is read left to right.
   pub(crate) fn to_cosmic(self) -> cosmic_text::Align {
     match self {
-      Self::Left => cosmic_text::Align::Left,
+      Self::Start | Self::Left => cosmic_text::Align::Left,
       Self::Center => cosmic_text::Align::Center,
-      Self::Right => cosmic_text::Align::Right,
+      Self::Right | Self::End => cosmic_text::Align::Right,
       Self::Justified => cosmic_text::Align::Justified,
-      Self::End => cosmic_text::Align::End,
     }
   }
 }
@@ -414,12 +447,20 @@ pub enum VerticalAlign {
   LineBox,
 }
 
+impl TextStyle {
+  /// The style with its alignment by sides in `direction`: see [`TextAlign::by_side`].
+  pub fn by_side(mut self, direction: crate::layout::Direction) -> Self {
+    self.text_align = self.text_align.by_side(direction);
+    self
+  }
+}
+
 impl From<Alignment> for TextAlign {
   fn from(alignment: Alignment) -> Self {
     match alignment {
-      Alignment::Start | Alignment::Stretch => Self::Left,
+      Alignment::Start | Alignment::Stretch => Self::Start,
       Alignment::Center => Self::Center,
-      Alignment::End => Self::Right,
+      Alignment::End => Self::End,
     }
   }
 }

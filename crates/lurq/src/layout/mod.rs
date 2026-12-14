@@ -7,6 +7,7 @@ pub(crate) mod backdrop_reuse;
 pub mod box_shadow;
 pub mod column_tracks;
 pub mod constraints;
+pub mod direction;
 pub mod flex_direction;
 pub mod glass;
 pub mod glass_tone;
@@ -28,6 +29,8 @@ pub mod text_style;
 
 pub use alignment::*;
 pub use constraints::*;
+pub(crate) use direction::AppDirection;
+pub use direction::Direction;
 pub use flex_direction::*;
 pub use offset::*;
 pub use repeat::Repeat;

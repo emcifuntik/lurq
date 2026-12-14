@@ -8,10 +8,7 @@ use crate::{
   app::events::{KeyboardEvent, MouseEvent},
   components::Row,
   core::ElementRef,
-  layout::{
-    Alignment,
-    layout_kind::{Justify, Sticky},
-  },
+  layout::{Alignment, layout_kind::Justify},
   node::Element,
   ui::recipe::{Name, ResolvedPart, ResolvedRecipe},
 };
@@ -416,8 +413,8 @@ impl TableGroup {
         Row::new()
           .align_items(Alignment::Center)
           .spacing(8.0)
-          .padding_left(self.indent)
-          .sticky(Sticky::left(0.0))
+          .padding_start(self.indent)
+          .sticky(super::sticky_start(0.0))
           .child(chevron)
           .child(label.text(self.value()).nowrap())
           .child(count.text(&self.count.to_string()).nowrap()),

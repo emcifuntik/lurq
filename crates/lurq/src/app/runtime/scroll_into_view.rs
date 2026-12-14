@@ -185,9 +185,9 @@ fn scroll_part_into_view(
       continue;
     }
     let state = container.state;
-    let (old_x, old_y) = (state.scroll_x(), state.scroll_y());
-    state.set_scroll(old_x + dx, old_y + dy);
-    let (moved_x, moved_y) = (state.scroll_x() - old_x, state.scroll_y() - old_y);
+    let (old_x, old_y) = (state.scroll_left(), state.scroll_y());
+    state.set_scroll_left(old_x + dx, old_y + dy);
+    let (moved_x, moved_y) = (state.scroll_left() - old_x, state.scroll_y() - old_y);
     if moved_x != 0.0 || moved_y != 0.0 {
       scrolled = true;
       target.x -= moved_x;

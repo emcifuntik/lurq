@@ -19,6 +19,7 @@ fn config(raw: &str, width: f32, padding: f32) -> InputConfig {
     wrap: true,
     paragraphs: Vec::new(),
     exact_rows: false,
+    mirrored: false,
     styles: raw
       .match_indices(TOKEN)
       .map(|(start, _)| TokenStyle {

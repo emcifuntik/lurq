@@ -453,7 +453,7 @@ impl Model {
     self
       .scroll
       .as_ref()
-      .map_or((0.0, 0.0), |state| (state.scroll_x(), state.scroll_y()))
+      .map_or((0.0, 0.0), |state| (state.scroll_left(), state.scroll_y()))
   }
 
   /// The rectangle of `drag` as the app is told it.

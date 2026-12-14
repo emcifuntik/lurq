@@ -587,3 +587,26 @@ fn an_action_with_no_icon_keeps_its_label_and_actions_with_no_room_go_into_the_m
   assert!(stage.bounds("tag").2 > 0.0 && stage.bounds("bar-more").2 == 0.0);
   assert!(stage.paints("3 selected"));
 }
+
+#[test]
+fn right_to_left_a_mounted_bar_follows_its_room_as_it_does_left_to_right() {
+  let moved = Arc::new(AtomicUsize::new(0));
+  let width = lurq::core::Signal::new(600.0f32);
+  let mut stage = roomed(&width, &moved, false);
+  stage.app.set_direction(lurq::layout::Direction::Rtl);
+  stage.frame();
+  stage.frame();
+  assert!(stage.paints("Move") && stage.paints("Duplicate") && stage.paints("Delete"));
+  // Its last action is at its left there, and how wide it is with its labels is counted from its right.
+  width.set(330.0);
+  stage.frame();
+  stage.frame();
+  for (id, label) in [("move", "Move"), ("duplicate", "Duplicate"), ("delete", "Delete")] {
+    assert!(stage.bounds(id).2 <= 36.0, "{id} is its icon alone");
+    assert!(!stage.paints(label), "{label} is not written");
+  }
+  width.set(600.0);
+  stage.frame();
+  stage.frame();
+  assert!(stage.paints("Duplicate"), "its labels are back with the room");
+}

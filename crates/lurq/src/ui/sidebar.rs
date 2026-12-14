@@ -1223,7 +1223,7 @@ impl Build<'_> {
         button = button
           .on_click(move |_| press.update(|open| *open = !*open))
           .on_key_down(move |event: KeyboardEvent| {
-            if event.focus_within && plain(&event) && event.key == "ArrowRight" {
+            if event.focus_within && plain(&event) && event.line_key() == "ArrowRight" {
               event.prevent_default();
               right.set(true);
             }
@@ -1324,7 +1324,8 @@ impl Build<'_> {
         .child(button)
         .with_children(menu)
         .into();
-      let mut tooltip = Tooltip::new(&item.label).placement(Placement::Right);
+      // Beside the rail, toward the page: the end of the side bar's line.
+      let mut tooltip = Tooltip::new(&item.label).placement(Placement::Right.toward_end(super::current_direction()));
       if let Some(keys) = &item.shortcut {
         tooltip = tooltip.shortcut(keys);
       }
@@ -1353,7 +1354,7 @@ impl Build<'_> {
   /// submenu.
   fn menu(&self, item: &SidebarItem, key: &str, anchor: ElementRef, open: Signal<bool>) -> Menu {
     let mut menu = Menu::new(open, anchor)
-      .placement(Placement::RightStart)
+      .placement(Placement::RightStart.toward_end(super::current_direction()))
       .label(&item.label);
     for child in &item.children {
       menu = menu.item(self.menu_item(child, &format!("{key}/{}", child.ident())));
@@ -1545,7 +1546,7 @@ impl SidebarView {
       .with_children(std::mem::take(&mut self.groups));
     // The bar is drawn over what scrolls, along the sidebar's edge: the rows end before its lane.
     if !self.collapsed {
-      body = body.padding_right(self.bar_room());
+      body = body.padding_end(self.bar_room());
     }
     let scroll = ScrollVertical::new(body)
       .with_scroll_state(self.scroll.clone())

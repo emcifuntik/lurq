@@ -113,9 +113,85 @@ impl CommonWords {
     }
   }
 
-  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`); of any other, English.
+  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`, `ar`, `he`); of any other, English.
   pub fn for_language(language: &str) -> Self {
     match language {
+      "ar" => Self {
+        close: "إغلاق".into(),
+        clear: "مسح".into(),
+        more: "المزيد".into(),
+        cancel: "إلغاء".into(),
+        save: "حفظ".into(),
+        apply: "تطبيق".into(),
+        remove: "إزالة".into(),
+        retry: "إعادة المحاولة".into(),
+        try_again: "حاول مرة أخرى".into(),
+        yes: "نعم".into(),
+        no: "لا".into(),
+        back: "رجوع".into(),
+        next: "التالي".into(),
+        done: "تم".into(),
+        skip: "تخطٍّ".into(),
+        open: "فتح".into(),
+        download: "تنزيل".into(),
+        share: "مشاركة".into(),
+        picture_failed: "تعذّر تحميل الصورة.".into(),
+        dismiss: "تجاهل".into(),
+        details: "التفاصيل".into(),
+        show_more: "عرض المزيد".into(),
+        loading: "جارٍ التحميل".into(),
+        loading_text: "جارٍ التحميل…".into(),
+        loading_results: "جارٍ تحميل النتائج…".into(),
+        no_results: "لا توجد نتائج".into(),
+        no_options: "لا توجد خيارات".into(),
+        search: "بحث".into(),
+        select_all: "تحديد الكل".into(),
+        ai: "ذكاء اصطناعي".into(),
+        place_of: "{at} من {total}".into(),
+        remove_named: "إزالة {name}".into(),
+        selected: Plural::same("المحدَّد: {count}"),
+        more_count: Plural::same("{count} أخرى"),
+        plus_more: Plural::same("+{count} أخرى"),
+        and_more: Plural::same("{names} و{count} أخرى"),
+      },
+      "he" => Self {
+        close: "סגירה".into(),
+        clear: "ניקוי".into(),
+        more: "עוד".into(),
+        cancel: "ביטול".into(),
+        save: "שמירה".into(),
+        apply: "החלה".into(),
+        remove: "הסרה".into(),
+        retry: "ניסיון חוזר".into(),
+        try_again: "לנסות שוב".into(),
+        yes: "כן".into(),
+        no: "לא".into(),
+        back: "חזרה".into(),
+        next: "הבא".into(),
+        done: "סיום".into(),
+        skip: "דילוג".into(),
+        open: "פתיחה".into(),
+        download: "הורדה".into(),
+        share: "שיתוף".into(),
+        picture_failed: "טעינת התמונה נכשלה.".into(),
+        dismiss: "סגירה".into(),
+        details: "פרטים".into(),
+        show_more: "הצגת עוד".into(),
+        loading: "טעינה".into(),
+        loading_text: "טוען…".into(),
+        loading_results: "טוען תוצאות…".into(),
+        no_results: "אין תוצאות".into(),
+        no_options: "אין אפשרויות".into(),
+        search: "חיפוש".into(),
+        select_all: "בחירת הכול".into(),
+        ai: "AI".into(),
+        place_of: "{at} מתוך {total}".into(),
+        remove_named: "הסרת {name}".into(),
+        selected: Plural::same("נבחרו: {count}"),
+        more_count: Plural::same("עוד {count}"),
+        plus_more: Plural::same("+{count} נוספים"),
+        and_more: Plural::same("{names} ועוד {count}"),
+      },
       "uk" => Self {
         close: "Закрити".into(),
         clear: "Очистити".into(),
@@ -331,7 +407,10 @@ mod tests {
       );
       assert!(words.remove_named.contains("{name}"), "{language}");
       for plural in [&words.selected, &words.more_count, &words.plus_more, &words.and_more] {
-        assert!(plural.forms().iter().all(|form| form.contains("{count}")), "{language}");
+        assert!(
+          plural.counted_forms().iter().all(|form| form.contains("{count}")),
+          "{language}"
+        );
       }
       assert!(
         words.and_more.forms().iter().all(|form| form.contains("{names}")),

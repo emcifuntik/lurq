@@ -635,12 +635,19 @@ impl DockLayout {
   /// Builds the layout in `theme` as its state says: a still layout, which keeps nothing a panel holds and is not
   /// dragged. Converting it into an element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
-    let focusable = self.focusable;
-    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
+    // The layout's frame is held left to right in an app of any direction: its sides are the window's, and so
+    // are its splits and where a panel is dropped. What a group shows is in the direction around the layout.
+    let around = crate::ui::current_direction();
+    crate::ui::theme::held_left_to_right(|| self.build_as_written(theme, around))
   }
 
-  fn build_focusable(self, theme: &Theme) -> Element {
-    let layout = Arc::new(self.prepare());
+  fn build_as_written(self, theme: &Theme, around: crate::layout::Direction) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme, around))
+  }
+
+  fn build_focusable(self, theme: &Theme, around: crate::layout::Direction) -> Element {
+    let layout = Arc::new(self.prepare(around));
     let host = Kept::new();
     let raw = layout.raw();
     let state = layout.valid(&raw);
@@ -652,11 +659,17 @@ impl DockLayout {
   /// Mounts the layout: it keeps what each panel holds while it moves, what is dragged, and what is shown from a
   /// strip. It fills what holds it, which gives it a size; two layouts in one component have their own keys or ids.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
-    let focusable = self.focusable;
-    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
+    // Its frame is held left to right, and what a group shows is in the direction around it: see `build`.
+    let around = ctx.direction();
+    ctx.in_direction(crate::layout::Direction::Ltr, |ctx| self.mount_as_written(ctx, around))
   }
 
-  fn mount_focusable(self, ctx: &mut Ctx) -> Element {
+  fn mount_as_written(self, ctx: &mut Ctx, around: crate::layout::Direction) -> Element {
+    let focusable = self.focusable;
+    crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx, around))
+  }
+
+  fn mount_focusable(self, ctx: &mut Ctx, around: crate::layout::Direction) -> Element {
     // Two layouts in one component are told apart by their keys, or by their ids.
     let key = self
       .key
@@ -666,12 +679,12 @@ impl DockLayout {
     ctx.mount_keyed::<DockHost>(
       &key,
       DockProps {
-        layout: Arc::new(self.prepare()),
+        layout: Arc::new(self.prepare(around)),
       },
     )
   }
 
-  fn prepare(self) -> Prepared {
+  fn prepare(self, around: crate::layout::Direction) -> Prepared {
     let panels: Vec<PreparedPanel> = self
       .panels
       .into_iter()
@@ -693,6 +706,7 @@ impl DockLayout {
       .map(|(at, panel)| (panel.panel.id.to_string(), at))
       .collect();
     Prepared {
+      around,
       hold: self.hold,
       panels,
       index,
@@ -725,6 +739,8 @@ struct PreparedPanel {
 
 /// A layout as the app built it, ready for every render of its host.
 struct Prepared {
+  /// The direction around the layout: what a group shows is in it, and the layout's frame is held left to right.
+  around: crate::layout::Direction,
   hold: Hold,
   panels: Vec<PreparedPanel>,
   index: HashMap<String, usize>,
@@ -1264,6 +1280,31 @@ impl<'a> Builder<'a> {
     self.ctx.is_some()
   }
 
+  /// What `build` makes, in the direction around the layout: its frame is held left to right, and what a group
+  /// shows (its bar, its panel, a strip's buttons) is not.
+  fn as_around(&mut self, build: impl FnOnce(&mut Self) -> Element) -> Element {
+    let around = self.layout.around;
+    let outer = self.ctx.as_deref_mut().map(|ctx| ctx.swap_direction(Some(around)));
+    let mut element = crate::ui::theme::in_direction(around, || build(self));
+    if let (Some(ctx), Some(outer)) = (self.ctx.as_deref_mut(), outer) {
+      ctx.swap_direction(outer);
+    }
+    element.node.set_direction_scope(around);
+    element
+  }
+
+  /// What `build` makes where it makes anything, in the direction around the layout: see `as_around`.
+  fn some_as_around(&mut self, build: impl FnOnce(&mut Self) -> Option<Element>) -> Option<Element> {
+    let mut made = true;
+    let element = self.as_around(|builder| {
+      build(builder).unwrap_or_else(|| {
+        made = false;
+        Element::new()
+      })
+    });
+    made.then_some(element)
+  }
+
   /// What `panel` holds: mounted in the layout's own tree of components, by its id, so that it is kept wherever it is
   /// shown; the panel's element as it is in a still layout.
   fn content(&mut self, panel: &str) -> Element {
@@ -1365,7 +1406,8 @@ impl<'a> Builder<'a> {
       let mut items = Vec::new();
       let go = |label: &Arc<str>, icon: &'static str, place: DockPlace| {
         let (changer, panel) = (changer.clone(), panel.clone());
-        MenuItem::new(label).icon(icon).on_select(move || {
+        // A side of the layout is the window's, and the arrow to it points there in either direction.
+        MenuItem::new(label).icon(icon).icon_sided(true).on_select(move || {
           let place = place.clone();
           let panel = panel.clone();
           changer.change(move |state| state.move_panel(&panel, place));
@@ -1522,7 +1564,8 @@ impl<'a> Builder<'a> {
     if let Some(content) = &self.layout.empty {
       empty = empty.child(held(content));
     }
-    empty.into()
+    // What the app put there is in the direction around the layout.
+    empty.direction(self.layout.around).into()
   }
 
   /// The group of the maximized panel, filling the layout.
@@ -1638,6 +1681,18 @@ impl<'a> Builder<'a> {
 
   /// A group: its bar and the panel it shows.
   fn group(&mut self, group: &DockGroup, documents: bool, maximized: bool) -> Built {
+    let mut rest = None;
+    let element = self.as_around(|builder| {
+      let Built { element, least, first } = builder.group_as_around(group, documents, maximized);
+      rest = Some((least, first));
+      element
+    });
+    let (least, first) = rest.expect("the group was built");
+    Built { element, least, first }
+  }
+
+  /// The group, built in the direction around the layout (`group`).
+  fn group_as_around(&mut self, group: &DockGroup, documents: bool, maximized: bool) -> Built {
     let first = group.panels.first().cloned().unwrap_or_default();
     let shown = group
       .shown
@@ -1974,6 +2029,9 @@ impl<'a> Builder<'a> {
 
   /// The strip along `side` with a button for each panel hidden there.
   fn strip(&mut self, side: DockSide) -> Option<Element> {
+    // A strip is of the layout's frame: its side is the window's, and its line is toward the middle of the
+    // window. Its buttons run as the app does, and their icons are drawn as they are there.
+    let around = self.layout.around;
     let hidden: Vec<String> = self
       .state
       .hidden()
@@ -2015,7 +2073,9 @@ impl<'a> Builder<'a> {
           let open = flyout.get_untracked().as_deref() == Some(toggled.as_str());
           flyout.set(if open { None } else { Some(toggled.clone()) });
         })
-        .child(Icon::new(icon).size(IconSize::Sm).build(&self.theme));
+        .child(crate::ui::theme::in_direction(around, || {
+          Icon::new(icon).size(IconSize::Sm).build(&self.theme)
+        }));
       if let Some(id) = self.layout.id_of("strip", &panel) {
         button = button.id(id);
       }
@@ -2029,6 +2089,7 @@ impl<'a> Builder<'a> {
         .describe("a11y_name", self.layout.words.strip.clone())
         .focus_group(FocusGroup::vertical())
         .with_children(buttons)
+        .direction(around)
         .into()
     } else {
       Row::new()
@@ -2038,6 +2099,7 @@ impl<'a> Builder<'a> {
         .describe("a11y_name", self.layout.words.strip.clone())
         .focus_group(FocusGroup::horizontal())
         .with_children(buttons)
+        .direction(around)
         .into()
     };
     Some(strip)
@@ -2046,6 +2108,11 @@ impl<'a> Builder<'a> {
   /// The hidden panel shown from its strip, over the layout beside the strip: its header with Put back and its close,
   /// and what it holds. A press outside it or Escape hides it again.
   fn flyout(&mut self) -> Option<Element> {
+    self.some_as_around(|builder| builder.flyout_as_around())
+  }
+
+  /// The flyout, built in the direction around the layout (`flyout`): its place is by the window's sides.
+  fn flyout_as_around(&mut self) -> Option<Element> {
     let panel = self.kept.flyout.get()?;
     let side = self.state.is_hidden(&panel)?;
     let prepared = self.panel_of(&panel)?;
@@ -2107,6 +2174,12 @@ impl<'a> Builder<'a> {
 
   /// The groups that float over the layout, each a floating panel of the board's.
   fn floating(&mut self) -> Option<Element> {
+    self.some_as_around(|builder| builder.floating_as_around())
+  }
+
+  /// The floating groups, built in the direction around the layout (`floating`): where each floats is by the
+  /// window's sides.
+  fn floating_as_around(&mut self) -> Option<Element> {
     if self.state.floating.is_empty() || self.state.maximized.is_some() {
       return None;
     }

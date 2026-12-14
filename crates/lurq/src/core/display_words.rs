@@ -84,9 +84,35 @@ impl DisplayWords {
     ])
   }
 
-  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`); of any other, English.
+  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`, `ar`, `he`); of any other, English.
   pub fn for_language(language: &str) -> Self {
     match language {
+      "ar" => Self::of([
+        "رمز QR",
+        "لا توجد معاينة لهذه الصفحة.",
+        "فيديو",
+        "فيديو، {length}",
+        "إزالة المعاينة",
+        "لم يُعثر على الصفحة.",
+        "التطبيق لا يفتح هذا العنوان.",
+        "استغرقت الصفحة وقتًا طويلًا للرد.",
+        "ردّ الموقع بـ {status}.",
+        "تعذّر الوصول إلى الصفحة.",
+        "لم تُحمَّل المعاينة.",
+      ]),
+      "he" => Self::of([
+        "קוד QR",
+        "אין תצוגה מקדימה לדף הזה.",
+        "וידאו",
+        "וידאו, {length}",
+        "הסרת התצוגה המקדימה",
+        "הדף לא נמצא.",
+        "האפליקציה אינה פותחת את הכתובת הזו.",
+        "לדף לקח יותר מדי זמן להגיב.",
+        "האתר השיב {status}.",
+        "לא ניתן היה להגיע לדף.",
+        "התצוגה המקדימה לא נטענה.",
+      ]),
       "uk" => Self::of([
         "QR-код",
         "Для цієї сторінки немає попереднього перегляду.",
@@ -195,7 +221,7 @@ mod tests {
 
   #[test]
   fn every_language_has_every_word_and_another_is_english() {
-    for language in ["en", "uk", "de", "fr", "es", "pl"] {
+    for language in ["en", "uk", "de", "fr", "es", "pl", "ar", "he"] {
       let words = DisplayWords::for_language(language);
       assert!(!words.qr_code.trim().is_empty(), "{language}");
       assert!(words.link_video_length.contains("{length}"), "{language}");

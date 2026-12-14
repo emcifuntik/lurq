@@ -1012,3 +1012,41 @@ fn the_first_frame_of_a_rows_slider_is_the_settled_one() {
     assert_eq!(first, stage.picture(), "at {width}");
   }
 }
+
+#[test]
+fn right_to_left_the_divider_stands_after_the_names_from_the_right() {
+  let staged = |direction: lurq::layout::Direction| {
+    let app = lurq::app::App::new();
+    app.set_direction(direction);
+    let value = Signal::new(1.0);
+    Stage::in_app(app, move |ctx| {
+      Column::new()
+        .size(400.0, 300.0)
+        .child(
+          PropertyGrid::new()
+            .id("grid")
+            .category(PropertyCategory::new("Layout").property(Property::number("Gap", value.clone())))
+            .mount(ctx),
+        )
+        .into()
+    })
+  };
+  // How far the divider is from the grid's left edge, and from its right one.
+  let sides = |stage: &mut Stage| {
+    let (grid, _, width, _) = stage.bounds("grid");
+    let (x, _, side, height) = stage.bounds("grid-divider");
+    assert!(height > 0.0, "it is as high as the rows");
+    (x - grid, grid + width - x - side)
+  };
+  let (from_left, _) = sides(&mut staged(lurq::layout::Direction::Ltr));
+  let mut stage = staged(lurq::layout::Direction::Rtl);
+  let (_, from_right) = sides(&mut stage);
+  assert_eq!(
+    from_left, from_right,
+    "as far from the right as it is from the left, left to right"
+  );
+  // The arrow that points left is toward the end there: the names grow by 8.
+  stage.click("grid-divider");
+  stage.key("ArrowLeft");
+  assert_eq!(sides(&mut stage).1, from_right + 8.0);
+}

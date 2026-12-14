@@ -219,12 +219,19 @@ impl Stage {
 
   /// The page whose box lies where the pager's does, if one does.
   fn shown(&mut self) -> Option<usize> {
+    // The pager is at the corner of the window where the window starts: the left one, and the right one in an
+    // app that runs right to left.
+    let (at_x, at_y) = self
+      .tree
+      .get_element_by_id_mut("pager")
+      .and_then(|pager| pager.bounds())
+      .map_or((0.0, 0.0), |rect| (rect.x, rect.y));
     (0..self.count).find(|page| {
       self
         .tree
         .get_element_by_id_mut(&format!("pager-page-{page}"))
         .and_then(|page| page.bounds())
-        .is_some_and(|rect| rect.x.abs() < 0.5 && rect.y.abs() < 0.5)
+        .is_some_and(|rect| (rect.x - at_x).abs() < 0.5 && (rect.y - at_y).abs() < 0.5)
     })
   }
 
@@ -429,6 +436,32 @@ fn the_arrow_keys_turn_a_page_along_its_way() {
   across.key("ArrowLeft");
   across.run(600);
   assert_eq!(across.index.get_untracked(), 0);
+
+  // Right to left the pages run from the right: the arrow that points toward the end is the left one.
+  let mut rtl = Stage::new(5, true);
+  rtl.app.set_direction(lurq::layout::Direction::Rtl);
+  rtl.run(100);
+  assert_eq!(rtl.shown(), Some(0), "the first page is the one that shows");
+  rtl.key("ArrowLeft");
+  rtl.run(600);
+  assert_eq!(rtl.index.get_untracked(), 1);
+  assert_eq!(rtl.shown(), Some(1));
+  rtl.key("ArrowRight");
+  rtl.run(600);
+  assert_eq!(rtl.index.get_untracked(), 0);
+  rtl.key("ArrowRight");
+  rtl.run(600);
+  assert_eq!(rtl.index.get_untracked(), 0, "it is at its first page");
+  // A wheel turned across turns a page the way it moves the content: the next page is to the left.
+  std::thread::sleep(Duration::from_millis(200));
+  rtl.tree.wheel(250.0, 100.0, 120.0, 0.0, ScrollPhase::Scroll);
+  rtl.run(600);
+  assert_eq!(rtl.index.get_untracked(), 1);
+  assert_eq!(rtl.shown(), Some(1));
+  std::thread::sleep(Duration::from_millis(200));
+  rtl.tree.wheel(250.0, 100.0, -120.0, 0.0, ScrollPhase::Scroll);
+  rtl.run(600);
+  assert_eq!(rtl.index.get_untracked(), 0);
 
   // A pager told to leave the keys alone.
   let mut deaf = Stage::with(5, false, |pager| pager.keys(false));

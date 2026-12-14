@@ -150,6 +150,7 @@ impl GlyphEngine {
           check: false,
           line: None,
           flat: (false, false),
+          text: false,
           row: super::NO_ROW,
         });
         output.size.height += thickness + room.max(0.0);
@@ -180,6 +181,7 @@ impl GlyphEngine {
           check: false,
           line: None,
           flat: (false, false),
+          text: false,
           row: NO_ROW,
         };
         let mut parts = [None; 3];
@@ -238,6 +240,7 @@ impl GlyphEngine {
         wrap: true,
         paragraphs: Vec::new(),
         exact_rows: format.is_some(),
+        mirrored: false,
       };
       let stretches = config.styles.iter().any(|style| style.chip.stretches);
       let piece = self.paragraph_piece(config);
@@ -283,6 +286,7 @@ impl GlyphEngine {
           check: false,
           line: None,
           flat: format.fill_flat,
+          text: false,
           row: first_row,
         };
         match format.fill {
@@ -348,6 +352,7 @@ impl GlyphEngine {
               check: false,
               line: None,
               flat: (false, false),
+              text: false,
               row: first_row,
             });
           }
@@ -378,6 +383,7 @@ impl GlyphEngine {
           check: false,
           line: None,
           flat: (false, false),
+          text: false,
           row: first_row,
         });
       }
@@ -452,6 +458,7 @@ impl GlyphEngine {
       check: false,
       line: None,
       flat: (false, false),
+      text: false,
       row: first_row,
     };
     let mut fills = Vec::new();
@@ -477,6 +484,7 @@ impl GlyphEngine {
       wrap: false,
       paragraphs: Vec::new(),
       exact_rows: true,
+      mirrored: false,
     };
     // The name stands in the middle of the band's height, inside the room the band keeps over and under it.
     let (inner_top, inner) = (
@@ -550,6 +558,7 @@ impl GlyphEngine {
       check: false,
       line: None,
       flat: (false, false),
+      text: false,
       row: first_row,
     };
     match &format.marker {
@@ -584,6 +593,7 @@ impl GlyphEngine {
           wrap: true,
           paragraphs: Vec::new(),
           exact_rows: true,
+          mirrored: false,
         });
         let start = -(gap + piece.size.width);
         // A marker in a type of its own stands on the baseline of the paragraph's first row.
@@ -664,6 +674,7 @@ impl GlyphEngine {
             wrap: false,
             paragraphs: Vec::new(),
             exact_rows: true,
+            mirrored: false,
           });
           let (left, top) = (
             x + (size - piece.size.width) * 0.5,
@@ -748,6 +759,7 @@ impl GlyphEngine {
         wrap: true,
         paragraphs: Vec::new(),
         exact_rows: true,
+        mirrored: false,
       })
     };
     if look.first_row {
@@ -799,6 +811,7 @@ impl GlyphEngine {
       check: false,
       line: None,
       flat: (false, false),
+      text: false,
       row: NO_ROW,
     };
     if let Some(fill) = look.fill {

@@ -828,6 +828,127 @@ impl DateLocale {
         order: DateOrder::DayMonthYear,
         ..Self::english()
       },
+      (_, "ar") => Self {
+        // The week starts on Saturday in most of the countries that write Arabic; an app of another says so
+        // (`with_first_day`).
+        first_day: Weekday::Saturday,
+        months: names([
+          "يناير",
+          "فبراير",
+          "مارس",
+          "أبريل",
+          "مايو",
+          "يونيو",
+          "يوليو",
+          "أغسطس",
+          "سبتمبر",
+          "أكتوبر",
+          "نوفمبر",
+          "ديسمبر",
+        ]),
+        // Arabic does not shorten a month's name.
+        months_short: names([
+          "يناير",
+          "فبراير",
+          "مارس",
+          "أبريل",
+          "مايو",
+          "يونيو",
+          "يوليو",
+          "أغسطس",
+          "سبتمبر",
+          "أكتوبر",
+          "نوفمبر",
+          "ديسمبر",
+        ]),
+        weekdays: names(["الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت", "الأحد"]),
+        weekdays_short: names(["ن", "ث", "ر", "خ", "ج", "س", "ح"]),
+        weekdays_medium: names(["اثنين", "ثلاثاء", "أربعاء", "خميس", "جمعة", "سبت", "أحد"]),
+        order: DateOrder::DayMonthYear,
+        style: DateStyle::Numeric,
+        separator: '/',
+        hour_cycle: HourCycle::H12,
+        day_periods: names(["ص", "م"]),
+        labels: DateLabels::of([
+          "الشهر السابق",
+          "الشهر التالي",
+          "اختر تاريخًا",
+          "اختر تواريخ",
+          "مسح",
+          "السنة السابقة",
+          "السنة التالية",
+          "السنوات السابقة",
+          "السنوات التالية",
+          "اختر وقتًا",
+          "اليوم",
+          "الأسبوع السابق",
+          "الأسبوع التالي",
+          "اليوم السابق",
+          "اليوم التالي",
+        ]),
+        segments: SegmentWords::of(
+          ["اليوم", "الشهر", "السنة", "الساعة", "الدقيقة", "الثانية", "الفترة"],
+          ["يي", "شش", "سسسس", "سا", "دق", "ثا", "--"],
+        ),
+        ..Self::english()
+      },
+      (_, "he") => Self {
+        first_day: Weekday::Sunday,
+        months: names([
+          "ינואר",
+          "פברואר",
+          "מרץ",
+          "אפריל",
+          "מאי",
+          "יוני",
+          "יולי",
+          "אוגוסט",
+          "ספטמבר",
+          "אוקטובר",
+          "נובמבר",
+          "דצמבר",
+        ]),
+        months_short: names([
+          "ינו׳", "פבר׳", "מרץ", "אפר׳", "מאי", "יוני", "יולי", "אוג׳", "ספט׳", "אוק׳", "נוב׳", "דצמ׳",
+        ]),
+        weekdays: names([
+          "יום שני",
+          "יום שלישי",
+          "יום רביעי",
+          "יום חמישי",
+          "יום שישי",
+          "יום שבת",
+          "יום ראשון",
+        ]),
+        weekdays_short: names(["ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳", "א׳"]),
+        weekdays_medium: names(["יום ב׳", "יום ג׳", "יום ד׳", "יום ה׳", "יום ו׳", "שבת", "יום א׳"]),
+        order: DateOrder::DayMonthYear,
+        style: DateStyle::Numeric,
+        separator: '.',
+        day_periods: names(["לפנה״צ", "אחה״צ"]),
+        labels: DateLabels::of([
+          "החודש הקודם",
+          "החודש הבא",
+          "בחירת תאריך",
+          "בחירת תאריכים",
+          "ניקוי",
+          "השנה הקודמת",
+          "השנה הבאה",
+          "השנים הקודמות",
+          "השנים הבאות",
+          "בחירת שעה",
+          "היום",
+          "השבוע הקודם",
+          "השבוע הבא",
+          "היום הקודם",
+          "היום הבא",
+        ]),
+        segments: SegmentWords::of(
+          ["יום", "חודש", "שנה", "שעה", "דקה", "שנייה", "חלק היום"],
+          ["יי", "חח", "שששש", "שע", "דק", "שנ", "--"],
+        ),
+        ..Self::english()
+      },
       (_, "uk") => Self {
         months: names([
           "січень",
@@ -1669,7 +1790,7 @@ mod tests {
   #[test]
   fn what_is_written_is_read_back() {
     let day = date(2026, 11, 12);
-    for tag in ["en", "en-US", "en-GB", "uk", "de", "fr", "es", "pl"] {
+    for tag in ["en", "en-US", "en-GB", "uk", "de", "fr", "es", "pl", "ar", "he"] {
       let locale = DateLocale::for_tag(tag);
       assert_eq!(locale.parse(&locale.format(day)), Some(day), "{tag}");
     }

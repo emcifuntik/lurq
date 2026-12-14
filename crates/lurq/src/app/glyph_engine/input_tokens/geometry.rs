@@ -381,6 +381,8 @@ impl DecoratedInputLayout {
       check: false,
       line: None,
       flat: (false, false),
+      // What is pushed so is of the words: a token's fill, a line under or through them.
+      text: true,
       row: self.rows.len(),
     });
   }
@@ -423,7 +425,7 @@ impl DecoratedInputLayout {
     }
     let available = (self.config.width - used).max(0.0);
     match self.config.base.text_align {
-      TextAlign::Left | TextAlign::Justified => 0.0,
+      TextAlign::Left | TextAlign::Start | TextAlign::Justified => 0.0,
       TextAlign::Center => available * 0.5,
       TextAlign::Right | TextAlign::End => available,
     }

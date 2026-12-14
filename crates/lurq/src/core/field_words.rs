@@ -167,9 +167,143 @@ impl FieldWords {
     }
   }
 
-  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`); of any other, English.
+  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`, `ar`, `he`); of any other, English.
   pub fn for_language(language: &str) -> Self {
     match language {
+      "ar" => Self {
+        optional: "اختياري".into(),
+        more_information: "مزيد من المعلومات".into(),
+        empty: "فارغ".into(),
+        increase: "زيادة".into(),
+        decrease: "إنقاص".into(),
+        show_password: "إظهار كلمة المرور".into(),
+        hide_password: "إخفاء كلمة المرور".into(),
+        weak_password: "كلمة مرور ضعيفة".into(),
+        fair_password: "كلمة مرور مقبولة".into(),
+        good_password: "كلمة مرور جيدة".into(),
+        strong_password: "كلمة مرور قوية".into(),
+        clear_search: "مسح البحث".into(),
+        browse: "استعراض…".into(),
+        choose_files: "اختيار ملفات".into(),
+        photo_library: "مكتبة الصور".into(),
+        take_photo: "التقاط صورة".into(),
+        choose_file: "اختيار ملف".into(),
+        switch_camera: "تبديل الكاميرا".into(),
+        flash: "الفلاش".into(),
+        flash_auto: "تلقائي".into(),
+        flash_on: "مفعّل".into(),
+        flash_off: "معطّل".into(),
+        zoom: "تكبير".into(),
+        drop_files: "أفلت الملفات هنا".into(),
+        or_browse: "أو انقر للاستعراض".into(),
+        drop_to_add: "أفلت للإضافة".into(),
+        cannot_add: "لا يمكن إضافة هذه الملفات".into(),
+        shortcut: "اختصار".into(),
+        record_shortcut: "تسجيل اختصار".into(),
+        press_shortcut: "اضغط الاختصار…".into(),
+        clear_shortcut: "مسح الاختصار".into(),
+        shortcut_needs_modifier: "اضغط معه Ctrl أو Alt أو Shift أو مفتاح النظام.".into(),
+        rating: "التقييم".into(),
+        no_rating: "بلا تقييم".into(),
+        stars: Plural::five(
+          "{value} من نجمة واحدة",
+          "{value} من نجمتين",
+          "{value} من {count} نجوم",
+          "{value} من {count} نجمة",
+          "{value} من {count} نجمة",
+        ),
+        fields_need_attention: Plural::five(
+          "حقل واحد يحتاج إلى مراجعة",
+          "حقلان يحتاجان إلى مراجعة",
+          "{count} حقول تحتاج إلى مراجعة",
+          "{count} حقلًا يحتاج إلى مراجعة",
+          "{count} حقل يحتاج إلى مراجعة",
+        ),
+        color: "اللون".into(),
+        choose_color: "اختيار لون".into(),
+        pick_from_screen: "التقاط لون من الشاشة".into(),
+        hue: "تدرّج اللون".into(),
+        saturation: "التشبّع".into(),
+        brightness: "السطوع".into(),
+        lightness: "الإضاءة".into(),
+        alpha: "ألفا".into(),
+        red: "أحمر".into(),
+        green: "أخضر".into(),
+        blue: "أزرق".into(),
+        format: "التنسيق".into(),
+        saturation_and_brightness: "التشبّع والسطوع".into(),
+        saturation_brightness_value: "التشبّع {saturation}%، السطوع {brightness}%".into(),
+        properties: "الخصائص".into(),
+        reset: "إعادة تعيين {name}".into(),
+        picker: "منتقي {name}".into(),
+        names_width: "عرض الأسماء".into(),
+        bytes: "{size} بايت".into(),
+        kilobytes: "{size} كيلوبايت".into(),
+        megabytes: "{size} ميغابايت".into(),
+        gigabytes: "{size} غيغابايت".into(),
+        terabytes: "{size} تيرابايت".into(),
+      },
+      "he" => Self {
+        optional: "אופציונלי".into(),
+        more_information: "מידע נוסף".into(),
+        empty: "ריק".into(),
+        increase: "הגדלה".into(),
+        decrease: "הקטנה".into(),
+        show_password: "הצגת הסיסמה".into(),
+        hide_password: "הסתרת הסיסמה".into(),
+        weak_password: "סיסמה חלשה".into(),
+        fair_password: "סיסמה סבירה".into(),
+        good_password: "סיסמה טובה".into(),
+        strong_password: "סיסמה חזקה".into(),
+        clear_search: "ניקוי החיפוש".into(),
+        browse: "עיון…".into(),
+        choose_files: "בחירת קבצים".into(),
+        photo_library: "ספריית התמונות".into(),
+        take_photo: "צילום תמונה".into(),
+        choose_file: "בחירת קובץ".into(),
+        switch_camera: "החלפת מצלמה".into(),
+        flash: "מבזק".into(),
+        flash_auto: "אוטומטי".into(),
+        flash_on: "פועל".into(),
+        flash_off: "כבוי".into(),
+        zoom: "זום".into(),
+        drop_files: "גררו קבצים לכאן".into(),
+        or_browse: "או לחצו כדי לעיין".into(),
+        drop_to_add: "שחררו כדי להוסיף".into(),
+        cannot_add: "לא ניתן להוסיף את הקבצים האלה".into(),
+        shortcut: "קיצור מקשים".into(),
+        record_shortcut: "הקלטת קיצור".into(),
+        press_shortcut: "הקישו את הקיצור…".into(),
+        clear_shortcut: "ניקוי הקיצור".into(),
+        shortcut_needs_modifier: "יש להחזיק איתו Ctrl, Alt, Shift או את מקש המערכת.".into(),
+        rating: "דירוג".into(),
+        no_rating: "ללא דירוג".into(),
+        stars: Plural::two("{value} מתוך כוכב אחד", "{value} מתוך {count} כוכבים"),
+        fields_need_attention: Plural::two("שדה אחד דורש תשומת לב", "{count} שדות דורשים תשומת לב"),
+        color: "צבע".into(),
+        choose_color: "בחירת צבע".into(),
+        pick_from_screen: "דגימת צבע מהמסך".into(),
+        hue: "גוון".into(),
+        saturation: "רוויה".into(),
+        brightness: "בהירות".into(),
+        lightness: "תאורה".into(),
+        alpha: "אלפא".into(),
+        red: "אדום".into(),
+        green: "ירוק".into(),
+        blue: "כחול".into(),
+        format: "פורמט".into(),
+        saturation_and_brightness: "רוויה ובהירות".into(),
+        saturation_brightness_value: "רוויה {saturation}%, בהירות {brightness}%".into(),
+        properties: "מאפיינים".into(),
+        reset: "איפוס {name}".into(),
+        picker: "בוחר {name}".into(),
+        names_width: "רוחב השמות".into(),
+        bytes: "{size} בתים".into(),
+        kilobytes: "{size} ק״ב".into(),
+        megabytes: "{size} מ״ב".into(),
+        gigabytes: "{size} ג״ב".into(),
+        terabytes: "{size} ט״ב".into(),
+      },
       "uk" => Self {
         optional: "Необов’язково".into(),
         more_information: "Докладніше".into(),
@@ -553,16 +687,13 @@ mod tests {
         "{language}"
       );
       assert!(
-        words
-          .stars
-          .forms()
-          .iter()
-          .all(|form| form.contains("{value}") && form.contains("{count}"))
+        words.stars.forms().iter().all(|form| form.contains("{value}"))
+          && words.stars.counted_forms().iter().all(|form| form.contains("{count}"))
       );
       assert!(
         words
           .fields_need_attention
-          .forms()
+          .counted_forms()
           .iter()
           .all(|form| form.contains("{count}"))
       );

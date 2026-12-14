@@ -973,6 +973,11 @@ impl AudioPlayer {
   /// Puts the player in the tree of `ctx`'s component, in the theme of what is being rendered: its icon buttons
   /// with their tooltips, the speed menu, the mini player's form from its own width and the time over its line.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    ctx.in_direction(crate::layout::Direction::Ltr, |ctx| self.mount_as_written(ctx))
+  }
+
+  fn mount_as_written(self, ctx: &mut Ctx) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
   }
@@ -1000,6 +1005,11 @@ impl AudioPlayer {
   /// mini player as wide as it is given. An app gives the player to its tree, or mounts it
   /// ([`AudioPlayer::mount`]).
   pub fn build(self, theme: &Theme) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    crate::ui::theme::held_left_to_right(|| self.build_as_written(theme))
+  }
+
+  fn build_as_written(self, theme: &Theme) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
   }

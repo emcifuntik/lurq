@@ -34,6 +34,7 @@ fn make_scroll(child: Node, direction: ScrollDirection) -> Node {
     #[cfg(any(feature = "devtools", feature = "mcp"))]
     debug: crate::node::lazy_box::LazyBox::new(),
     theme_scope: None,
+    direction_scope: None,
     layout_kind: crate::layout::layout_kind::LayoutKind::ScrollModifier {
       state: ScrollState::new(),
       direction,
@@ -292,6 +293,14 @@ impl Node {
 
   pub fn padding_right(self, val: impl Into<SpacingValue>) -> Self {
     self.padding(Padding::new().right(val.into()))
+  }
+
+  pub fn padding_start(self, val: impl Into<SpacingValue>) -> Self {
+    self.padding(Padding::new().start(val.into()))
+  }
+
+  pub fn padding_end(self, val: impl Into<SpacingValue>) -> Self {
+    self.padding(Padding::new().end(val.into()))
   }
 
   pub fn padding_top(self, val: impl Into<SpacingValue>) -> Self {

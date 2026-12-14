@@ -8,6 +8,27 @@ is in [design-system-plan.md](design-system-plan.md#7-phases-27--components).
 Each entry: **the question**, **the decision**, **why**, and its **state** (proposed, decided, in work on a branch,
 built, dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-07
+
+### Right to left on a phone: the stack, a row's actions and the edge that goes back
+
+- **Question.** lurq is given a direction on `feat/rtl` ([decisions.md](decisions.md), "Right to left"). What do a
+  phone's gestures do in an app that runs right to left? Ivan said to turn the components one after another
+  without stopping to ask; what follows is Claude's, not asked.
+- **Decision (Claude, 2026-12-07).** As the system's do in Arabic and Hebrew:
+  1. **A `StackOutlet`** brings a pushed screen in from the left, the screen under moving a little to the right,
+     and takes it back out to the left. The finger that takes it back starts at the right edge. The way back is at
+     the right of the bar, its chevron pointing right; the bar's rooms are by start and end.
+  2. **A `SwipeRow`** has its leading actions at the right and its trailing ones at the left, and a swipe to the
+     right shows the trailing ones. `open` keeps its meaning: 1 leading, -1 trailing.
+  3. **A floating `TabBar`** stands at the start of the window's line, its first place the rightmost; its lens
+     follows the finger as before.
+  4. **A finger from an edge**, where no stack takes it, goes back through the history from the right edge and
+     forward from the left.
+- **Why.** The screen under is where the line starts, and a person reaches for it there.
+- **State.** Built on `feat/rtl`, checked by tests on the desktop (`tests/router/stack/screens.rs`,
+  `tests/components/swipe_row.rs`). Not checked on a device.
+
 ## 2026-11-22
 
 ### Liquid Glass is lurq's own material, drawn by its renderer

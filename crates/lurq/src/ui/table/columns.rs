@@ -238,9 +238,11 @@ impl HostState {
       })
       .collect();
     places.sort_by_key(|(column, _)| *column);
+    // The headers say which way they run: right to left the later ones are further left.
+    let turned = matches!((places.first(), places.last()), (Some(first), Some(last)) if last.1 < first.1);
     places
       .into_iter()
-      .find(|(_, middle)| x < *middle)
+      .find(|(_, middle)| if turned { x > *middle } else { x < *middle })
       .map(|(column, _)| column)
   }
 }

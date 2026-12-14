@@ -40,6 +40,9 @@ pub struct KeyboardEvent {
   /// `on_key_down`, focused or not: a handler that acts only for what has the
   /// focus (an item of a menu opening its submenu on Right) checks this.
   pub focus_within: bool,
+  /// Which way a line runs in the element whose handler is told the key: the direction it was last laid out in
+  /// ([`Direction`](crate::layout::Direction)). [`line_key`](Self::line_key) reads the arrows by it.
+  pub direction: crate::layout::Direction,
   /// Whether what has the keyboard's focus does a thing of its own with Enter: a button (which it presses), a link
   /// (which it follows), a select, or a text input of several lines (where it starts a line). A handler that gives
   /// Enter a meaning of its own around them, as a dialog that confirms on it, steps aside where this is set. A
@@ -49,6 +52,18 @@ pub struct KeyboardEvent {
 }
 
 impl KeyboardEvent {
+  /// The key as a line that runs left to right has it: `"ArrowRight"` for the arrow that points toward the end
+  /// of a line of the element the handler is on, and `"ArrowLeft"` for the one that points toward its start,
+  /// whichever way that line runs; every other key as it is. A handler that steps along a row (the next tab, a
+  /// submenu opened, a day later) matches on this, and one that moves by a side of the screen on [`key`](Self::key).
+  pub fn line_key(&self) -> &str {
+    match (self.key.as_str(), self.direction.is_rtl()) {
+      ("ArrowLeft", true) => "ArrowRight",
+      ("ArrowRight", true) => "ArrowLeft",
+      (key, _) => key,
+    }
+  }
+
   pub fn new(
     key: impl Into<String>,
     code: impl Into<String>,
@@ -69,6 +84,7 @@ impl KeyboardEvent {
       text_input_focused: false,
       composing: false,
       focus_within: false,
+      direction: crate::layout::Direction::Ltr,
       focus_takes_enter: false,
       control: EventControl::new(),
     }
@@ -149,5 +165,39 @@ impl KeyboardEvent {
   pub fn focus_key(&self, key: impl Into<Arc<str>>) {
     self.control.prevent_default();
     self.control.request_focus_key(key.into());
+  }
+}
+
+#[cfg(test)]
+mod line_key_tests {
+  use super::*;
+  use crate::layout::Direction;
+
+  fn pressed(key: &str, direction: Direction) -> KeyboardEvent {
+    let mut event = KeyboardEvent::new(
+      key.to_owned(),
+      key.to_owned(),
+      false,
+      false,
+      false,
+      false,
+      crate::core::id_gen::NodeId::UNASSIGNED,
+    );
+    event.direction = direction;
+    event
+  }
+
+  #[test]
+  fn an_arrow_is_read_as_the_line_of_its_element_runs() {
+    assert_eq!(pressed("ArrowRight", Direction::Ltr).line_key(), "ArrowRight");
+    assert_eq!(pressed("ArrowLeft", Direction::Ltr).line_key(), "ArrowLeft");
+    // Right to left the arrow that points left is the one toward the end of the line.
+    assert_eq!(pressed("ArrowLeft", Direction::Rtl).line_key(), "ArrowRight");
+    assert_eq!(pressed("ArrowRight", Direction::Rtl).line_key(), "ArrowLeft");
+    for key in ["ArrowUp", "ArrowDown", "Home", "End", "Enter", "a"] {
+      assert_eq!(pressed(key, Direction::Rtl).line_key(), key);
+    }
+    // The key itself is the one that was pressed.
+    assert_eq!(pressed("ArrowLeft", Direction::Rtl).key, "ArrowLeft");
   }
 }

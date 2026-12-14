@@ -356,11 +356,7 @@ fn a_long_error_on_one_line_is_cut_and_its_action_follows() {
 fn a_cut_description_is_said_whole_in_a_tooltip_and_its_ref_says_it_is_cut() {
   use std::time::Duration;
 
-  use lurq::{
-    core::ElementRef,
-    layout::quad::QuadContent,
-    ui::Link,
-  };
+  use lurq::{core::ElementRef, layout::quad::QuadContent, ui::Link};
   let said = |stage: &Stage, content: &str| {
     stage
       .quads()

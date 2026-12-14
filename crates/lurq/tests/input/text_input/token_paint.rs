@@ -33,6 +33,7 @@ fn fixture() -> (GlyphEngine, std::sync::Arc<DecoratedInputLayout>, Quad) {
     wrap: true,
     paragraphs: Vec::new(),
     exact_rows: false,
+    mirrored: false,
   });
   let quad = Quad {
     x: 12.0,

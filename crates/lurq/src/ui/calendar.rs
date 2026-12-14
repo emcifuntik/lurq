@@ -957,7 +957,8 @@ impl Model {
 /// a year. `None` for a key that is not the days'. The keys of a [`Calendar`] and of an
 /// [`EventCalendar`](super::EventCalendar), from one place.
 pub(crate) fn step_date(date: Date, event: &KeyboardEvent, first_day: Weekday) -> Option<Date> {
-  Some(match event.key.as_str() {
+  // A day later is toward the end of a week's row.
+  Some(match event.line_key() {
     "ArrowLeft" => date.add_days(-1),
     "ArrowRight" => date.add_days(1),
     "ArrowUp" => date.add_days(-7),

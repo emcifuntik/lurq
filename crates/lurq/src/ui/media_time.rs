@@ -305,6 +305,11 @@ impl MediaTime {
 
   /// Builds the time in `theme`. Converting it into an element does this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    crate::ui::theme::held_left_to_right(|| self.build_as_written(theme))
+  }
+
+  fn build_as_written(self, theme: &Theme) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
   }

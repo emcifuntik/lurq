@@ -121,7 +121,13 @@ impl LayoutEngine {
   ) -> LayoutResult {
     let wraps = node.text_wrap && bounded_text_width(constraints.max_width);
     let width = if wraps { constraints.max_width } else { f32::MAX };
-    let config = self.typeset_config(spans, typeset, width, constraints.min_width);
+    let config = self.typeset_config(
+      spans,
+      typeset,
+      width,
+      constraints.min_width,
+      node.layout_cache.laid_out_in(),
+    );
     let layout = glyph_engine.decorated_input(config);
     // As wide as its widest row, or as the least width it is given where its rows are aligned in that.
     let natural = Size::new(
@@ -160,10 +166,18 @@ impl LayoutEngine {
   /// paragraph's own type or is in a box, and a format for each of its lines, whose rows are as high as the
   /// paragraph's line. A span's underline and the line through it are the paragraph's to draw, from the boxes of
   /// its spans, and are no part of its style here.
-  fn typeset_config(&self, spans: &[RichTextSpan], typeset: &Typeset, width: f32, min_width: f32) -> InputConfig {
+  fn typeset_config(
+    &self,
+    spans: &[RichTextSpan],
+    typeset: &Typeset,
+    width: f32,
+    min_width: f32,
+    direction: crate::layout::Direction,
+  ) -> InputConfig {
     let palette = self.palette.borrow();
     let finite = |value: f32| if value.is_finite() { value.max(0.0) } else { 0.0 };
-    let base = typeset.base.clone();
+    // The input's engine reads where the rows start from the base, by sides.
+    let base = typeset.base.clone().by_side(direction);
     let mut source = String::with_capacity(spans.iter().map(|span| span.text.len()).sum());
     let mut styles = Vec::new();
     for (index, span) in spans.iter().enumerate() {
@@ -228,6 +242,7 @@ impl LayoutEngine {
       wrap: true,
       paragraphs,
       exact_rows: true,
+      mirrored: false,
     }
   }
 

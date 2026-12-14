@@ -173,11 +173,18 @@ impl ToastPosition {
     matches!(self, Self::BottomLeft | Self::Bottom | Self::BottomRight)
   }
 
-  fn across(self) -> Alignment {
-    match self {
-      Self::TopLeft | Self::BottomLeft => Alignment::Start,
-      Self::Top | Self::Bottom => Alignment::Center,
-      Self::TopRight | Self::BottomRight => Alignment::End,
+  /// Where the toasts are across the window, in a column built in `direction`: a corner is the window's, and the
+  /// left one is at the end of a line that runs right to left.
+  fn across(self, direction: crate::layout::Direction) -> Alignment {
+    let at_left = match self {
+      Self::TopLeft | Self::BottomLeft => true,
+      Self::Top | Self::Bottom => return Alignment::Center,
+      Self::TopRight | Self::BottomRight => false,
+    };
+    if at_left != direction.is_rtl() {
+      Alignment::Start
+    } else {
+      Alignment::End
     }
   }
 }
@@ -1219,7 +1226,7 @@ impl Component for ToastHost {
           .hit_test(HitTestBehavior::ContentOnly)
           .overflow_visible()
           .justify(if bottom { Justify::End } else { Justify::Start })
-          .align_items(position.across())
+          .align_items(position.across(super::current_direction()))
           .part(&recipe.part(ToastPart::Viewport))
           .child(shown),
       );

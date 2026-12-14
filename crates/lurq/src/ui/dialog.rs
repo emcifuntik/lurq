@@ -817,7 +817,7 @@ impl DialogView {
       .align_items(Alignment::Center)
       .part(&self.part(DialogPart::NoteKey));
     if leads {
-      pair = pair.padding_left(0.0);
+      pair = pair.padding_start(0.0);
     }
     let mut pair = pair.child(cap);
     if !words.is_empty() {

@@ -66,6 +66,11 @@ pub(crate) struct OuterDecoration {
   decorations: Vec<NodeDecoration>,
   /// The theme of the subtree the root begins: `Node::theme_scope` put on it from outside.
   theme: Option<crate::app::theme::Theme>,
+  /// The direction of the subtree the root begins, said from outside: see `Node::put_outer_direction`.
+  direction: Option<crate::layout::Direction>,
+  /// The direction the component's own render gave its root, which is heard before the one said from outside,
+  /// and is the root's alone when nothing outside says one any more.
+  own_direction: Option<crate::layout::Direction>,
   /// The component the node stands for until a render's output is searched: `Element::component`.
   declared: Option<DeclaredComponent>,
 }
@@ -75,7 +80,7 @@ impl Node {
   /// created on first use; `None` for any other node, which records nothing.
   fn outer_decoration_mut(&mut self) -> Option<&mut OuterDecoration> {
     // A node that declares a component records as its root will: what is put on it goes to that root.
-    if self.component_slot_id.is_none() && !self.declares_component() {
+    if !self.takes_outer_decoration() {
       return None;
     }
     Some(self.outer_decoration.get_or_insert_with(Box::default))
@@ -137,6 +142,15 @@ impl Node {
   }
 
   fn replace_declared(&mut self, ctx: &mut Ctx) {
+    // A component declared in a subtree that says a direction is mounted in it, as one mounted there by hand is.
+    if let Some(direction) = self.direction_scope {
+      ctx.directed(direction, |ctx| self.replace_declared_in_scope(ctx));
+    } else {
+      self.replace_declared_in_scope(ctx);
+    }
+  }
+
+  fn replace_declared_in_scope(&mut self, ctx: &mut Ctx) {
     let declared = self
       .outer_decoration
       .as_deref_mut()
@@ -200,6 +214,45 @@ impl Node {
     }
   }
 
+  /// Whether what is put on this node from outside is recorded for a component's root: it is one, or stands for
+  /// one still to be mounted.
+  pub(crate) fn takes_outer_decoration(&self) -> bool {
+    self.component_slot_id.is_some() || self.declares_component()
+  }
+
+  /// Says from outside which way a line runs in the subtree this component's root begins: `direction`, or the
+  /// direction around it where the code that mounted the component says none (any more). The root is the node of
+  /// two elements, the place the component is mounted at and what its own render returned, and the nearer one is
+  /// heard: a root whose render says a direction (a player that holds itself left to right) keeps it under any
+  /// said from outside, and has it again when none is.
+  pub(crate) fn put_outer_direction(&mut self, direction: Option<crate::layout::Direction>) {
+    let has = self.direction_scope;
+    let said = self.outer_decoration.as_deref().and_then(|outer| outer.direction);
+    if direction.is_none() && said.is_none() {
+      return;
+    }
+    let Some(outer) = self.outer_decoration_mut() else {
+      return;
+    };
+    // With none said from outside, what the root has is what its render gave it.
+    if outer.direction.is_none() {
+      outer.own_direction = has;
+    }
+    outer.direction = direction;
+    let own = outer.own_direction;
+    self.put_direction_scope(own.or(direction));
+  }
+
+  /// Makes the direction said of this root from outside the one said of `placeholder`, the node that stands for
+  /// the component in the tree that mounted it.
+  pub(crate) fn follow_outer_direction(&mut self, placeholder: &Node) {
+    let said = placeholder
+      .outer_decoration
+      .as_deref()
+      .and_then(|outer| outer.direction);
+    self.put_outer_direction(said);
+  }
+
   /// Records a decoration put on a component's root by a wrapper of it.
   pub(crate) fn record_outer_decoration(&mut self, decorate: &NodeDecoration) {
     if let Some(outer) = self.outer_decoration_mut() {
@@ -214,7 +267,12 @@ impl Node {
     fn plain(node: &Node) -> Option<Plain<'_>> {
       match node.outer_decoration.as_deref() {
         None => Some((None, None, &[])),
-        Some(outer) if outer.decorations.is_empty() && outer.declared.is_none() && outer.theme.is_none() => {
+        Some(outer)
+          if outer.decorations.is_empty()
+            && outer.declared.is_none()
+            && outer.theme.is_none()
+            && outer.direction.is_none() =>
+        {
           Some((outer.id.as_ref(), outer.key.as_ref(), outer.classes.as_slice()))
         }
         Some(_) => None,
@@ -245,6 +303,14 @@ impl Node {
     if let Some(theme) = &outer.theme {
       self.theme_scope = Some(Box::new(theme.clone()));
     }
-    self.outer_decoration = Some(Box::new(outer.clone()));
+    let mut outer = outer.clone();
+    // The fresh root's own direction is the one its render gave it, which a copy that adopted before has
+    // recorded; the one said from outside is heard where the root says none.
+    outer.own_direction = match self.outer_decoration.as_deref() {
+      Some(adopted) if adopted.direction.is_some() => adopted.own_direction,
+      _ => self.direction_scope,
+    };
+    self.direction_scope = outer.own_direction.or(outer.direction);
+    self.outer_decoration = Some(Box::new(outer));
   }
 }

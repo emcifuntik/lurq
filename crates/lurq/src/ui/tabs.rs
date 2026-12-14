@@ -584,7 +584,7 @@ impl Fits {
       }
       // The tab is in the list, which is what scrolls: where it is in the list is where it is in what scrolls.
       let (start, end) = (rect.relative_x, rect.relative_x + rect.width);
-      let (at, room) = (scroll.scroll_x(), scroll.viewport_width());
+      let (at, room) = (scroll.scroll_left(), scroll.viewport_width());
       let to = if start < at {
         start
       } else if end > at + room {
@@ -592,7 +592,7 @@ impl Fits {
       } else {
         return;
       };
-      scroll.set_scroll(to, scroll.scroll_y());
+      scroll.set_scroll_left(to, scroll.scroll_y());
       turn.update(|turn| *turn = turn.wrapping_add(1));
     });
   }
@@ -1518,10 +1518,11 @@ impl TabsView {
       return tab;
     };
     let line = Border::inside(self.indicator_thickness(), fill);
-    if self.vertical() {
-      tab.border_left(line)
-    } else {
-      tab.border_bottom(line)
+    // Along the start of a tab of a list that runs down: its left side, and its right one right to left.
+    match (self.vertical(), super::current_direction().is_rtl()) {
+      (true, false) => tab.border_left(line),
+      (true, true) => tab.border_right(line),
+      (false, _) => tab.border_bottom(line),
     }
   }
 
@@ -1885,11 +1886,11 @@ impl TabsView {
       // Both are in the list that scrolls, so the tab's place in it is the one less the other.
       let start = tab.x() - list.x();
       let end = start + tab.width();
-      let (at, room) = (scroll.scroll_x(), scroll.viewport_width());
+      let (at, room) = (scroll.scroll_left(), scroll.viewport_width());
       if start < at {
-        scroll.set_scroll(start, scroll.scroll_y());
+        scroll.set_scroll_left(start, scroll.scroll_y());
       } else if end > at + room {
-        scroll.set_scroll(end - room, scroll.scroll_y());
+        scroll.set_scroll_left(end - room, scroll.scroll_y());
       }
     }
   }

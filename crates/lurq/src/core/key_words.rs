@@ -84,10 +84,29 @@ impl KeyWords {
     }
   }
 
-  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`); of any other, English.
+  /// The words of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`, `ar`, `he`); of any other, English.
   pub fn for_language(language: &str) -> Self {
     let english = Self::english();
     match language {
+      // An Arabic and a Hebrew keyboard have the Latin labels too.
+      "ar" => Self {
+        space: "مسافة".into(),
+        up: "أعلى".into(),
+        down: "أسفل".into(),
+        left: "يسار".into(),
+        right: "يمين".into(),
+        then: "ثم".into(),
+        ..english
+      },
+      "he" => Self {
+        space: "רווח".into(),
+        up: "למעלה".into(),
+        down: "למטה".into(),
+        left: "שמאלה".into(),
+        right: "ימינה".into(),
+        then: "ואז".into(),
+        ..english
+      },
       // A Ukrainian and a Polish keyboard have the Latin labels: only what is said in words changes.
       "uk" => Self {
         space: "Пробіл".into(),

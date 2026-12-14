@@ -162,14 +162,55 @@ macro_rules! named {
 /// An icon names no color: it is drawn in the foreground of what it is in, as
 /// text is, so a button's icon is the color of its label. It is a square the
 /// size of a step of the theme's icon sizes, 16 by default.
+///
+/// An icon that points along a line points the way the line runs: where it is built right to left
+/// ([`current_direction`](super::current_direction)), an arrow or a chevron to the left or the right is the one
+/// to the other side, and one of the few others that lead somewhere (`forward`, `reply`, `send`, `sign-out`,
+/// `enter`, `external-link`, the lists, a panel at a side) is drawn mirrored. So `chevron-right` is "to the end" and
+/// `arrow-left` "back" in either direction. An icon that names a side of the screen is told
+/// [`sided`](Self::sided). What plays, turns or undoes is as it is drawn.
 pub struct Icon {
   name: Name,
   size: Length,
   color: Option<TextColor>,
   spin: bool,
   motion: Option<SpinMotion>,
+  sided: bool,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+}
+
+/// The icon to the other side of one that points left or right, where lurq has the pair.
+fn other_side(name: &str) -> Option<&'static str> {
+  Some(match name {
+    super::icons::CHEVRON_LEFT => super::icons::CHEVRON_RIGHT,
+    super::icons::CHEVRON_RIGHT => super::icons::CHEVRON_LEFT,
+    super::icons::ARROW_LEFT => super::icons::ARROW_RIGHT,
+    super::icons::ARROW_RIGHT => super::icons::ARROW_LEFT,
+    super::icons::ARROW_UP_LEFT => super::icons::ARROW_UP_RIGHT,
+    super::icons::ARROW_UP_RIGHT => super::icons::ARROW_UP_LEFT,
+    _ => return None,
+  })
+}
+
+/// Whether an icon with no other of its pair leads along a line, and is drawn mirrored right to left.
+fn leads_along_a_line(name: &str) -> bool {
+  matches!(
+    name,
+    super::icons::FORWARD
+      | super::icons::REPLY
+      | super::icons::SEND
+      | super::icons::SIGN_OUT
+      | super::icons::ENTER
+      | super::icons::EXTERNAL_LINK
+      | super::icons::LIST
+      | super::icons::LIST_NUMBERED
+      | super::icons::LIST_TREE
+      | super::icons::LIST_CHECK
+      | super::icons::LIST_PAIRS
+      | super::icons::PANEL_LEFT
+      | super::icons::PANEL_RIGHT_CLOSE
+  )
 }
 
 impl Icon {
@@ -181,8 +222,27 @@ impl Icon {
       color: None,
       spin: false,
       motion: None,
+      sided: false,
       id: None,
       key: None,
+    }
+  }
+
+  /// Whether the icon is the one it is named in either direction: an arrow that points at a side of the screen
+  /// (a panel docked at the left, a key of the keyboard), and not along a line. It is not unless told.
+  pub fn sided(mut self, sided: bool) -> Self {
+    self.sided = sided;
+    self
+  }
+
+  /// The name the icon is drawn by where it is built, and whether it is drawn mirrored: see the type.
+  fn drawn(&self) -> (Name, bool) {
+    if self.sided || !super::current_direction().is_rtl() {
+      return (self.name, false);
+    }
+    match other_side(self.name.as_str()) {
+      Some(other) => (Name::from(other), false),
+      None => (self.name, leads_along_a_line(self.name.as_str())),
     }
   }
 
@@ -236,11 +296,17 @@ impl Icon {
   /// this in the theme of what is being rendered.
   pub fn build(self, theme: &Theme) -> Element {
     let side = self.side(theme);
+    let (name, mirrored) = self.drawn();
+    // Mirrored about its middle, which is where an element is turned about.
+    let mirror = crate::node::transform::Transform2D::scale(-1.0, 1.0);
     #[cfg(feature = "canvas")]
-    if let Some(svg) = theme.icon_svg(self.name) {
+    if let Some(svg) = theme.icon_svg(name) {
       return match svg.data() {
         Some(data) => {
           let mut drawn = crate::components::Svg::new(data).width(side).height(side);
+          if mirrored {
+            drawn = drawn.transform(mirror);
+          }
           if let Some(color) = self.color.clone() {
             drawn = drawn.foreground(color);
           }
@@ -252,7 +318,7 @@ impl Icon {
         None => self.blank(side),
       };
     }
-    let Some(glyph) = theme.icon(self.name) else {
+    let Some(glyph) = theme.icon(name) else {
       return self.blank(side);
     };
     let mut buffer = [0; 4];
@@ -271,6 +337,9 @@ impl Icon {
     .height(side);
     if let Some(color) = self.color.clone() {
       icon = icon.color(color);
+    }
+    if mirrored {
+      icon = icon.transform(mirror);
     }
     if let Some(animation) = self.spinning(theme) {
       icon = icon.animation(animation);

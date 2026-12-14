@@ -139,14 +139,15 @@ impl LayoutEngine {
     if nothing {
       return;
     }
+    // Laid out by sides, as the paragraph was measured and is painted.
+    let spans = self.spans_by_side(node, spans);
+    let spans: &[RichTextSpan] = &spans;
     // The input's engine places no objects: such a paragraph's children are its links.
     let objects = match &typeset {
       Some(_) => None,
       None => self.object_spans(glyph_engine, node, spans, result.size.width),
     };
-    let laid_out = objects
-      .as_ref()
-      .map_or(spans.as_slice(), |(widened, _)| widened.as_slice());
+    let laid_out = objects.as_ref().map_or(spans, |(widened, _)| widened.as_slice());
     let (text_size, span_boxes) = match &typeset {
       Some(layout) => (
         layout.size,

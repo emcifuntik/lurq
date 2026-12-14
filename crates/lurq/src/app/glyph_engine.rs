@@ -410,6 +410,7 @@ fn text_align_to_u8(align: TextAlign) -> u8 {
     TextAlign::Right => 2,
     TextAlign::Justified => 3,
     TextAlign::End => 4,
+    TextAlign::Start => 5,
   }
 }
 
@@ -1304,13 +1305,13 @@ impl GlyphEngine {
     let mut offsets = Vec::with_capacity(entry.buffer.lines.len());
     let mut offset = 0;
     let mut runs = 0;
-    for (line, metadata) in entry.buffer.lines.iter().zip(&mut entry.paragraphs) {
+    for (at, (line, metadata)) in entry.buffer.lines.iter().zip(&mut entry.paragraphs).enumerate() {
       offsets.push(offset);
       offset += line.text().len() + line.ending().as_str().len();
       if let Some(layouts) = line.layout_opt() {
         runs += layouts.len();
         if metadata.carets.is_none() {
-          let carets = ParagraphCarets::new(line.text(), layouts);
+          let carets = ParagraphCarets::new(line.text(), layouts, carets::empty_row_x(&entry.buffer, at));
           #[cfg(feature = "perf_profile")]
           {
             self.profile.caret_built_paragraphs += 1;
@@ -5088,7 +5089,8 @@ mod tests {
         .sum::<usize>();
       let y = run.line_top.max(0.0).to_bits();
       if run.glyphs.is_empty() {
-        expected.push((offset, 0.0_f32.to_bits(), y));
+        // A row with no glyph has its caret where its text would start: see `carets::empty_row_x`.
+        expected.push((offset, super::carets::empty_row_x(&buffer, run.line_i).to_bits(), y));
       }
       for glyph in run.glyphs {
         for (index, x) in crate::node::text_selection::glyph_carets(glyph, run.text) {
@@ -5097,7 +5099,7 @@ mod tests {
       }
     }
     if expected.is_empty() {
-      expected.push((0, 0.0_f32.to_bits(), 0.0_f32.to_bits()));
+      expected.push((0, super::carets::empty_row_x(&buffer, 0).to_bits(), 0.0_f32.to_bits()));
     }
     if !expected.iter().any(|position| position.0 == text.len()) {
       let last = *expected.last().unwrap();

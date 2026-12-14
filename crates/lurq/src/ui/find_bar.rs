@@ -1093,7 +1093,7 @@ impl FindBarView {
     let with_options = start + TEXT_ROOM + view.end_room(self.options_width());
     let with_button = start + TEXT_LEAST + view.end_room(side);
     if options.is_some() {
-      control = control.padding_right(view.end_room(if self.options_in_menu() {
+      control = control.padding_end(view.end_room(if self.options_in_menu() {
         side
       } else {
         self.options_width()

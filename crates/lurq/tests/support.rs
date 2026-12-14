@@ -84,6 +84,13 @@ pub fn run_pass(tree: &mut Tree) {
   tree.pass(&mut app, &TestSurface);
 }
 
+/// A pass of `tree` as the pass of `app`, the one it was mounted in: what the app says of itself (its direction)
+/// holds through it. [`run_pass`] gives every pass an app of its own, which says nothing.
+pub fn run_pass_in(tree: &mut Tree, app: &mut App) {
+  tree.request_redraw();
+  tree.pass(app, &TestSurface);
+}
+
 pub fn pointer_click(tree: &mut Tree, x: f32, y: f32, button: MouseButton) {
   tree.mouse_down(x, y, button);
   tree.mouse_up(x, y, button);

@@ -219,8 +219,14 @@ struct ScrollPassStart {
 }
 
 struct ScrollStateInner {
+  /// How far the content's left edge is left of the viewport's: the offset by its side, which the content is
+  /// placed by, a bar's thumb stands by and everything a device moves (a wheel, a finger, a thumb) changes. What
+  /// an app reads and sets is the offset from the content's start ([`ScrollState::scroll_x`]): the same number
+  /// left to right, and `max_scroll_x` less this one right to left.
   scroll_x: f32,
   scroll_y: f32,
+  /// Whether the content starts at its right edge: the container was last laid out right to left.
+  starts_at_right: bool,
   /// How far the content is drawn past its ends; see [`ScrollState::set_overscroll`].
   overscroll_x: f32,
   overscroll_y: f32,
@@ -309,8 +315,31 @@ struct ScrollStateInner {
 }
 
 impl ScrollStateInner {
-  /// The page an offset is at along each axis, a page being as long as the viewport.
+  /// An offset across from the content's start for one from its left edge, and the other way round: they are
+  /// the same left to right, and each is the most the content scrolls less the other right to left.
+  fn turned(&self, x: f32) -> f32 {
+    if self.starts_at_right { self.max_scroll_x - x } else { x }
+  }
+
+  /// A move across toward the content's end for one toward its right edge, and the other way round.
+  fn turned_by(&self, dx: f32) -> f32 {
+    if self.starts_at_right { -dx } else { dx }
+  }
+
+  /// How far in from the container's left edge the viewport starts: the lane of a bar down that has one, which
+  /// is at the left right to left.
+  fn viewport_left(&self) -> f32 {
+    if self.starts_at_right {
+      (self.container_width - self.viewport_width).max(0.0)
+    } else {
+      0.0
+    }
+  }
+
+  /// The page an offset by its sides is at along each axis, a page being as long as the viewport: counted from
+  /// the content's start.
   fn page_of(&self, offset: (f32, f32)) -> (usize, usize) {
+    let offset = (self.turned(offset.0), offset.1);
     let page = |offset: f32, size: f32| {
       if size > 0.0 {
         (offset / size).round().max(0.0) as usize
@@ -335,7 +364,8 @@ impl ScrollStateInner {
     if let Some(mut wheel) = self.wheel_x.take() {
       let (next, there) = wheel.step(self.scroll_x, self.max_scroll_x, now);
       if next != self.scroll_x {
-        let by = next - self.scroll_x;
+        // A place kept across is kept from the content's start.
+        let by = self.turned_by(next - self.scroll_x);
         self.pending_scroll_x = self.pending_scroll_x.map(|pending| pending.moved_by(by));
         self.scroll_x = next;
         moved = true;
@@ -409,7 +439,10 @@ fn bar_track(inner: &ScrollStateInner, axis: ScrollAxis, style: &ScrollBarStyle)
   } else {
     0.0
   };
-  let start = clear + style.resolved_end_inset();
+  // The corner is at the end of the bar down, and at the start of the bar across where the bar down is at the
+  // left.
+  let corner_at_start = axis == ScrollAxis::Horizontal && inner.starts_at_right;
+  let start = clear + style.resolved_end_inset() + if corner_at_start { corner } else { 0.0 };
   let track = viewport - clear - clear_end - style.resolved_end_inset() * 2.0 - corner;
   if track <= 0.0 {
     return None;
@@ -442,6 +475,7 @@ impl ScrollState {
       inner: Arc::new(Mutex::new(ScrollStateInner {
         scroll_x: 0.0,
         scroll_y: 0.0,
+        starts_at_right: false,
         overscroll_x: 0.0,
         overscroll_y: 0.0,
         scrolls_to_top: true,
@@ -496,8 +530,44 @@ impl ScrollState {
     }
   }
 
+  /// How far the content is scrolled across, from its start: 0 where its first column shows, at the left of a
+  /// left-to-right container and at the right of a right-to-left one, and the most where its last one does.
+  /// What places by a side (a point under the pointer, a column's place in the window) reads
+  /// [`scroll_left`](Self::scroll_left).
   pub fn scroll_x(&self) -> f32 {
+    let inner = self.inner.lock().unwrap();
+    inner.turned(inner.scroll_x)
+  }
+
+  /// How far the content's left edge is left of the viewport's, in either direction: what a place in the
+  /// content is turned into a place in the window by. Left to right it is [`scroll_x`](Self::scroll_x).
+  pub fn scroll_left(&self) -> f32 {
     self.inner.lock().unwrap().scroll_x
+  }
+
+  /// Whether the content starts at its right edge: the container was last laid out right to left.
+  pub fn starts_at_right(&self) -> bool {
+    self.inner.lock().unwrap().starts_at_right
+  }
+
+  /// Tells the state which edge its content starts at, as its container is laid out. Where it changes, the
+  /// content stays as far from its start as it was.
+  pub(crate) fn set_starts_at_right(&self, starts_at_right: bool) {
+    let mut inner = self.inner.lock().unwrap();
+    if inner.starts_at_right == starts_at_right {
+      return;
+    }
+    inner.scroll_x = (inner.max_scroll_x - inner.scroll_x).max(0.0);
+    if let Some(start) = inner.pass_start.as_mut() {
+      start.scroll_x = (start.max_scroll_x - start.scroll_x).max(0.0);
+    }
+    inner.wheel_x = None;
+    inner.starts_at_right = starts_at_right;
+  }
+
+  /// How far in from the container's left edge its viewport starts: see `ScrollStateInner::viewport_left`.
+  pub(crate) fn viewport_left(&self) -> f32 {
+    self.inner.lock().unwrap().viewport_left()
   }
 
   /// Whether a tap on a phone's status bar scrolls this container to its top; it does unless set otherwise.
@@ -685,11 +755,12 @@ impl ScrollState {
     inner.layout_subscribers.mark();
   }
 
-  /// Where the content is laid out relative to the viewport: the scroll offset and the overscroll.
+  /// Where the content is laid out relative to the container: the scroll offset and the overscroll, from where
+  /// the viewport starts in it.
   pub(crate) fn content_offset(&self) -> crate::layout::offset::Offset {
     let inner = self.inner.lock().unwrap();
     crate::layout::offset::Offset::new(
-      -(inner.scroll_x + inner.overscroll_x),
+      inner.viewport_left() - (inner.scroll_x + inner.overscroll_x),
       -(inner.scroll_y + inner.overscroll_y),
     )
   }
@@ -698,17 +769,34 @@ impl ScrollState {
     self.inner.lock().unwrap().scroll_y
   }
 
-  /// Scrolls to `(x, y)`, clamped to the content as last laid out. The new offset is drawn in the next frame,
-  /// wherever the call comes from: an event handler, a timer or code outside any event. An offset the content is
-  /// already at asks for no frame. A wheel's scroll on its way stops: the content stays where this puts it.
+  /// Scrolls to `(x, y)`, clamped to the content as last laid out: `x` from the content's start, as
+  /// [`scroll_x`](Self::scroll_x) is. The new offset is drawn in the next frame, wherever the call comes from: an
+  /// event handler, a timer or code outside any event. An offset the content is already at asks for no frame. A
+  /// wheel's scroll on its way stops: the content stays where this puts it.
   pub fn set_scroll(&self, x: f32, y: f32) {
     self.stop_wheel();
     self.keep_scroll(x, y);
   }
 
+  /// [`Self::set_scroll`] with `left` from the content's left edge, as [`scroll_left`](Self::scroll_left) is:
+  /// what moves the content by a place in the window.
+  pub fn set_scroll_left(&self, left: f32, y: f32) {
+    self.stop_wheel();
+    self.keep_scroll_left(left, y);
+  }
+
   /// [`Self::set_scroll`] for an offset that keeps what is shown where it is, after the content above it
   /// changed: a wheel's scroll on its way goes on from there.
   pub(crate) fn keep_scroll(&self, x: f32, y: f32) {
+    let left = {
+      let inner = self.inner.lock().unwrap();
+      inner.turned(x.clamp(0.0, inner.max_scroll_x))
+    };
+    self.keep_scroll_left(left, y);
+  }
+
+  /// [`Self::keep_scroll`] by the content's left edge.
+  pub(crate) fn keep_scroll_left(&self, x: f32, y: f32) {
     let mut inner = self.inner.lock().unwrap();
     let offset = (x.clamp(0.0, inner.max_scroll_x), y.clamp(0.0, inner.max_scroll_y));
     inner.scroll_y_requests = inner.scroll_y_requests.wrapping_add(1);
@@ -726,10 +814,11 @@ impl ScrollState {
   pub fn set_scroll_pending(&self, x: f32, y: f32) {
     let mut inner = self.inner.lock().unwrap();
     (inner.wheel_x, inner.wheel_y) = (None, None);
+    // Kept from the content's start: the layout that resolves it knows how far the content scrolls.
     let offset = (x.max(0.0), y.max(0.0));
     let already_there = inner.pending_scroll_x.is_none()
       && inner.pending_scroll_y.is_none()
-      && offset == (inner.scroll_x, inner.scroll_y);
+      && offset == (inner.turned(inner.scroll_x), inner.scroll_y);
     inner.pending_scroll_x = Some(PendingScroll::Offset(offset.0));
     inner.pending_scroll_y = Some(PendingScroll::Offset(offset.1));
     if already_there {
@@ -851,20 +940,43 @@ impl ScrollState {
     self.inner.lock().unwrap().equal_overflow_scroll_probe_enabled
   }
 
-  /// Queue a horizontal scroll to the left edge after the next layout measurement.
-  pub fn scroll_to_left_pending(&self) {
-    let mut inner = self.inner.lock().unwrap();
-    inner.wheel_x = None;
-    inner.pending_scroll_x = Some(PendingScroll::Start);
-    inner.scroll_dirty = true;
-    inner.layout_subscribers.mark();
+  /// Queue a horizontal scroll to the content's start after the next layout measurement: its left edge, or its
+  /// right one in a right-to-left container.
+  pub fn scroll_to_start_pending(&self) {
+    self.scroll_across_pending(PendingScroll::Start);
   }
 
-  /// Queue a horizontal scroll to the right edge after the next layout measurement.
+  /// Queue a horizontal scroll to the content's end after the next layout measurement: its right edge, or its
+  /// left one in a right-to-left container. The offset stays at the end as the content grows, until something
+  /// moves it away.
+  pub fn scroll_to_end_pending(&self) {
+    self.scroll_across_pending(PendingScroll::End);
+  }
+
+  /// Queue a horizontal scroll to the left edge after the next layout measurement, in either direction.
+  pub fn scroll_to_left_pending(&self) {
+    let at_start = !self.inner.lock().unwrap().starts_at_right;
+    self.scroll_across_pending(if at_start {
+      PendingScroll::Start
+    } else {
+      PendingScroll::End
+    });
+  }
+
+  /// Queue a horizontal scroll to the right edge after the next layout measurement, in either direction.
   pub fn scroll_to_right_pending(&self) {
+    let at_end = !self.inner.lock().unwrap().starts_at_right;
+    self.scroll_across_pending(if at_end {
+      PendingScroll::End
+    } else {
+      PendingScroll::Start
+    });
+  }
+
+  fn scroll_across_pending(&self, pending: PendingScroll) {
     let mut inner = self.inner.lock().unwrap();
     inner.wheel_x = None;
-    inner.pending_scroll_x = Some(PendingScroll::End);
+    inner.pending_scroll_x = Some(pending);
     inner.scroll_dirty = true;
     inner.layout_subscribers.mark();
   }
@@ -888,7 +1000,12 @@ impl ScrollState {
     let mut inner = self.inner.lock().unwrap();
     if inner.max_scroll_x - inner.scroll_x <= threshold.max(0.0) {
       inner.wheel_x = None;
-      inner.pending_scroll_x = Some(PendingScroll::End);
+      // The right edge is the content's end, and its start right to left.
+      inner.pending_scroll_x = Some(if inner.starts_at_right {
+        PendingScroll::Start
+      } else {
+        PendingScroll::End
+      });
       inner.scroll_dirty = true;
       inner.layout_subscribers.mark();
       true
@@ -913,20 +1030,35 @@ impl ScrollState {
     let mut inner = self.inner.lock().unwrap();
     inner.pending_scroll_x = Some(PendingScroll::PreservePrependAnchor {
       previous_content: inner.content_width,
-      previous_scroll: inner.scroll_x,
+      previous_scroll: inner.turned(inner.scroll_x),
     });
     inner.scroll_dirty = true;
     inner.layout_subscribers.mark();
   }
 
-  /// Scrolls by `(dx, dy)` at once, as far as the content goes. A wheel's scroll on its way along an axis that
-  /// is scrolled stops: the content moves from where it is drawn.
+  /// Scrolls by `(dx, dy)` at once, as far as the content goes: a positive `dx` toward the content's end, as
+  /// [`scroll_x`](Self::scroll_x) grows. A wheel's scroll on its way along an axis that is scrolled stops: the
+  /// content moves from where it is drawn.
   pub fn scroll_by(&self, dx: f32, dy: f32) {
     self.scroll_by_with_overflow(dx, dy);
   }
 
   /// [`Self::scroll_by`], telling how much of each delta the content could not take.
   pub fn scroll_by_with_overflow(&self, dx: f32, dy: f32) -> (f32, f32) {
+    let turned = self.inner.lock().unwrap().starts_at_right;
+    let sign = if turned { -1.0 } else { 1.0 };
+    let (left_x, left_y) = self.scroll_sideways_by_with_overflow(sign * dx, dy);
+    (sign * left_x, left_y)
+  }
+
+  /// Scrolls by `(dx, dy)` at once with a positive `dx` toward the content's right edge, in either direction:
+  /// what a device moves the content by (a wheel, a finger, a key that points right).
+  pub fn scroll_sideways_by(&self, dx: f32, dy: f32) {
+    self.scroll_sideways_by_with_overflow(dx, dy);
+  }
+
+  /// [`Self::scroll_sideways_by`], telling how much of each delta the content could not take.
+  pub fn scroll_sideways_by_with_overflow(&self, dx: f32, dy: f32) -> (f32, f32) {
     let mut inner = self.inner.lock().unwrap();
     if dx != 0.0 {
       inner.pending_scroll_x = None;
@@ -956,6 +1088,15 @@ impl ScrollState {
   /// ([`Tree::wheel`](crate::app::Tree::wheel)), and else where it is. [`Self::scroll_x`] and
   /// [`Self::scroll_y`] are the offset drawn now.
   pub fn scroll_target(&self) -> (f32, f32) {
+    let inner = self.inner.lock().unwrap();
+    (
+      inner.turned(inner.wheel_x.map_or(inner.scroll_x, |wheel| wheel.target)),
+      inner.wheel_y.map_or(inner.scroll_y, |wheel| wheel.target),
+    )
+  }
+
+  /// [`Self::scroll_target`] with its `x` from the content's left edge, as [`scroll_left`](Self::scroll_left).
+  pub(crate) fn scroll_target_left(&self) -> (f32, f32) {
     let inner = self.inner.lock().unwrap();
     (
       inner.wheel_x.map_or(inner.scroll_x, |wheel| wheel.target),
@@ -1239,7 +1380,7 @@ impl ScrollState {
     match axis {
       ScrollAxis::Horizontal => {
         let (start, track_width, thumb_width) = bar_track(&inner, ScrollAxis::Horizontal, style)?;
-        let track_x = inner.viewport_abs_x + start;
+        let track_x = inner.viewport_abs_x + inner.viewport_left() + start;
         let track_y = inner.viewport_abs_y + inner.container_height - style.width - style.resolved_edge_inset();
         let track_height = style.width;
         if track_height <= 0.0 {
@@ -1269,7 +1410,12 @@ impl ScrollState {
       }
       ScrollAxis::Vertical => {
         let (start, track_height, thumb_height) = bar_track(&inner, ScrollAxis::Vertical, style)?;
-        let track_x = inner.viewport_abs_x + inner.container_width - style.width - style.resolved_edge_inset();
+        // At the end of a line: the right, and the left right to left.
+        let track_x = if inner.starts_at_right {
+          inner.viewport_abs_x + style.resolved_edge_inset()
+        } else {
+          inner.viewport_abs_x + inner.container_width - style.width - style.resolved_edge_inset()
+        };
         let track_y = inner.viewport_abs_y + start;
         let track_width = style.width;
         if track_width <= 0.0 {
@@ -1337,8 +1483,8 @@ impl ScrollState {
     };
     let delta = if forward { page } else { -page };
     match axis {
-      ScrollAxis::Horizontal => self.scroll_by(delta, 0.0),
-      ScrollAxis::Vertical => self.scroll_by(0.0, delta),
+      ScrollAxis::Horizontal => self.scroll_sideways_by(delta, 0.0),
+      ScrollAxis::Vertical => self.scroll_sideways_by(0.0, delta),
     }
   }
 
@@ -1403,7 +1549,12 @@ impl ScrollState {
     // it is, as a page's: a list that loads more at its end is not carried down to what came. One a wheel's
     // scroll is moving is the scroll's: near the end it is leaving it, or on its way to it
     // (`WheelScroll::to_end`).
-    let at_right = start.max_scroll_x > 0.0 && start.max_scroll_x - start.scroll_x <= SCROLL_END_EPSILON;
+    // Across, everything is from the content's start: its end is its left edge right to left.
+    let across = |inner: &ScrollStateInner, left: f32, most: f32| {
+      if inner.starts_at_right { most - left } else { left }
+    };
+    let start_x = across(&inner, start.scroll_x, start.max_scroll_x);
+    let at_right = start.max_scroll_x > 0.0 && start.max_scroll_x - start_x <= SCROLL_END_EPSILON;
     let at_bottom = start.max_scroll_y > 0.0 && start.max_scroll_y - start.scroll_y <= SCROLL_END_EPSILON;
     if start.max_scroll_x > 0.0 && !at_right && inner.wheel_x.is_none() {
       inner.held_at_end_x = false;
@@ -1432,17 +1583,21 @@ impl ScrollState {
     inner.viewport_height = viewport_h.max(0.0);
     inner.max_scroll_x = (content_w - inner.viewport_width).max(0.0);
     inner.max_scroll_y = (content_h - inner.viewport_height).max(0.0);
-    inner.scroll_x = match inner.pending_scroll_x {
+    // The content stays as far from its start as it was: at its start, a right-to-left one is at its right
+    // edge however wide it grows.
+    let from_start = match inner.pending_scroll_x {
       Some(pending) => resolve_pending_scroll(
         pending,
         inner.content_width,
         inner.max_scroll_x,
-        start.scroll_x,
+        start_x,
         inner.viewport_width,
       ),
       None if was_at_right => inner.max_scroll_x,
-      None => start.scroll_x,
+      None => start_x,
     };
+    let most_x = inner.max_scroll_x;
+    inner.scroll_x = across(&inner, from_start.clamp(0.0, most_x), most_x);
     inner.scroll_y = match inner.pending_scroll_y {
       Some(pending) => resolve_pending_scroll(
         pending,

@@ -162,14 +162,22 @@ impl Style {
     self.padding(Padding::vertical(value.into()))
   }
 
-  pub fn padding_left(mut self, value: impl Into<SpacingValue>) -> Self {
-    self.padding = Some(self.padding.unwrap_or_default().left(value.into()));
-    self
+  pub fn padding_left(self, value: impl Into<SpacingValue>) -> Self {
+    self.padding(Padding::new().left(value.into()))
   }
 
-  pub fn padding_right(mut self, value: impl Into<SpacingValue>) -> Self {
-    self.padding = Some(self.padding.unwrap_or_default().right(value.into()));
-    self
+  pub fn padding_right(self, value: impl Into<SpacingValue>) -> Self {
+    self.padding(Padding::new().right(value.into()))
+  }
+
+  /// The side a line starts at: the left, or the right in a right-to-left direction.
+  pub fn padding_start(self, value: impl Into<SpacingValue>) -> Self {
+    self.padding(Padding::new().start(value.into()))
+  }
+
+  /// The side a line ends at: the right, or the left in a right-to-left direction.
+  pub fn padding_end(self, value: impl Into<SpacingValue>) -> Self {
+    self.padding(Padding::new().end(value.into()))
   }
 
   pub fn padding_top(mut self, value: impl Into<SpacingValue>) -> Self {

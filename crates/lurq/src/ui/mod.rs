@@ -617,8 +617,8 @@ pub use textarea::{
   TextareaView,
 };
 pub use theme::{
-  Declared, Styled, Themed, UiDefinition, current_breakpoint, current_date_locale, current_locale, current_pointer,
-  current_theme, in_theme, touch_form,
+  Declared, Styled, Themed, UiDefinition, current_breakpoint, current_date_locale, current_direction, current_locale,
+  current_pointer, current_theme, in_theme, touch_form,
 };
 pub use time_field::{TimeField, TimeFieldRenderer, TimeFieldView};
 pub use time_picker::{

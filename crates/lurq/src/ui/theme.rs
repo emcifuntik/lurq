@@ -594,6 +594,8 @@ struct Surroundings {
   dates: Option<crate::core::AppDateText>,
   /// The app's locale: every word lurq writes by itself.
   locale: Option<crate::core::AppLocale>,
+  /// Which way a line runs: the app's, and the subtree's own where what is being built is in one that says it.
+  direction: Directed,
   /// What the person points with, the app's.
   pointer: Option<crate::app::pointer::AppPointer>,
   /// The window what is being built is in.
@@ -601,6 +603,26 @@ struct Surroundings {
   /// Which render of a component on this thread it is, one number for each: what the ids of parts are counted in
   /// (`ui::part_ids`).
   render: u64,
+}
+
+/// Which way a line runs where something is built: the direction of the subtree it is in, if one says its own
+/// ([`Ctx::in_direction`](crate::app::ctx::Ctx::in_direction)), and the app's otherwise.
+#[derive(Clone, Default)]
+pub(crate) struct Directed {
+  /// The app's, read so that what reads it is rendered again when it changes.
+  pub(crate) app: Option<crate::layout::AppDirection>,
+  /// The subtree's own, which is the one read where there is one.
+  pub(crate) subtree: Option<crate::layout::Direction>,
+}
+
+impl Directed {
+  fn get(&self) -> crate::layout::Direction {
+    match (self.subtree, &self.app) {
+      (Some(direction), _) => direction,
+      (None, Some(app)) => app.get(),
+      (None, None) => crate::layout::Direction::Ltr,
+    }
+  }
 }
 
 thread_local! {
@@ -687,6 +709,7 @@ pub(crate) fn enter_theme(
   breakpoint: Option<Memo<Option<Breakpoint>>>,
   dates: Option<crate::core::AppDateText>,
   locale: Option<crate::core::AppLocale>,
+  direction: Directed,
   pointer: Option<crate::app::pointer::AppPointer>,
   window: Option<crate::app::window::Window>,
 ) {
@@ -700,6 +723,7 @@ pub(crate) fn enter_theme(
       breakpoint,
       dates,
       locale,
+      direction,
       pointer,
       window,
       render,
@@ -748,6 +772,22 @@ pub fn current_locale() -> std::sync::Arc<crate::core::Locale> {
     .map_or_else(crate::core::english_locale, |locale| locale.get())
 }
 
+/// Which way a line runs where something is being built: the direction of the subtree it is in, if one says its
+/// own ([`Ctx::in_direction`](crate::app::ctx::Ctx::in_direction)), and the app's otherwise
+/// ([`App::set_direction`](crate::app::App::set_direction)), read so that what reads it is rendered again when it
+/// changes. Outside a render, left to right. This is where a component takes what it cannot leave to the layout: an
+/// arrow that points to the end, which key steps on.
+pub fn current_direction() -> crate::layout::Direction {
+  RENDERING_IN
+    .with(|rendering| {
+      rendering
+        .borrow()
+        .last()
+        .map(|surroundings| surroundings.direction.clone())
+    })
+    .map_or(crate::layout::Direction::Ltr, |direction| direction.get())
+}
+
 pub(crate) fn leave_theme() {
   RENDERING_IN.with(|rendering| {
     rendering.borrow_mut().pop();
@@ -756,29 +796,58 @@ pub(crate) fn leave_theme() {
 
 /// Runs `build` with `theme` as the theme of what it builds.
 pub fn in_theme<R>(theme: &Theme, build: impl FnOnce() -> R) -> R {
+  in_surroundings(Some(theme), None, build)
+}
+
+/// Runs `build` with `direction` as the direction of what it builds: what [`current_direction`] says in it.
+pub(crate) fn in_direction<R>(direction: crate::layout::Direction, build: impl FnOnce() -> R) -> R {
+  in_surroundings(None, Some(direction), build)
+}
+
+/// What `build` makes, held left to right in an app of any direction: built there (what it builds reads
+/// [`current_direction`] as left to right) and laid out there. A component that shows what does not turn with a
+/// language is built in it: a player's bar of time, a chart's axes, code, a color's field, the keys of a
+/// keyboard. What mounts through a `Ctx` asks [`Ctx::in_direction`](crate::app::ctx::Ctx::in_direction) instead.
+pub(crate) fn held_left_to_right(build: impl FnOnce() -> crate::node::Element) -> crate::node::Element {
+  let mut element = in_direction(crate::layout::Direction::Ltr, build);
+  element.node.set_direction_scope(crate::layout::Direction::Ltr);
+  element
+}
+
+/// Runs `build` in the surroundings around it with another theme, or another direction, where one is given.
+fn in_surroundings<R>(
+  theme: Option<&Theme>,
+  direction: Option<crate::layout::Direction>,
+  build: impl FnOnce() -> R,
+) -> R {
   struct Leave;
   impl Drop for Leave {
     fn drop(&mut self) {
       leave_theme();
     }
   }
-  // The window and the app are the ones around: only the theme changes.
-  let (breakpoint, dates, locale, pointer, window) = RENDERING_IN.with(|rendering| {
+  // The window and the app are the ones around: only what is given changes.
+  let (breakpoint, dates, locale, mut directed, pointer, window) = RENDERING_IN.with(|rendering| {
     rendering
       .borrow()
       .last()
-      .map_or((None, None, None, None, None), |surroundings| {
+      .map_or((None, None, None, Directed::default(), None, None), |surroundings| {
         (
           surroundings.breakpoint.clone(),
           surroundings.dates.clone(),
           surroundings.locale.clone(),
+          surroundings.direction.clone(),
           surroundings.pointer.clone(),
           surroundings.window.clone(),
         )
       })
   });
+  if direction.is_some() {
+    directed.subtree = direction;
+  }
+  let theme = theme.cloned().unwrap_or_else(current_theme);
   let render = current_render();
-  enter_theme(theme.clone(), breakpoint, dates, locale, pointer, window);
+  enter_theme(theme, breakpoint, dates, locale, directed, pointer, window);
   // The subtree is built in the render around it.
   if render != 0 {
     RENDERING_IN.with(|rendering| {

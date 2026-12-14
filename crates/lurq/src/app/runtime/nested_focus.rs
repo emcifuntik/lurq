@@ -280,8 +280,9 @@ impl Tree {
     let pending = self.pending_row_focus.as_ref()?;
     let (rows, row, aim) = (pending.rows.clone(), pending.row, pending.aim);
     let (group, config) = group_of_rows(self.root.as_ref()?, &rows)?;
+    let direction = group.layout_cache.laid_out_in();
     let group = group.node_id();
-    let step = config.step(key)?;
+    let step = config.step(key, direction)?;
     Some(self.focus_rows_key(group, rows, config, row, step, modifiers, aim))
   }
 

@@ -116,6 +116,199 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-06
 
+### Right to left: what mirrors, and what stays where it is written
+
+- **Question.** lurq has no direction: its own layout engine puts x=0 at the left and a `Row`'s children left to
+  right, and every name that says start or end (`Justify`, `Alignment`, `StackAlignment`, `Placement::*Start/*End`,
+  `SheetSide`, `ColumnPin`, a part's `padding_start`) is resolved as left or right. Ivan asked to plan right to left
+  for it. The first thing to settle is what a right-to-left subtree mirrors. Claude asked: as CSS and Flutter do
+  (what is written physically stays physical, what is named start or end follows the direction), or as WPF and
+  Win32 do (everything in the subtree is mirrored, `padding_left` and `.offset(x)` with it).
+- **Decision (Ivan, 2026-12-06).** *As CSS and Flutter do.* `padding_left`, `border_left`, a corner by its name,
+  `.offset(x, y)`, `.absolute(x, ..)`, `Sticky::left`, a transform, a shadow's offset and a gradient's angle are
+  where they are written in either direction. What follows the direction: the order of a `Row`'s children (and of a
+  wrapped line's, a grid's columns, a table's tracks), everything named start or end, and sides named so that are
+  still to be added (`padding_start`/`padding_end` and their like on a node, sides of a `Placement`). Not the other
+  asked: mirroring everything, which is less work for the components that write `padding_left` where they mean the
+  start (85 places in 34 files of `ui/`), and breaks every component that places a thing from a measured rect or
+  from where the pointer is (tabs, segmented, drags, sliders), and changes what an app's own code means without
+  its saying so.
+- **Why.** The names are logical already and only their resolution is physical, so most of `ui/` mirrors once the
+  engine resolves them; code that measures and places stays right with no change; an app that never asks for right
+  to left sees nothing.
+- **Proposed by Claude with it, not yet answered by Ivan** (each is asked again where its work starts):
+  - A `Locale` gives the app's direction where the app does not say one.
+  - Text is aligned by its subtree's direction (`TextAlign::Start`, the default in place of `Left`), and a
+    paragraph's own level stays what cosmic-text takes from its first strong character: an English line in a
+    right-to-left subtree stands at the right with its last punctuation still after it. A base direction given to
+    the paragraph is later work.
+  - Out of the first version: lurq's own words in Arabic and Hebrew. Alt and an arrow for back and forward stay
+    physical. Which side a window's buttons are on is checked for each platform when the window's bar is done.
+  - What must not mirror (media transport, charts, code, the color picker's gradients) is held left to right by
+    `.direction(Direction::Ltr)`.
+  - Checked without reading Arabic: the direction with English text in the gallery, and a test that lays each
+    gallery page out both ways and wants every box outside a held subtree at `W - x - w`.
+- **The carrier (Ivan said to start it, 2026-12-06; its shape is Claude's).** The direction is a value of its
+  own, `layout::Direction { Ltr, Rtl }`: the app's (`App::set_direction`), read while building as the theme and
+  the locale are (`ui::current_direction()`, `Ctx::direction()`), and a subtree's own (`Ctx::in_direction`,
+  `.direction(..)` on an element), carried through the layout as a theme scope is. Chosen on the way:
+  - *The nearest element that says a direction is heard*, and a component's root is the node of two elements, the
+    place it is mounted at and what its render returned: its own is heard before one said from outside, so a
+    player that holds itself left to right stays so wherever it is mounted. A theme put from outside replaces the
+    root's own; a direction does not.
+  - *A layout is kept with the direction it was laid out in* and served in that one alone: an element given
+    another direction lays what is in it out again with no walk to mark it.
+  - *A layer is in the direction of where it is declared*, as it is in that theme.
+- **Containers (Ivan said to start them, 2026-12-06; how is Claude's).** Every container lays its children out
+  from its start and asks one function where that is from the left (`layout_engine/direction_scope.rs`,
+  `from_left`): a row's cursor, a column's alignment, a stack's, a grid's columns, a table's tracks. A child's own
+  offset and a place put outright are added after, so they stay physical. A tree that names nothing by a side is
+  the mirror of itself, which `tests/layout/direction.rs` checks box by box.
+- **Asked by Claude as the engine's next steps began, and decided by Ivan, 2026-12-06:**
+  - *A padding by start and end is two more fields of `Padding`*, `start` and `end`, beside `left`, `top`, `right`
+    and `bottom`. Not the other asked: `Padding` as it is, with the two kept apart on a node and in a state's
+    style, which breaks nothing and runs a second way through everything a padding goes through. It breaks a
+    `Padding` written as a literal of all four fields with no `..Default::default()`.
+    *Asked again the same day, with what it costs, and kept.* `Padding` grows from 48 to 72 bytes, over its budget
+    in `size_budget.rs`, and `Node` by the same 24; the smallest stack the debug regression test passes on
+    (`scripts/stack-depth-probe.py`) went from 272 KiB to 336 KiB of 1 MiB, all of it the wider padding (the
+    carrier and the containers left it at 272). Not the other asked then: two flags on the node, a padding of 48
+    bytes that breaks nothing, where `padding_left` and `padding_start` share a slot. The budget is 72.
+    *Chosen by Claude with it:* a side given by its name after one by start or end takes its place as left to
+    right reads them (`padding_left` that of the start, `padding_right` that of the end). The components of
+    `lurq::ui` give a part its padding by start and end and some then put a room over it with `padding_left`
+    (an input's icon): left to right they are laid out as they were, and each is turned in its own step.
+  - *A vertical scrollbar is at the left right to left*, at the end of a line as it is at the right left to
+    right, and its gutter is cut from the left. Not the other asked: at the right in any direction.
+  - *A scroll's `scroll_x` is from the start*: 0 is the content's right edge right to left, and it grows toward
+    the end. `scroll_to_left` and `scroll_to_right` stay by the side, and `scroll_to_start` and `scroll_to_end`
+    are added. What `on_scroll` tells is what the device sent, as before (Orchester reads its deltas). Not the
+    other asked: 0 the left edge in any direction, with a right-to-left container scrolled to its end when shown.
+- **A line and a corner (Claude's, 2026-12-06; not asked).** The engine has no line and no corner by start and
+  end. A border and a corner radius reach the paint, a state's style and a transition by more ways than a padding
+  does, and a corner radius is in every node, where 24 bytes more cost the stack what the padding did. A part of
+  `lurq::ui` puts its `start_line` and `end_line` on the side of the direction it is built in
+  (`current_direction`), and is built again when that changes; a component that rounds the corners of its start
+  does the same when it is turned. An element that says `.direction(..)` with no `Ctx::in_direction` around what
+  builds it is not seen by them: that is what `in_direction` is for. To be asked again if an app wants
+  `border_start` on an element of its own.
+- **Scroll, as decided above (how is Claude's).** The state keeps its offset by the content's left edge, as it
+  did: what a device moves (a wheel, a finger with its rubber band and its pages, a bar's thumb, a drag near an
+  edge) and what places the content and the thumb go by it untouched. What an app reads and sets is turned at
+  the state's own methods (`scroll_x`, `set_scroll`, `scroll_by`, a page), and a layout keeps the content as far
+  from its start as it was, which is what puts a right-to-left one at its right edge at first and holds it there
+  as it grows. `scroll_left`, `set_scroll_left` and `scroll_sideways_by` are the offset and the move by the sides,
+  for what places by them. An arrow key scrolls to the side it points at; Page Down goes toward the end. Left
+  for their own steps: a multiline input's bar, a pager's keys and wheel, the back swipe, and the components that
+  compare `scroll_x` with a place in the window (a table, tabs, zoom, a marquee).
+- **A layer beside its anchor (Claude's, 2026-12-06; not asked).** Above and below, `Placement::*Start` and
+  `*End` are the anchor's start and end in the direction the layer is declared in, turned into sides as the layer
+  is placed (`Placement::by_side`); `Left*` and `Right*` name sides and stay. No placement by start and end
+  beside an anchor is added: what opens toward the end asks `Placement::toward_end(direction)` where it builds.
+  What a layer tells of where it was put is by sides. A layer at a point opens toward the end.
+- **Keys (Ivan said to start them, 2026-12-06; how is Claude's).** A key that steps along a row steps the way the
+  row runs: `FocusGroup::step` is told the direction its group was laid out in and reads ArrowLeft as ArrowRight
+  right to left, so the next stop, a tree's row opened and the page after are toward the end. A row of menus and
+  a `Pager` across do the same, and a pager's wheel. An arrow that scrolls goes to the side it points at, as
+  decided with scroll. Alt with an arrow for back and forward is left as it is, and so is a trackpad's swipe
+  through the history: what a platform does with them right to left was not looked up. A finger's gestures (the
+  back swipe of a `StackOutlet`, a `SwipeRow`'s actions) are turned with those components, whose bars and
+  arrows turn with them; a slider's keys with its track.
+- **Text, asked by Claude as its work began and decided by Ivan, 2026-12-07:**
+  - *A text is aligned to its start unless told*: `TextAlign::Start` is added and is the default, in place of
+    `Left`. Left to right nothing looks another way; right to left a text is at the right of its box. `Left` and
+    `Right` are those sides. Not the other asked: `Left` still the default, and `Start` only where it is written.
+  - *A paragraph's own level stays what cosmic-text takes from its first strong character*, for now. An English
+    line in a right-to-left subtree stands at the right and reads as it does left to right ("Hello!", where a
+    browser with `dir=rtl` shows "!Hello"). Not the others asked: invisible marks put into the text before it is
+    shaped, which move every byte offset of a caret, a selection and a cache; a patch to cosmic-text, which has
+    no parameter for it in 0.19.
+  - *An arrow moves the caret by the paragraph's direction*: in a paragraph that runs right to left, ArrowLeft
+    goes to the next character and ArrowRight to the one before, and so do the word moves. Not the other asked:
+    a move by the place on the screen, across runs of both directions, as macOS has it.
+  *How (Claude's).* The glyph engine, its caches and a renderer know sides only: a text's and an input's style
+  is turned into sides (`TextAlign::by_side`) where the layout engine takes it from the node, by the direction
+  the node is laid out in, on its way to a layout and into a quad. A `Start` that reaches the glyph engine as it
+  was written is read left to right, which keeps the fast paths that ask for a left-aligned text. `TextAlign::End`
+  is the end of the element's direction too: it was cosmic-text's own, by each paragraph. The caret of a row with
+  no glyph is where its text would start. Left for later: a selection across runs of both directions on one
+  line is still one box. (A rich text's spans were left for later here too, and were turned the same day: see
+  "A text of several styles, and a document" below.)
+- **The components of `lurq::ui`, and a finger's gestures (Ivan, 2026-12-07: here, one after another, without
+  stopping to ask; what each does is Claude's, not asked).**
+  - *An icon that points along a line points the way the line runs.* `Icon` draws the other of a pair where lurq
+    has it (the chevrons and the arrows to a side) and the glyph mirrored where it has not (`forward`, `reply`,
+    `send`, `sign-out`, `enter`, `external-link`, the lists, a panel at a side), so every component that names
+    `chevron-right` for "to the end" is right with no change of its own. `Icon::sided(true)` and
+    `MenuItem::icon_sided(true)` are for one that names a side of the screen. Undo, redo, play and what turns are
+    as drawn.
+  - *What does not turn with a language is held left to right* (`ui::theme::held_left_to_right`, or
+    `Ctx::in_direction` where it mounts): the players' bars with their volume, time and waveform, a chart's frame,
+    a gauge, a sparkline, a block of code, a color picker, an angle slider, a signature pad, `Kbd`, a one-time
+    code, and the view of a `ZoomScroll`, whose content is put back in the direction around it.
+  - *What is named by a side of the window stays there.* A `DockLayout`'s frame is held left to right: its sides
+    (`DockSide`), its splits, its strips, where a panel is dropped and where a flyout and a floating group stand
+    are the window's, and every place it computes from the left stays true. What a group shows (its bar, its
+    tabs, its panel), a strip's buttons and the app's empty view are built back in the direction around the
+    layout. The same reading keeps a toast's corner, a floating panel's place and edges, a tooltip's side and the
+    safe area by their sides.
+  - *What is named start or end, or counted from a start, follows.* A slider across has its least value at the
+    right and the arrow that points left steps it up; a switch's thumb, a rating, a splitter's panes, a carousel,
+    a table (its pinned columns, its resize, its drop place, its range), a strip of tabs, a sheet and a drawer at
+    `Start`, a tree's closed chevron. A drag that orders things (a document tab, a window tab, a table's column)
+    reads which way they run from where they were laid out, not from the direction it was built in.
+  - *Keys.* A handler of a component reads `KeyboardEvent::line_key()`, the key as a row that runs left to right
+    has it; `KeyboardEvent::direction` is set as the key is told, from the direction the element was laid out in.
+    A token input steps over a token by the direction of its text, as its input's caret goes.
+  - *No place put outright from the start is added to the engine.* One component needed it, a property grid's
+    divider, and it stands in a room over the rows that is laid out as a row. To be asked again if more do.
+  - *A finger.* A `StackOutlet` slides the other way, takes its back swipe from the right edge and has its way
+    back at the right with the chevron mirrored; a `SwipeRow` counts its content toward the end of its line, so
+    `open` keeps its meaning (1 leading, -1 trailing); a floating tab bar's lens is placed from the bar's left
+    edge with its places counted from the right. A finger from an edge goes back through the history from the
+    edge the app starts at: this replaces "left as it is" above for the phone's edge. Alt with an arrow and a
+    trackpad's swipe are still by their sides.
+- **A text of several styles, and a document (Claude's, 2026-12-07; not asked).**
+  - *A rich text's runs are turned into sides where the layout engine takes them from the node*
+    (`spans_by_side`), as a plain text's style is: the glyph engine reads a paragraph's alignment from its
+    first run, and its measure, its carets, the boxes of its links and its paint must be of one layout. Left to
+    right the runs reach the glyph engine as they are written, which it reads from the left, so nothing is copied
+    and nothing is laid out twice.
+  - *A document is laid out from the left and mirrored when it is whole.* `Markdown` and a `RichTextEditor`
+    are one text set by the input's engine, and everything a paragraph draws round its words (an indent, a
+    number, a dot, a bar, a box and its band, a table's cells and lines, a task's box, the rooms kept for child
+    nodes) is placed from the left by code that knows no direction. Not chosen: teaching each of those places
+    a direction, which is every place in some 3,700 lines, each a way to put one thing on the wrong side. The
+    layout is told it is mirrored (`InputConfig::mirrored`), is made as ever, and is then turned over across
+    its width (`input_tokens/mirror.rs`): what a paragraph draws goes to the mirror of its place, and the words
+    of a row go with their row, in the order they were shaped in, with their carets and the boxes a point is
+    found in. What asks for such a layout gives its alignments on the other side (`TextAlign::other_side`), the
+    input's and a cell's, so a row that is to end at the right is laid out at the left beside what its paragraph
+    draws. A cell whose column says a side keeps that side; one that says none is at its start. A layout that
+    is not mirrored goes through none of it. Known and left: a table wider than its document runs out at the
+    left; a number is shaped as it is written ("1.").
+- **A locale and the direction, asked by Claude as the last step began and decided by Ivan, 2026-12-07:**
+  - *A locale does not set the direction.* The direction is the app's own, `App::set_direction`, as built: an
+    app that sets an Arabic or a Hebrew locale sets its direction too. Not the other asked: a `direction` in
+    `Locale` that makes the app right to left until the app says its own.
+  - *lurq has its own words in Arabic and in Hebrew*: `Locale::for_tag("ar")` and `Locale::for_tag("he")`, with
+    their plurals. Not the other asked: plural rules alone, the words left to each app. Claude writes them;
+    Claude said they are worth a native reader's eye, which they have not had.
+  *How (Claude's, not asked).* Arabic says two of a thing in a word of its own, which the four forms of a
+  `Plural` had no place for: it has a fifth, `two`, with `PluralForm::Two`, `PluralRule::Arabic` and
+  `Plural::five`. That breaks a `Plural` written as a literal and a `match` on the two enums. None of a thing is
+  said in Arabic as a few of it are, so no sixth form. A form after one or two may say its number in a word and
+  have no `{count}` ("صف واحد", "שורה אחת"); the tests ask for `{count}` in the forms that follow a number in
+  figures (`Plural::counted_forms`). Hebrew has English's rule, with one said in a word. A week starts on
+  Saturday in Arabic (most of the countries that write it; an app of another says its own) and on Sunday in
+  Hebrew; Arabic months are the names from the Latin ones, written in full where another language shortens
+  them; figures are the Latin ones. A keyboard's labels stay Latin, as in Ukrainian. The gallery's settings
+  offer the language beside the direction.
+- **State.** Built on `feat/rtl`: the carrier, the containers, a padding by start and end, a part's lines, scroll,
+  a layer's placement, the keys of rows, a text's and an input's alignment and caret, a text of several styles, a
+  document, the components of `lurq::ui` and a finger's gestures. Not turned yet: a selection across runs of both
+  directions. lurq's own words in Arabic and Hebrew are written, not read by a native reader.
+
 ### A strip that keeps its selected tab whole cuts it at the last, and folds no tab that fits (issue #351)
 
 - **Question.** With `WindowTabs::min_selected_whole` (#345) the selected tab was never cut: once every other child

@@ -19,7 +19,7 @@ use super::{
 
 /// The languages lurq has words for.
 #[cfg(test)]
-pub(crate) const LANGUAGES: [&str; 6] = ["en", "uk", "de", "fr", "es", "pl"];
+pub(crate) const LANGUAGES: [&str; 8] = ["en", "uk", "de", "fr", "es", "pl", "ar", "he"];
 
 /// Every word lurq writes by itself, in one language. Every field is the app's to replace.
 ///
@@ -37,7 +37,10 @@ pub(crate) const LANGUAGES: [&str; 6] = ["en", "uk", "de", "fr", "es", "pl"];
 /// ```
 ///
 /// lurq knows English (`en`, and `en-US`, `en-GB` for how dates are written), Ukrainian (`uk`), German (`de`),
-/// French (`fr`), Spanish (`es`) and Polish (`pl`); any other tag is English.
+/// French (`fr`), Spanish (`es`), Polish (`pl`), Arabic (`ar`) and Hebrew (`he`); any other tag is English.
+///
+/// A locale says nothing of which way a line runs: an app in Arabic or in Hebrew sets its direction too
+/// ([`App::set_direction`](crate::app::App::set_direction)).
 #[derive(Clone, Debug)]
 pub struct Locale {
   /// The tag it was made for: `en`, `uk-UA`.

@@ -912,7 +912,7 @@ impl TimePickerView {
       .child(self.control())
       .child(
         Row::new()
-          .padding_left((start - inset).max(0.0))
+          .padding_start((start - inset).max(0.0))
           .padding_top(self.input.value_line())
           .align_items(Alignment::Center)
           .hit_test(HitTestBehavior::ContentOnly)

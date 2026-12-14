@@ -1518,7 +1518,7 @@ impl Tour {
     });
     // The arrows step while the focus is in the card: on, back, to the first and to the last.
     tip.keys = Some(Arc::new(move |event: &KeyboardEvent| {
-      let to = match event.key.as_str() {
+      let to = match event.line_key() {
         "ArrowRight" if !last => index + 1,
         "ArrowLeft" if index > 0 => index - 1,
         "Home" if index > 0 => 0,

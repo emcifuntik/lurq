@@ -1107,9 +1107,9 @@ pub(crate) fn engine_part(style: &PartStyle, theme: &Theme) -> SelectPartStyle {
     part = part.padding(
       Padding::new()
         .top(top.unwrap_or(none))
-        .right(end.unwrap_or(none))
+        .end(end.unwrap_or(none))
         .bottom(bottom.unwrap_or(none))
-        .left(start.unwrap_or(none)),
+        .start(start.unwrap_or(none)),
     );
   }
   if let Some(height) = px(style.height, theme).or_else(|| px(style.min_height, theme)) {

@@ -773,5 +773,8 @@ fn a_popover_with_no_room_above_under_the_title_bar_flips_below() {
   });
   stage.pass();
   let (_, y, ..) = stage.bounds("panel");
-  assert!((y - (70.0 + 32.0 + 4.0)).abs() < 0.01, "below the anchor, clear of the bar: {y}");
+  assert!(
+    (y - (70.0 + 32.0 + 4.0)).abs() < 0.01,
+    "below the anchor, clear of the bar: {y}"
+  );
 }

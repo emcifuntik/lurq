@@ -869,14 +869,14 @@ impl ColorFieldView {
       .child(
         self
           .control()
-          .padding_left(edge + swatch_side + 8.0)
-          .padding_right(edge + trigger_side),
+          .padding_start(edge + swatch_side + 8.0)
+          .padding_end(edge + trigger_side),
       )
       .child(
         Row::new()
           .width(Dimension::Pct(100.0))
-          .padding_left(edge)
-          .padding_right(if trigger_side > 0.0 {
+          .padding_start(edge)
+          .padding_end(if trigger_side > 0.0 {
             edge - (trigger_side - 16.0) / 2.0
           } else {
             edge

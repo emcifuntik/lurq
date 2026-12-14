@@ -347,6 +347,21 @@ macro_rules! impl_into_node {
         self
       }
 
+      /// The padding of the side a line starts at: the left, or the right
+      /// where the element's direction is right to left. Given, it stands
+      /// in place of `padding_left` or `padding_right` on that side.
+      pub fn padding_start(mut self, val: impl Into<$crate::node::SpacingValue>) -> Self {
+        self.update_node(|node| $crate::node::NodeUpdate::padding_start(node, val));
+        self
+      }
+
+      /// The padding of the side a line ends at: the right, or the left
+      /// where the element's direction is right to left.
+      pub fn padding_end(mut self, val: impl Into<$crate::node::SpacingValue>) -> Self {
+        self.update_node(|node| $crate::node::NodeUpdate::padding_end(node, val));
+        self
+      }
+
       pub fn padding_top(mut self, val: impl Into<$crate::node::SpacingValue>) -> Self {
         self.update_node(|node| $crate::node::NodeUpdate::padding_top(node, val));
         self
@@ -1713,6 +1728,17 @@ macro_rules! impl_into_node {
       /// [`Ctx::in_theme`]($crate::app::ctx::Ctx::in_theme), which does both.
       pub fn theme(mut self, theme: &$crate::app::theme::Theme) -> Self {
         self.update_node(|node| node.set_theme_scope(theme));
+        self
+      }
+
+      /// Lays the element and what is in it out in `direction` in place of
+      /// the direction around it: a panel held left to right in an app that
+      /// runs right to left. Components built inside read the direction
+      /// they are built in: see
+      /// [`Ctx::in_direction`]($crate::app::ctx::Ctx::in_direction), which
+      /// does both.
+      pub fn direction(mut self, direction: $crate::layout::Direction) -> Self {
+        self.update_node(|node| node.set_direction_scope(direction));
         self
       }
 

@@ -17,17 +17,18 @@ impl DecoratedInputLayout {
           None => (row.width, self.config.base.text_align),
         };
         let extra = (width - row.width).max(0.0);
-        // These are cosmic's public alignment semantics, including directional End.
+        // These are cosmic's public alignment semantics for the sides it is told (`TextAlign::to_cosmic`): an
+        // input is laid out by sides, and a `Start` or an `End` that reaches here is read left to right.
         let left = if !self.config.wrap && row.width > width {
           // Scroll offsets are nonnegative. Canonicalize an overflowing row
           // to a nonnegative content domain; viewport/anchors reveal either edge.
           0.0
         } else {
           match (align, row.rtl) {
-            (TextAlign::Left, false) | (TextAlign::Justified, false) => 0.0,
-            (TextAlign::Left, true) | (TextAlign::End, true) => width - row.width - extra,
-            (TextAlign::Right, false) | (TextAlign::End, false) => extra,
-            (TextAlign::Right, true) | (TextAlign::Justified, true) => width - row.width,
+            (TextAlign::Left | TextAlign::Start, false) | (TextAlign::Justified, false) => 0.0,
+            (TextAlign::Left | TextAlign::Start, true) => width - row.width - extra,
+            (TextAlign::Right | TextAlign::End, false) => extra,
+            (TextAlign::Right | TextAlign::End, true) | (TextAlign::Justified, true) => width - row.width,
             (TextAlign::Center, false) => extra * 0.5,
             (TextAlign::Center, true) => width - row.width - extra * 0.5,
           }

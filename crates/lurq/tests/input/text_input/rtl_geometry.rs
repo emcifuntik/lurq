@@ -15,6 +15,7 @@ fn layout(source: &str, width: f32) -> Arc<DecoratedInputLayout> {
     wrap: true,
     paragraphs: Vec::new(),
     exact_rows: false,
+    mirrored: false,
     styles: vec![TokenStyle {
       range: start..start + 14,
       text: base,
@@ -66,6 +67,7 @@ fn input_tokens_rtl_metrics_tracking_are_logical_pixels() {
       wrap: true,
       paragraphs: Vec::new(),
       exact_rows: false,
+      mirrored: false,
       styles: vec![TokenStyle {
         range: 2..16,
         text: token,
@@ -146,10 +148,11 @@ fn input_tokens_rtl_actual_viewport_alignment_includes_pill_and_carets() {
       assert_eq!(output.viewport_width, 250.0);
       let row = &output.rows[0];
       assert!(row.left >= -0.01 && row.left + row.width <= 250.01);
+      // The glyph engine is told sides: an `End` that reaches it as it was written is the right, whichever way
+      // the row runs (an input's own direction turns it into a side before, `TextAlign::by_side`).
       let expected = match align {
         TextAlign::Center => (250.0 - row.width) * 0.5,
-        TextAlign::Right => 250.0 - row.width,
-        TextAlign::End if !row.rtl => 250.0 - row.width,
+        TextAlign::Right | TextAlign::End => 250.0 - row.width,
         _ => 0.0,
       };
       assert!((row.left - expected).abs() < 0.01);
@@ -257,6 +260,7 @@ fn input_tokens_rtl_justification_matches_public_whole_paragraph_glyph_oracle() 
       wrap: true,
       paragraphs: Vec::new(),
       exact_rows: false,
+      mirrored: false,
     });
     let family = engine.resolve_family(&base);
     let attrs = attrs_for_style(&base, &family, engine.face_weight(&family, &base), base.font_size)
@@ -384,6 +388,7 @@ fn input_tokens_rtl_empty_controls_hard_endings_and_nonfinite_width_keep_raw_cov
         wrap: true,
         paragraphs: Vec::new(),
         exact_rows: false,
+        mirrored: false,
       });
       assert_eq!(output.carets[output.default_caret(source.len())].byte, source.len());
       assert!(
@@ -465,6 +470,7 @@ fn input_tokens_rtl_token_internal_blanks_and_negative_tracking_have_finite_raw_
       wrap: true,
       paragraphs: Vec::new(),
       exact_rows: false,
+      mirrored: false,
       styles: vec![TokenStyle {
         range: start..end,
         text: base,

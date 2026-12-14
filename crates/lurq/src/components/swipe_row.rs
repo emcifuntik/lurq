@@ -301,6 +301,9 @@ impl Component for SwipeRow {
     };
     let dragged = drag != NO_DRAG;
     let at = if dragged { drag } else { rest };
+    // `at` is how far the content is toward the end of the row's line, where it shows the leading actions. A
+    // finger and a transform go by the sides: to the left is toward the end where the row runs right to left.
+    let toward_end: f32 = if ctx.direction().is_rtl() { -1.0 } else { 1.0 };
     let pace = if dragged { Duration::ZERO } else { style.duration };
     // A row at rest has nothing under its content: an action there would show through at an edge of the content
     // that falls between two pixels. Out of its place, and while it goes back, the actions are there.
@@ -380,7 +383,7 @@ impl Component for SwipeRow {
 
     let mut content = Stack::new()
       .width(FILL)
-      .transform(Transform2D::translate(at, 0.0))
+      .transform(Transform2D::translate(toward_end * at, 0.0))
       .transition(Transition::transform().duration(pace).easing(curve));
     for child in ctx.children() {
       content = content.child(child.clone());
@@ -405,79 +408,82 @@ impl Component for SwipeRow {
           props.trailing.first().map(|action| action.on_press.clone()),
         );
         let window = ctx.window();
-        move |event: PanEvent| match event.phase {
-          GesturePhase::Start => {
-            if event.fingers != 1 || event.translation_x.abs() <= event.translation_y.abs() {
-              return;
-            }
-            // A row with nothing on the side it is swiped to is not the row's to take.
-            let towards = if event.translation_x < 0.0 { trailing } else { leading };
-            if towards <= 0.0 && rest == 0.0 {
-              return;
-            }
-            // The row's: the finger does not scroll the list, nor click.
-            event.prevent_default();
-            event.stop_propagation();
-            *held.lock() = Some(Held {
-              from: event.translation_x,
-              base: rest,
-            });
-            drag.set(rest);
-          }
-          GesturePhase::Change => {
-            let held = held.lock();
-            if let Some(held) = &*held {
+        move |event: PanEvent| {
+          let (translation_x, velocity_x) = (toward_end * event.translation_x, toward_end * event.velocity_x);
+          match event.phase {
+            GesturePhase::Start => {
+              if event.fingers != 1 || translation_x.abs() <= event.translation_y.abs() {
+                return;
+              }
+              // A row with nothing on the side it is swiped to is not the row's to take.
+              let towards = if translation_x < 0.0 { trailing } else { leading };
+              if towards <= 0.0 && rest == 0.0 {
+                return;
+              }
+              // The row's: the finger does not scroll the list, nor click.
+              event.prevent_default();
               event.stop_propagation();
-              let x = held.base + event.translation_x - held.from;
-              // Past its actions the row gives way less; with none on that side, hardly at all.
-              let limit = if x < 0.0 { trailing } else { leading };
-              let over = (x.abs() - limit).max(0.0);
-              let give = if limit > 0.0 { 1.0 } else { 0.15 };
-              drag.set(x.signum() * (x.abs().min(limit) + over * give));
+              *held.lock() = Some(Held {
+                from: translation_x,
+                base: rest,
+              });
+              drag.set(rest);
             }
-          }
-          GesturePhase::End => {
-            let Some(held) = held.lock().take() else {
-              return;
-            };
-            event.stop_propagation();
-            let x = held.base + event.translation_x - held.from;
-            let width = row.width().max(1.0);
-            let thrown = x + event.velocity_x * style.throw;
-            // All the way: the first action of that side, at once.
-            let all_the_way = x.abs() > width * style.full_swipe;
-            let goes: i8 = if thrown < -trailing / 2.0 && trailing > 0.0 {
-              -1
-            } else if thrown > leading / 2.0 && leading > 0.0 {
-              1
-            } else {
-              0
-            };
-            let target = match goes {
-              1 => leading,
-              -1 => -trailing,
-              _ => 0.0,
-            };
-            let left = target - x;
-            *velocity.lock() = if left.abs() > 1.0 {
-              f64::from((event.velocity_x * style.duration.as_secs_f32() / left).max(0.0))
-            } else {
-              0.0
-            };
-            drag.set(NO_DRAG);
-            if all_the_way && goes != 0 {
-              let first = if goes < 0 { &first_trailing } else { &first_leading };
-              if open.get_untracked() != 0 {
-                open.set(0);
+            GesturePhase::Change => {
+              let held = held.lock();
+              if let Some(held) = &*held {
+                event.stop_propagation();
+                let x = held.base + translation_x - held.from;
+                // Past its actions the row gives way less; with none on that side, hardly at all.
+                let limit = if x < 0.0 { trailing } else { leading };
+                let over = (x.abs() - limit).max(0.0);
+                let give = if limit > 0.0 { 1.0 } else { 0.15 };
+                drag.set(x.signum() * (x.abs().min(limit) + over * give));
               }
-              if style.haptic {
-                window.haptic(Haptic::Medium);
+            }
+            GesturePhase::End => {
+              let Some(held) = held.lock().take() else {
+                return;
+              };
+              event.stop_propagation();
+              let x = held.base + translation_x - held.from;
+              let width = row.width().max(1.0);
+              let thrown = x + velocity_x * style.throw;
+              // All the way: the first action of that side, at once.
+              let all_the_way = x.abs() > width * style.full_swipe;
+              let goes: i8 = if thrown < -trailing / 2.0 && trailing > 0.0 {
+                -1
+              } else if thrown > leading / 2.0 && leading > 0.0 {
+                1
+              } else {
+                0
+              };
+              let target = match goes {
+                1 => leading,
+                -1 => -trailing,
+                _ => 0.0,
+              };
+              let left = target - x;
+              *velocity.lock() = if left.abs() > 1.0 {
+                f64::from((velocity_x * style.duration.as_secs_f32() / left).max(0.0))
+              } else {
+                0.0
+              };
+              drag.set(NO_DRAG);
+              if all_the_way && goes != 0 {
+                let first = if goes < 0 { &first_trailing } else { &first_leading };
+                if open.get_untracked() != 0 {
+                  open.set(0);
+                }
+                if style.haptic {
+                  window.haptic(Haptic::Medium);
+                }
+                if let Some(first) = first {
+                  first();
+                }
+              } else if open.get_untracked() != goes {
+                open.set(goes);
               }
-              if let Some(first) = first {
-                first();
-              }
-            } else if open.get_untracked() != goes {
-              open.set(goes);
             }
           }
         }

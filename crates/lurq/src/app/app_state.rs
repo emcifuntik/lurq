@@ -160,6 +160,8 @@ pub(crate) struct AppShared {
   pub(crate) dates: crate::core::AppDateText,
   /// Every word lurq writes by itself, the app's choice: [`App::set_locale`].
   pub(crate) locale: crate::core::AppLocale,
+  /// Which way a line runs in the app: [`App::set_direction`].
+  pub(crate) direction: crate::layout::AppDirection,
   /// What the person points with: [`App::pointer`].
   pub(crate) pointer: super::pointer::AppPointer,
   /// How long a pause in typing ends a step of undo: [`App::set_typing_undo_pause`].
@@ -202,6 +204,7 @@ impl App {
         theme: Theme::new(),
         dates: crate::core::AppDateText::new(),
         locale: crate::core::AppLocale::new(),
+        direction: crate::layout::AppDirection::new(),
         pointer: super::pointer::AppPointer::new(),
         typing_undo_pause: Mutex::new(crate::node::node_kind::text_input::TYPING_UNDO_PAUSE),
         clipboard_writer: Mutex::new(None),
@@ -364,6 +367,30 @@ impl App {
   /// What [`Self::set_locale`] set, English before: read in a render, it renders that again when it changes.
   pub fn locale(&self) -> std::sync::Arc<crate::core::Locale> {
     self.shared.locale.get()
+  }
+
+  /// Which way a line runs in the app: left to right until it is set. Right to left (Arabic, Hebrew), a line starts
+  /// at the right: what is named by its start or its end follows it, and what is written by a side (`padding_left`,
+  /// `.offset(x, y)`) stays where it is written. A subtree says its own with `.direction(..)` on its element, or
+  /// with [`Ctx::in_direction`](crate::app::ctx::Ctx::in_direction) around what builds it. The locale does not
+  /// change it. What reads it in a render ([`ui::current_direction`](crate::ui::current_direction)) is rendered
+  /// again when it changes, and every window is laid out again.
+  ///
+  /// ```
+  /// use lurq::{app::App, layout::Direction};
+  ///
+  /// let app = App::new();
+  /// app.set_direction(Direction::Rtl);
+  /// assert_eq!(app.direction(), Direction::Rtl);
+  /// ```
+  pub fn set_direction(&self, direction: crate::layout::Direction) {
+    self.shared.direction.set(direction);
+  }
+
+  /// What [`Self::set_direction`] set, left to right before: read in a render, it renders that again when it
+  /// changes.
+  pub fn direction(&self) -> crate::layout::Direction {
+    self.shared.direction.get()
   }
 
   /// Registers `tokenizer` for `language`: the code of that language is told apart by it, and drawn in the theme's code

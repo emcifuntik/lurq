@@ -2922,3 +2922,53 @@ fn an_editor_taller_than_its_page_that_takes_the_focus_leaves_the_page_where_it_
   let moved = page(Some(RevealOnFocus::Always));
   assert!(moved > 100.0, "the title is out of view: {moved}");
 }
+
+#[test]
+fn right_to_left_an_item_is_indented_from_the_right_with_its_dot_before_it() {
+  let app = App::new();
+  app.set_direction(lurq::layout::Direction::Rtl);
+  let mut editor = Editor::in_app(app, 640.0, notes(), |editor| editor);
+  let input = editor.editor.input();
+  let text = editor.document().text;
+  let (x, _, width, _) = editor.stage.bounds(CONTENT);
+  let dots: Vec<_> = editor
+    .stage
+    .quads()
+    .into_iter()
+    .filter(|quad| {
+      quad.width == 5.0
+        && quad.height == 5.0
+        && matches!(&quad.content, QuadContent::Rect { color, .. } if *color == light(PaletteColor::MutedForeground))
+    })
+    .collect();
+  assert_eq!(dots.len(), 2);
+  // The dot is 6 from the start of the text's box, which is 18 in from the content's right edge.
+  assert!(
+    close(dots[0].x + 5.0, x + width - 18.0 - 6.0),
+    "{} in a box that ends at {}",
+    dots[0].x,
+    x + width
+  );
+  // And the item's words end 21 in from there: its dot is 10 past them.
+  let item = "Faster text shaping";
+  let end = input.caret_point(text.find(item).unwrap() + item.len()).unwrap();
+  assert!(
+    close(dots[0].x - (x + 18.0 + end.x), 10.0),
+    "{} after {}",
+    dots[0].x,
+    end.x
+  );
+  // The heading reads from its left end, which is where its words start.
+  let heading = input.caret_point(0).unwrap();
+  let heading_end = input.caret_point("Release notes".len()).unwrap();
+  assert!(heading.x < heading_end.x);
+  assert!(close(x + 18.0 + heading_end.x, x + width - 18.0), "{}", heading_end.x);
+  // What is typed goes where the caret is.
+  editor.focus();
+  editor.type_text("!");
+  assert!(
+    editor.document().text.ends_with("teardown!"),
+    "{}",
+    editor.document().text
+  );
+}

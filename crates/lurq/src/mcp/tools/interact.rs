@@ -455,9 +455,9 @@ pub(super) fn scroll_into_view(
       let state = ancestor.state;
       let max_x = (state.content_width() - state.viewport_width()).max(0.0);
       let max_y = (state.content_height() - state.viewport_height()).max(0.0);
-      let (old_x, old_y) = (state.scroll_x(), state.scroll_y());
+      let (old_x, old_y) = (state.scroll_left(), state.scroll_y());
       let (new_x, new_y) = ((old_x + delta_x).clamp(0.0, max_x), (old_y + delta_y).clamp(0.0, max_y));
-      state.set_scroll(new_x, new_y);
+      state.set_scroll_left(new_x, new_y);
       // The inner scroll moved the target; outer containers must see where it is now.
       target_x -= new_x - old_x;
       target_y -= new_y - old_y;

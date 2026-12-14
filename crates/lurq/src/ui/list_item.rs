@@ -1709,7 +1709,7 @@ impl ListView {
       .height(Dimension::Px(0.0))
       .overflow_visible()
       .part(&self.part(ListPart::Separator))
-      .padding_left(self.inset)
+      .padding_start(self.inset)
       .child(
         Column::new()
           .align_items(Alignment::Stretch)

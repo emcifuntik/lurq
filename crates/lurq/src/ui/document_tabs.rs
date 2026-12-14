@@ -1228,10 +1228,13 @@ impl DocumentTabsView {
           }
           return;
         }
-        // Where it goes: before the first of the others whose middle is past the pointer, among its kind.
+        // Where it goes: before the first of the others whose middle is past the pointer, among its kind. The
+        // tabs say which way they run: right to left the later ones are further left.
+        let turned = matches!((refs.first(), refs.last()), (Some(first), Some(last)) if last.x() < first.x());
         let mut to = 0;
         for (other, at) in refs.iter().enumerate() {
-          if other != index && at.x() + at.width() / 2.0 < event.x {
+          let middle = at.x() + at.width() / 2.0;
+          if other != index && if turned { middle > event.x } else { middle < event.x } {
             to += 1;
           }
         }

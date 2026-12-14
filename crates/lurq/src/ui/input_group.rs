@@ -482,7 +482,7 @@ impl InputGroupView {
         Some(Dimension::Px(px)) => px,
         _ => 0.0,
       };
-      control = control.padding_right(self.input.end_room(side));
+      control = control.padding_end(self.input.end_room(side));
       end = Some(Row::new().pointer_events_none().child(self.glyph(name)));
     }
     // The input takes the room the addons leave, and its root is as wide as that room.

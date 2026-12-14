@@ -93,7 +93,7 @@ struct Taker {
 
 impl Taker {
   fn offsets(&self) -> (f32, f32) {
-    (self.state.scroll_x(), self.state.scroll_y())
+    (self.state.scroll_left(), self.state.scroll_y())
   }
 
   /// How far the offset can go along each axis; none along an axis the container does not scroll.
@@ -199,7 +199,7 @@ impl Aside {
   fn to(state: ScrollState, node: Option<NodeId>, to: (f32, f32), now: Instant) -> Self {
     state.set_held(true);
     state.set_page_target(Some(to));
-    let page = PageMove::from_rest((state.scroll_x(), state.scroll_y()), to, now);
+    let page = PageMove::from_rest((state.scroll_left(), state.scroll_y()), to, now);
     Self { state, node, page }
   }
 }
@@ -398,7 +398,7 @@ impl Tree {
         let (offset, end) = if vertical {
           (state.scroll_y(), state.content_height() - state.viewport_height())
         } else {
-          (state.scroll_x(), state.content_width() - state.viewport_width())
+          (state.scroll_left(), state.content_width() - state.viewport_width())
         };
         if forward { offset < end } else { offset > 0.0 }
       })
@@ -535,7 +535,7 @@ impl Tree {
       {
         continue;
       }
-      let offset = (state.scroll_x(), state.scroll_y());
+      let offset = (state.scroll_left(), state.scroll_y());
       let viewport = (state.viewport_width(), state.viewport_height());
       let ends = (
         (state.content_width() - viewport.0).max(0.0),
@@ -563,7 +563,7 @@ impl Tree {
     taker.state.set_held(true);
     tracing::debug!(
       target: "lurq::scroll",
-      x = taker.state.scroll_x(),
+      x = taker.state.scroll_left(),
       y = taker.state.scroll_y(),
       page = ?taker.state.page(),
       "start"
@@ -911,7 +911,7 @@ impl Tree {
     if let Some(taker) = &self.touch_scroll.taker {
       taker.state.set_overscroll(0.0, 0.0);
       if let Some(page) = &self.touch_scroll.page {
-        taker.state.set_scroll(page.to.0, page.to.1);
+        taker.state.set_scroll_left(page.to.0, page.to.1);
       }
     }
     self.touch_scroll.spring = None;
@@ -950,9 +950,9 @@ impl Tree {
     for mut aside in std::mem::take(&mut self.touch_scroll.asides) {
       let (to, rests) = aside.page.at(now);
       let state = aside.state.clone();
-      let was = (state.scroll_x(), state.scroll_y());
+      let was = (state.scroll_left(), state.scroll_y());
       let was_end = (state.content_height() - state.viewport_height()).max(0.0);
-      state.set_scroll(to.0, to.1);
+      state.set_scroll_left(to.0, to.1);
       // The node it had or, where a rebuild replaced that, the one that has its state now.
       aside.node = self.root.as_ref().and_then(|root| {
         aside
@@ -964,7 +964,7 @@ impl Tree {
         mark_scroll_layout_dirty(root, node);
       }
       if let Some(node) = aside.node
-        && (state.scroll_x(), state.scroll_y()) != was
+        && (state.scroll_left(), state.scroll_y()) != was
       {
         moved = true;
         self.dispatch_scroll_handlers_for_node(node, 0.0, 0.0, 0.0, 0.0, ScrollPhase::Scroll, ScrollSource::Snap);
@@ -1026,7 +1026,9 @@ impl Tree {
     // Fast at first, easing into the top.
     let left = (1.0 - progress.min(1.0)).powi(3);
     let was = to_top.state.scroll_y();
-    to_top.state.set_scroll(to_top.state.scroll_x(), to_top.from * left);
+    to_top
+      .state
+      .set_scroll_left(to_top.state.scroll_left(), to_top.from * left);
     if let Some(root) = &self.root {
       mark_moved(root, &to_top.around);
     }
@@ -1057,7 +1059,7 @@ impl Tree {
     };
     let (to, rests) = page.at(now);
     let (was, was_end) = (taker.offsets(), taker.ends().1);
-    taker.state.set_scroll(to.0, to.1);
+    taker.state.set_scroll_left(to.0, to.1);
     // On the last of its way it is on its page to the eye: the page is told, and the rest comes later.
     let arrived = (!rests && page.arrived(to, &taker.state)).then(|| taker.state.clone());
     if rests {

@@ -207,10 +207,10 @@ impl TableSummary {
       row = row.key(format!("summary-{}", self.position.unwrap_or(0)));
     }
     if self.pinned_start {
-      row = row.padding_left(0.0);
+      row = row.padding_start(0.0);
     }
     if self.pinned_end {
-      row = row.padding_right(0.0);
+      row = row.padding_end(0.0);
     }
     if let Some(id) = &self.id {
       row = row.id(id.clone());
@@ -218,7 +218,7 @@ impl TableSummary {
     let numbered = self.number_lead > 0.0;
     if numbered {
       // The column of numbers says nothing here, and covers what scrolls under it.
-      let mut lead = Row::new().sticky(Sticky::left(0.0));
+      let mut lead = Row::new().sticky(super::sticky_start(0.0));
       if let Some(fill) = self.fill.clone() {
         lead = lead.background(fill);
       }
@@ -231,7 +231,7 @@ impl TableSummary {
         self.pinned_start && !numbered,
       );
       if self.pinned_start {
-        lead = lead.sticky(Sticky::left(self.number_lead));
+        lead = lead.sticky(super::sticky_start(self.number_lead));
       }
       if let Some(fill) = self.fill.clone() {
         lead = lead.background(fill);

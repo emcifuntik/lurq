@@ -24,6 +24,7 @@ mod chunks;
 mod crlf_tests;
 mod geometry;
 mod justification;
+mod mirror;
 mod paint;
 #[cfg(test)]
 #[path = "../../../../tests/input/text_input/paint_oracle.rs"]
@@ -162,6 +163,10 @@ pub(crate) struct InputConfig {
   /// and descent are more than the line draws past it, as in CSS. A paragraph with a kind is laid out so, for a
   /// kind's rows to be the same in every font; any other row is never lower than its font's line.
   pub(crate) exact_rows: bool,
+  /// The input's paragraphs run right to left: what they draw before their text (an indent, a marker, a bar, a
+  /// box's edge) is at the right, and a table's first column is its rightmost. The layout is made from the left,
+  /// as any is, and mirrored when it is whole (`mirror.rs`): its alignments are given on the other side.
+  pub(crate) mirrored: bool,
 }
 
 impl InputConfig {
@@ -413,6 +418,9 @@ pub(crate) struct InputFragment {
   /// Whether its upper corners, and its lower ones, are square whatever its radius: the fill of a table's first
   /// row is round above only.
   pub(crate) flat: (bool, bool),
+  /// Whether the rectangle is of the words of its row: a token's fill, a line under or through them. It goes
+  /// where they go when a layout is mirrored; any other is of what a paragraph draws round its text.
+  pub(crate) text: bool,
   /// The row it moves with as the row is aligned, or [`NO_ROW`].
   row: usize,
 }
@@ -656,6 +664,7 @@ impl GlyphEngine {
     }
     output.finish_carets();
     output.align_viewport();
+    output.mirror();
   }
 
   /// Lays out the rows of all of `output`'s text, unaligned.

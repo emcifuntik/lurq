@@ -424,7 +424,7 @@ impl<U: Unit, V: FieldValue<U>> PeriodModel for Model<U, V> {
     let column = (index % 4) as i32;
     // A page of months is a year: PageUp is the same month a year before. A page of years is ten.
     let page = if U::PAGE == 1 { 12 } else { U::PAGE };
-    let by = match event.key.as_str() {
+    let by = match event.line_key() {
       "ArrowLeft" => -1,
       "ArrowRight" => 1,
       "ArrowUp" => -4,

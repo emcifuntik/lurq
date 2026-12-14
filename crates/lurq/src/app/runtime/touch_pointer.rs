@@ -853,9 +853,12 @@ impl Tree {
           && !session.edge_prevented
           && !control.default_prevented()
           && (inward > window.width * BACK_SHARE || inward_speed > BACK_SPEED);
-        history = match edge {
-          ScreenEdge::Left if far_enough => Some(HistoryDirection::Back),
-          ScreenEdge::Right if far_enough => Some(HistoryDirection::Forward),
+        // Back is from the edge the app starts at: the left one, and the right one in an app that runs right to
+        // left.
+        let turned = self.layout_engine.direction().is_rtl();
+        history = match (edge, turned) {
+          (ScreenEdge::Left, false) | (ScreenEdge::Right, true) if far_enough => Some(HistoryDirection::Back),
+          (ScreenEdge::Right, false) | (ScreenEdge::Left, true) if far_enough => Some(HistoryDirection::Forward),
           _ => None,
         };
       } else {

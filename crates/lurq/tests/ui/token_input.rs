@@ -1055,3 +1055,29 @@ fn a_list_says_its_placeholder_only_while_it_is_empty_unless_told() {
   });
   assert!(texts(&stage, "Add a task…").is_empty());
 }
+
+#[test]
+fn in_text_that_runs_right_to_left_the_arrow_that_points_right_goes_back_past_a_token_whole() {
+  // Two tokens of two Hebrew letters and an x: the first at 0..4, the second at 5..9.
+  let value = Signal::new("\u{5d0}\u{5d1} \u{5d2}\u{5d3} x".to_owned());
+  let controller = TextInputController::new();
+  let (bound, held) = (value.clone(), controller.clone());
+  let mut stage = Stage::new(move |_| {
+    Column::new()
+      .padding(8.0)
+      .child(tags(bound.clone()).controller(held.clone()))
+      .into()
+  });
+  stage.key("Tab");
+  // After the second token and its space, Right goes over the space, then over the token at once.
+  controller.select(10, 10).unwrap();
+  stage.key("ArrowRight");
+  stage.key("ArrowRight");
+  assert_eq!(
+    controller.selection().unwrap().caret,
+    5,
+    "from the end of the token to its start"
+  );
+  stage.key("ArrowLeft");
+  assert_eq!(controller.selection().unwrap().caret, 9, "and Left goes on over it");
+}

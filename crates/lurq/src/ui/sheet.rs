@@ -153,11 +153,15 @@ pub enum SheetState {
   /// Motion is reduced ([`Theme::reduced_motion`]): the panel fades in and
   /// out where it stands.
   ReducedMotion,
+  /// The sheet is built right to left ([`current_direction`](super::current_direction)): its start is the
+  /// window's right edge, and it comes in from there.
+  RightToLeft,
 }
 
 names!(SheetState {
   Modal => "modal",
   ReducedMotion => "reduced-motion",
+  RightToLeft => "right-to-left",
 });
 
 /// How large a sheet is across from its edge, in the design's steps: its
@@ -474,7 +478,8 @@ impl Sheet {
       states: self.states.clone(),
     }
     .state(SheetState::Modal, !self.inline)
-    .state(SheetState::ReducedMotion, theme.reduced_motion());
+    .state(SheetState::ReducedMotion, theme.reduced_motion())
+    .state(SheetState::RightToLeft, super::current_direction().is_rtl());
     SheetView {
       side: self.side,
       title: self.title,
@@ -913,11 +918,18 @@ impl SheetView {
     if at_bottom && safe.bottom > 0.0 {
       panel = panel.padding_bottom(bottom + safe.bottom);
     }
-    if at_start && safe.left > 0.0 {
-      panel = panel.padding_left(start + safe.left);
+    // What the system keeps clear is by the window's sides: the panel's start is the left one, and the right
+    // one where it is built right to left.
+    let (at_left, left, at_right, right) = if super::current_direction().is_rtl() {
+      (at_end, end, at_start, start)
+    } else {
+      (at_start, start, at_end, end)
+    };
+    if at_left && safe.left > 0.0 {
+      panel = panel.padding_left(left + safe.left);
     }
-    if at_end && safe.right > 0.0 {
-      panel = panel.padding_right(end + safe.right);
+    if at_right && safe.right > 0.0 {
+      panel = panel.padding_right(right + safe.right);
     }
     panel
   }
@@ -1096,7 +1108,7 @@ impl Themed for Sheet {
     use SheetPart::{Body, Close, Description, Footer, Grabber, Handle, Header, Panel, Text, Title, Veil};
     use SheetSide::{Bottom, End, Start, Top};
     use SheetSize::{Full, Lg, Md, Sm};
-    use SheetState::{Modal, ReducedMotion};
+    use SheetState::{Modal, ReducedMotion, RightToLeft};
     let line = || Edge::inside(BorderSize::Sm, PaletteColor::Border);
     let entering = |keyframes| PartAnimation::new(keyframes, MotionDuration::Slow, MotionEasing::Enter);
     let leaving = |keyframes| PartAnimation::new(keyframes, MotionDuration::Base, MotionEasing::Exit);
@@ -1175,6 +1187,16 @@ impl Themed for Sheet {
       (Bottom, SHEET_IN_FROM_BOTTOM, SHEET_OUT_TO_BOTTOM),
     ] {
       recipe = recipe.when(moving(side), Panel, |s| s.enter(entering(coming)).exit(leaving(going)));
+    }
+    // The keyframes move by a side: `SHEET_IN_FROM_START` from the left. Right to left a sheet at the start
+    // stands at the window's right edge and comes from there, and one at the end from the left.
+    for (side, coming, going) in [
+      (Start, SHEET_IN_FROM_END, SHEET_OUT_TO_END),
+      (End, SHEET_IN_FROM_START, SHEET_OUT_TO_START),
+    ] {
+      recipe = recipe.when(moving(side).state(RightToLeft), Panel, |s| {
+        s.enter(entering(coming)).exit(leaving(going))
+      });
     }
     recipe.when(Selector::new().state(Modal).state(ReducedMotion), Panel, |s| {
       s.enter(entering(FADE_IN)).exit(leaving(FADE_OUT))

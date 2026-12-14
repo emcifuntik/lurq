@@ -386,7 +386,9 @@ impl PartStyle {
   }
 
   /// A line along the start side of the part, in place of a border on every
-  /// side: the mark of the chosen tab of a list that runs down.
+  /// side: the mark of the chosen tab of a list that runs down. The start is
+  /// the left, and the right where the part is built in a right-to-left
+  /// direction ([`current_direction`](crate::ui::current_direction)).
   pub fn start_line(mut self, line: Border) -> Self {
     self.start_line = Some(line);
     self
@@ -788,11 +790,20 @@ impl PartStyle {
     if let Some(line) = &self.underline {
       NodeUpdate::border_bottom(node, line.clone());
     }
+    // A line has no side by start and end of its own: the part is dressed where it is built, in the direction it
+    // is built in (`current_direction`), and is built again when that changes.
+    let rtl = crate::ui::current_direction().is_rtl();
     if let Some(line) = &self.start_line {
-      NodeUpdate::border_left(node, line.clone());
+      match rtl {
+        false => NodeUpdate::border_left(node, line.clone()),
+        true => NodeUpdate::border_right(node, line.clone()),
+      }
     }
     if let Some(line) = &self.end_line {
-      NodeUpdate::border_right(node, line.clone());
+      match rtl {
+        false => NodeUpdate::border_right(node, line.clone()),
+        true => NodeUpdate::border_left(node, line.clone()),
+      }
     }
     if let Some(line) = &self.top_line {
       NodeUpdate::border_top(node, line.clone());
@@ -826,10 +837,10 @@ impl PartStyle {
       NodeUpdate::padding_bottom(node, *padding);
     }
     if let Some(padding) = &self.padding_start {
-      NodeUpdate::padding_left(node, *padding);
+      NodeUpdate::padding_start(node, *padding);
     }
     if let Some(padding) = &self.padding_end {
-      NodeUpdate::padding_right(node, *padding);
+      NodeUpdate::padding_end(node, *padding);
     }
     if let Some(gap) = &self.gap {
       NodeUpdate::spacing(node, *gap);
@@ -947,12 +958,19 @@ impl PartStyle {
       style = style.border_bottom(line.clone());
       any = true;
     }
+    let rtl = crate::ui::current_direction().is_rtl();
     if let Some(line) = &self.start_line {
-      style = style.border_left(line.clone());
+      style = match rtl {
+        false => style.border_left(line.clone()),
+        true => style.border_right(line.clone()),
+      };
       any = true;
     }
     if let Some(line) = &self.end_line {
-      style = style.border_right(line.clone());
+      style = match rtl {
+        false => style.border_right(line.clone()),
+        true => style.border_left(line.clone()),
+      };
       any = true;
     }
     if let Some(line) = &self.top_line {

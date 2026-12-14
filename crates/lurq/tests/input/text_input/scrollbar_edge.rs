@@ -62,6 +62,11 @@ impl Editor {
   /// A 3-row input with 16 px of padding showing `LINES`, focused with the
   /// caret at their end, so it is scrolled to its end.
   fn new(placement: ScrollBarPlacement) -> Self {
+    Self::in_direction(placement, lurq::layout::Direction::Ltr)
+  }
+
+  /// [`Self::new`] in an app that runs in `direction`.
+  fn in_direction(placement: ScrollBarPlacement, direction: lurq::layout::Direction) -> Self {
     let value = Signal::new(LINES.join("\n"));
     let mut tree = Tree::new();
     tree.resize(400, 400);
@@ -96,11 +101,9 @@ impl Editor {
         }),
       ),
     );
-    let mut editor = Self {
-      tree,
-      app: App::new(),
-      value,
-    };
+    let app = App::new();
+    app.set_direction(direction);
+    let mut editor = Self { tree, app, value };
     editor.render();
     editor.tree.get_element_by_id_mut(ID).unwrap().focus();
     editor.render();
@@ -458,4 +461,35 @@ fn text_input_click_lands_on_the_row_under_the_pointer_after_scrolling() {
     expected,
     "a click in the top padding edits the line shown there"
   );
+}
+
+#[test]
+fn right_to_left_the_bar_and_its_lane_are_at_the_left() {
+  for placement in [ScrollBarPlacement::Overlay, ScrollBarPlacement::Reserved] {
+    let mut ltr = Editor::new(placement);
+    let (bounds, thumb) = (
+      ltr.bounds(),
+      ltr.rect(&[THUMB, THUMB_HOVERED]).expect("the bar is painted"),
+    );
+    assert!(
+      (thumb.x + thumb.width - (bounds.right() - EDGE_INSET)).abs() < 0.01,
+      "left to right the bar is its inset from the right edge: {} in {}..{}",
+      thumb.x,
+      bounds.x,
+      bounds.right()
+    );
+
+    let mut rtl = Editor::in_direction(placement, lurq::layout::Direction::Rtl);
+    let (bounds, thumb) = (
+      rtl.bounds(),
+      rtl.rect(&[THUMB, THUMB_HOVERED]).expect("the bar is painted"),
+    );
+    assert!(
+      (thumb.x - (bounds.x + EDGE_INSET)).abs() < 0.01,
+      "right to left it is its inset from the left edge: {} in {}..{}",
+      thumb.x,
+      bounds.x,
+      bounds.right()
+    );
+  }
 }

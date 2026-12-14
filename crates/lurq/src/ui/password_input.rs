@@ -585,7 +585,7 @@ impl PasswordInputView {
       }
     };
     if self.has_toggle() {
-      control = control.padding_right(self.input.end_room(self.toggle_side()));
+      control = control.padding_end(self.input.end_room(self.toggle_side()));
     }
     control
   }

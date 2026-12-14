@@ -153,3 +153,30 @@ fn the_names_of_keys_are_said_in_the_apps_locale() {
   });
   assert!(told.paints("und dann"));
 }
+
+#[test]
+fn arabic_and_hebrew_have_their_words_and_say_nothing_of_the_direction() {
+  let empty = || BarList::new(Vec::<BarListItem>::new()).into();
+  let (mut stage, app) = in_locale("ar", empty);
+  assert!(stage.paints("لا توجد بيانات"));
+  // A locale is words and dates: the lines run the way the app says, which is left to right until it says.
+  assert_eq!(app.direction(), lurq::layout::Direction::Ltr);
+  app.set_locale(Locale::for_tag("he-IL"));
+  stage.pass();
+  assert!(stage.paints("אין נתונים"));
+  assert_eq!(app.direction(), lurq::layout::Direction::Ltr);
+
+  // Arabic has a form for two of a thing, one for 3 to 10, one for 11 to 99 and one for the hundreds.
+  let arabic = Locale::for_tag("ar");
+  let said: Vec<String> = [1, 2, 3, 11, 100]
+    .map(|count| arabic.count(&arabic.data.rows, count))
+    .into();
+  assert_eq!(said, ["صف واحد", "صفّان", "3 صفوف", "11 صفًّا", "100 صف"]);
+  // Hebrew says one in a word, and the others with their number.
+  let hebrew = Locale::for_tag("he");
+  let said: Vec<String> = [1, 2, 7].map(|count| hebrew.count(&hebrew.data.rows, count)).into();
+  assert_eq!(said, ["שורה אחת", "2 שורות", "7 שורות"]);
+  // A week of the calendar starts on Saturday in Arabic and on Sunday in Hebrew.
+  assert_eq!(arabic.dates.first_day, lurq::core::Weekday::Saturday);
+  assert_eq!(hebrew.dates.first_day, lurq::core::Weekday::Sunday);
+}

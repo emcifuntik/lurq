@@ -100,7 +100,14 @@ impl TextInputState {
       && trailing_break_len(&text[..caret]) > 0
       && inner.token_layout.is_none()
     {
-      inner.caret_x = 0.0;
+      // The row after the break has no glyph: its caret is where the layout put one for it, at the side the
+      // text is aligned to, and at the left where the layout has none.
+      inner.caret_x = inner
+        .caret_positions
+        .iter()
+        .filter(|position| position.index == text.len())
+        .last()
+        .map_or(0.0, |position| position.x);
       inner.caret_y = trailing_break_row_y(&inner.caret_positions, &text, line_height);
       return;
     }

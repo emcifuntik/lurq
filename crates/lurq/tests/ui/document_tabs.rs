@@ -813,3 +813,25 @@ fn a_fingers_double_tap_of_a_preview_keeps_it() {
   stage.tap("readme");
   assert!(said(&told).contains(&"keep README.md".to_owned()), "{:?}", said(&told));
 }
+
+#[test]
+fn right_to_left_a_tab_dragged_goes_where_the_pointer_has_it_among_tabs_that_run_from_the_right() {
+  let (open, told) = (Signal::new("blur.rs"), log());
+  let mut stage = stage(860.0, &open, &told);
+  stage.app.set_direction(lurq::layout::Direction::Rtl);
+  stage.pass();
+  stage.pass();
+  let (x, y) = stage.center("theme");
+  let (canvas_x, _, canvas_width, _) = stage.bounds("canvas");
+  assert!(canvas_x < x, "the tab after it is at its left");
+  stage.tree.mouse_move(x, y);
+  stage.tree.mouse_down(x, y, MouseButton::Left);
+  // Past the middle of canvas.rs, which is further left.
+  stage.tree.mouse_move(canvas_x + canvas_width * 0.25, y);
+  stage.pass();
+  stage
+    .tree
+    .mouse_up(canvas_x + canvas_width * 0.25, y, MouseButton::Left);
+  stage.pass();
+  assert_eq!(said(&told), ["move 2 3"], "theme.rs goes after canvas.rs");
+}

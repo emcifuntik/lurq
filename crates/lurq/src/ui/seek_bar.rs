@@ -343,6 +343,11 @@ impl SeekBar {
   /// Puts the bar where it goes, keeping the time under the pointer between renders: it shows the chip with the
   /// time, and the preview over it.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    ctx.in_direction(crate::layout::Direction::Ltr, |ctx| self.mount_as_written(ctx))
+  }
+
+  fn mount_as_written(self, ctx: &mut Ctx) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
   }
@@ -363,6 +368,11 @@ impl SeekBar {
   /// Builds a still picture of the seek bar in `theme`, for a test or a screenshot: no chip, nothing read of a
   /// pointer that does not press it. An app gives the bar to its tree, or mounts it ([`SeekBar::mount`]).
   pub fn build(self, theme: &Theme) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    crate::ui::theme::held_left_to_right(|| self.build_as_written(theme))
+  }
+
+  fn build_as_written(self, theme: &Theme) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
   }

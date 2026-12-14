@@ -33,6 +33,7 @@ mod text_input {
   mod controller;
   mod controller_focus;
   mod copy_selection;
+  mod direction;
   mod editing;
   mod empty_value;
   mod focus;
@@ -92,6 +93,7 @@ mod forms {
 mod slider {
   mod avoids_unchanged_updates;
   mod clamps_min_max;
+  mod direction;
   mod drag_updates_value;
   mod keyboard_update;
   mod keys;

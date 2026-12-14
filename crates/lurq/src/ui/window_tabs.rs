@@ -1187,7 +1187,7 @@ struct Drag {
   from: usize,
   /// How many tabs are in the strip: all of them, but those that left it for the More button's menu.
   count: usize,
-  /// Where the tab was from the start of the list when it was pressed, and how wide and high it is.
+  /// Where the tab was from the left edge of the list when it was pressed, and how wide and high it is.
   start: f32,
   width: f32,
   height: f32,
@@ -1198,8 +1198,12 @@ struct Drag {
   top: f32,
   strip: f32,
   strip_width: f32,
-  /// From the start of the first tab to the end of the last.
+  /// Where the tabs begin from the left edge of the list, and how far they go: from the start of the first tab
+  /// to the end of the last, whichever way they run.
+  lead: f32,
   span: f32,
+  /// Whether the tabs run right to left: the first of them is the one furthest right.
+  turned: bool,
   /// How far the pointer has moved along the strip since the press.
   moved: f32,
   /// Whether the pointer has moved far enough for this to be a drag and not a press.
@@ -1216,9 +1220,9 @@ impl Drag {
     event.outside_window || y < self.top - self.strip || y > self.top + 2.0 * self.strip
   }
 
-  /// Where the dragged tab is drawn, from the start of the list: under the pointer, and within the tabs.
+  /// Where the dragged tab is drawn, from the left edge of the list: under the pointer, and within the tabs.
   fn left(&self) -> f32 {
-    (self.start + self.moved).clamp(0.0, (self.span - self.width).max(0.0))
+    (self.start + self.moved).clamp(self.lead, self.lead + (self.span - self.width).max(0.0))
   }
 
   /// The place among the tabs in the strip the tab is let go at: that of the tab whose room it is over most.
@@ -1227,7 +1231,13 @@ impl Drag {
       return 0;
     }
     let pitch = self.span / self.count as f32;
-    ((self.left() / pitch).round().max(0.0) as usize).min(self.count - 1)
+    let from_left = (((self.left() - self.lead) / pitch).round().max(0.0) as usize).min(self.count - 1);
+    // The places are counted from the tabs' start, which is their right end where they run right to left.
+    if self.turned {
+      self.count - 1 - from_left
+    } else {
+      from_left
+    }
   }
 }
 
@@ -2060,11 +2070,19 @@ impl WindowTabsView {
         start.dragged.store(false, Ordering::Relaxed);
         let at = start.tab_ref(index);
         let list_x = start.list.x();
-        let span = starting
-          .last()
-          .map(|last| start.tab_ref(*last))
-          .map(|last| last.x() + last.width() - list_x)
-          .unwrap_or(0.0);
+        // From the first tab to the last: the first is at the left, and at the right where they run right to left.
+        let ends = starting
+          .first()
+          .zip(starting.last())
+          .map(|(first, last)| (start.tab_ref(*first), start.tab_ref(*last)));
+        let (lead, span, turned) = match ends {
+          Some((first, last)) => {
+            let left = first.x().min(last.x());
+            let right = (first.x() + first.width()).max(last.x() + last.width());
+            (left - list_x, right - left, last.x() < first.x())
+          }
+          None => (0.0, 0.0, false),
+        };
         *start.drag.lock() = Some(Drag {
           from: index,
           count: starting.len(),
@@ -2075,7 +2093,9 @@ impl WindowTabsView {
           top: start.root.y(),
           strip: start.root.height(),
           strip_width: start.root.width(),
+          lead,
           span,
+          turned,
           moved: 0.0,
           begun: false,
           away: false,
@@ -2460,7 +2480,7 @@ impl WindowTabsView {
       WindowTabsOverflow::Scroll => (end, None),
       WindowTabsOverflow::List | WindowTabsOverflow::ShrinkThenList => {
         let lead = (self.root_gap() - self.list_gap()).max(0.0);
-        (None, end.map(|end| end.flex_shrink(0.0).padding_left(lead).into()))
+        (None, end.map(|end| end.flex_shrink(0.0).padding_start(lead).into()))
       }
     };
     let list: Element = match self.overflow {

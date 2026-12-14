@@ -88,6 +88,8 @@ mod ime;
 mod lost_engine_tests;
 mod navigation;
 pub use ime::{AutofillPeer, KeyboardTraits, TextInputGeometry, TextInputSnapshot};
+#[cfg(test)]
+mod direction_tests;
 mod edit;
 pub(crate) mod finger;
 #[cfg(test)]
@@ -3261,6 +3263,8 @@ impl Tree {
       .as_ref()
       .map(|ctx| ctx.theme().version())
       .unwrap_or_else(|| app.theme().version());
+    // The app's direction is the one every pass starts in: another one than the last pass started in is a pass due.
+    self.layout_engine.set_direction(app.shared.direction.get_untracked());
     let caret_mode = self
       .root_ctx
       .as_ref()
@@ -3279,7 +3283,7 @@ impl Tree {
       crate::app::profile_support::frame_section!("setup:tick_sources");
       self.has_active_tick_sources()
     };
-    let theme_changed = self.last_theme_version != theme_version || self.layout_engine.theme_scopes_changed();
+    let theme_changed = self.last_theme_version != theme_version || self.layout_engine.surroundings_changed();
     let required = needs_redraw || has_active_tick_sources || theme_changed;
     let mut report = PassReport {
       required,
@@ -4989,6 +4993,7 @@ impl Tree {
       text_input_focused: self.text_input_focused(),
       composing: self.is_composing(),
       focus_within: false,
+      direction: crate::layout::Direction::Ltr,
       focus_takes_enter: self.focus_takes_enter(),
       control,
     };
@@ -5112,6 +5117,7 @@ impl Tree {
       text_input_focused: self.text_input_focused(),
       composing,
       focus_within: false,
+      direction: crate::layout::Direction::Ltr,
       focus_takes_enter: self.focus_takes_enter(),
       control: EventControl::new(),
     };
@@ -5192,7 +5198,7 @@ impl Tree {
       }
       if let Some((group, step)) = node
         .focus_group_value()
-        .and_then(|group| Some((group, group.step(key)?)))
+        .and_then(|group| Some((group, group.step(key, node.layout_cache.laid_out_in())?)))
         // PageUp and PageDown are a group's only where it pages or steps over rows of its own.
         .filter(|(group, step)| {
           !step.is_page() || group.pages || node.focus_branch().is_some_and(|branch| branch.rows.is_some())
@@ -5575,7 +5581,7 @@ impl Tree {
       pending_click: self.click_tracker.has_pending(),
       input_interaction: self.has_active_input_interaction(),
       text_input_caret: self.has_focused_blinking_text_input(caret_mode),
-      theme_changed: self.last_theme_version != theme_version || self.layout_engine.theme_scopes_changed(),
+      theme_changed: self.last_theme_version != theme_version || self.layout_engine.surroundings_changed(),
       component_dirty: root_ctx.is_some_and(|ctx| ctx.any_dirty() || ctx.has_element_request()),
       element_ref_dirty: root.is_some_and(has_dirty_element_ref_recursive),
       layout_dirty: root.is_some_and(has_pending_layout_dirty_recursive),
@@ -6898,6 +6904,7 @@ impl Tree {
     let command = code;
     let logical = key;
     let word_navigation = Self::platform_word_navigation_modifier(ctrl, alt);
+    let direction = node.layout_cache.laid_out_in();
 
     let node_kind = node.node_kind().clone();
     match node_kind {
@@ -6919,10 +6926,18 @@ impl Tree {
               return false;
             }
           }
-          ("ArrowLeft", _) | (_, "ArrowLeft") if word_navigation => state.move_word_left(shift),
-          ("ArrowRight", _) | (_, "ArrowRight") if word_navigation => state.move_word_right(shift),
-          ("ArrowLeft", _) | (_, "ArrowLeft") => state.move_left(shift),
-          ("ArrowRight", _) | (_, "ArrowRight") => state.move_right(shift),
+          // In a paragraph that runs right to left the arrow that points left goes on: to the next character,
+          // and to the next word.
+          ("ArrowLeft" | "ArrowRight", _) | (_, "ArrowLeft" | "ArrowRight") => {
+            let left = key == "ArrowLeft" || code == "ArrowLeft";
+            let back = left != state.caret_line_runs_right_to_left(direction);
+            match (back, word_navigation) {
+              (true, true) => state.move_word_left(shift),
+              (false, true) => state.move_word_right(shift),
+              (true, false) => state.move_left(shift),
+              (false, false) => state.move_right(shift),
+            }
+          }
           ("ArrowUp", _) | (_, "ArrowUp") => state.move_up(shift),
           ("ArrowDown", _) | (_, "ArrowDown") => state.move_down(shift),
           ("Home", _) | (_, "Home") => state.move_home(shift),
@@ -6940,6 +6955,17 @@ impl Tree {
         (" " | "Space", _) | (_, "Space") => state.toggle(),
         _ => return false,
       },
+      // Across a slider whose least value is at the right, the arrow that points left steps up.
+      NodeKind::Slider { state }
+        if state.runs_right_to_left()
+          && matches!(
+            (logical, command),
+            ("ArrowLeft" | "ArrowRight", _) | (_, "ArrowLeft" | "ArrowRight")
+          ) =>
+      {
+        let left = logical == "ArrowLeft" || command == "ArrowLeft";
+        state.nudge(if left { 1 } else { -1 })
+      }
       NodeKind::Slider { state } => match (logical, command) {
         ("ArrowRight" | "ArrowUp", _) | (_, "ArrowRight" | "ArrowUp") => state.nudge(1),
         ("ArrowLeft" | "ArrowDown", _) | (_, "ArrowLeft" | "ArrowDown") => state.nudge(-1),
@@ -7290,7 +7316,7 @@ impl Tree {
           );
           overflow
         } else {
-          state.scroll_by_with_overflow(dx, dy)
+          state.scroll_sideways_by_with_overflow(dx, dy)
         };
         if overflow_dx != dx || overflow_dy != dy {
           node.layout_cache.mark_local_dirty();
@@ -7598,6 +7624,7 @@ impl Tree {
       .layout_constraints_override
       .unwrap_or_else(|| Constraints::tight(self.viewport_logical()));
     self.layout_engine.set_theme(app.theme());
+    self.layout_engine.set_direction(app.shared.direction.get_untracked());
     Some(
       self
         .layout_engine
@@ -8392,7 +8419,8 @@ impl Tree {
         .as_ref()
         .map(|ctx| ctx.theme().version())
         .unwrap_or_else(|| app.theme().version());
-      let theme_changed = self.last_theme_version != theme_version || self.layout_engine.theme_scopes_changed();
+      self.layout_engine.set_direction(app.shared.direction.get_untracked());
+      let theme_changed = self.last_theme_version != theme_version || self.layout_engine.surroundings_changed();
       let has_active_overlays = root.has_synthetic_role(SyntheticNodeRole::OverlayHost) && root.children.len() > 1;
       {
         crate::app::profile_support::frame_section!("ul:layout_tracking");
@@ -8505,7 +8533,7 @@ impl Tree {
       let canvas_font = crate::canvas::CanvasFont::from_style(theme.typography().default_style());
       // The theme of the window, or the theme some element of the tree carries, is another one: every
       // node is laid out again.
-      let theme_changed = self.last_theme_version != theme_version || self.layout_engine.theme_scopes_changed();
+      let theme_changed = self.last_theme_version != theme_version || self.layout_engine.surroundings_changed();
       if theme_changed {
         // Every node is laid out again, and an element that carries a theme says so as it is: a theme
         // no element carries any more is not watched.
@@ -9733,6 +9761,7 @@ fn build_overlays_from_layout_index(
         bounds,
         visible,
         theme,
+        direction,
       } => {
         // A select scrolled out of view does not draw its menu over what
         // covers it; the menu comes back with the select.
@@ -9769,6 +9798,10 @@ fn build_overlays_from_layout_index(
         if let Some(theme) = theme.as_deref() {
           menu.set_theme_scope(theme);
         }
+        // And in the direction of a subtree that says its own.
+        if let Some(direction) = direction {
+          menu.set_direction_scope(direction);
+        }
         set_overlay_reuse_key(&mut menu, reuse_key.as_deref());
         overlays.push(menu);
         layers.anchors.push(None);
@@ -9784,6 +9817,9 @@ fn build_overlays_from_layout_index(
         if let Some(mut tip) = tip {
           if let Some(theme) = theme.as_deref() {
             tip.set_theme_scope(theme);
+          }
+          if let Some(direction) = direction {
+            tip.set_direction_scope(direction);
           }
           let key = match (reuse_key.as_deref(), origin) {
             (Some(key), _) => format!("{key}:option-tooltip"),
@@ -10119,6 +10155,11 @@ fn place_overlay(
     clear,
     within,
   } = placing;
+  // A layer is in the direction of where it is declared (`LayerScope`), or the app's: its `Start` and `End`
+  // above and below its anchor are that direction's, and it is placed by the sides they are.
+  let direction = node.direction_scope.unwrap_or_else(|| layout_engine.direction());
+  let placement = placement.by_side(direction);
+  let at_placement = at_placement.map(|placement| placement.by_side(direction));
   let measure_constraints = Constraints::loose(Size::new(
     constraints.max_width.min(viewport.width).max(0.0),
     constraints.max_height.min(viewport.height).max(0.0),
@@ -10160,7 +10201,15 @@ fn place_overlay(
       (x + left, y + top)
     }
     (Some(point), None) => {
-      let (x, y) = point_position(point, overlay_size, viewport, offset_x, offset_y, collision);
+      let (x, y) = point_position(
+        point,
+        overlay_size,
+        viewport,
+        offset_x,
+        offset_y,
+        collision,
+        direction.is_rtl(),
+      );
       // Down and toward the end of the point, or on its other side along an axis where it flipped.
       placed = match (y < point.1, x < point.0) {
         (false, false) => Placement::BottomStart,
@@ -10344,6 +10393,7 @@ fn point_position(
   offset_x: f32,
   offset_y: f32,
   collision: CollisionStrategy,
+  rtl: bool,
 ) -> (f32, f32) {
   let flips = matches!(collision, CollisionStrategy::Flip | CollisionStrategy::FlipThenClamp);
   let along = |at: f32, offset: f32, size: f32, room: f32| {
@@ -10355,8 +10405,22 @@ fn point_position(
       after
     }
   };
+  // Toward the end is to the left of the point right to left, and to its right where there is no room.
+  let toward_left = |at: f32, offset: f32, size: f32, room: f32| {
+    let after = at + offset;
+    let before = at - offset - size;
+    if flips && before < 0.0 && after + size <= room {
+      after
+    } else {
+      before
+    }
+  };
   (
-    along(point.0, offset_x, overlay.width, viewport.width),
+    if rtl {
+      toward_left(point.0, offset_x, overlay.width, viewport.width)
+    } else {
+      along(point.0, offset_x, overlay.width, viewport.width)
+    },
     along(point.1, offset_y, overlay.height, viewport.height),
   )
 }
@@ -10499,10 +10563,11 @@ fn scroll_axis_delta_can_be_consumed(state: &ScrollState, axis: ScrollAxis, delt
     return false;
   }
 
+  // A device's delta is by the sides, and so is what it is weighed against.
   let (scroll_x, scroll_y) = if animated {
-    state.scroll_target()
+    state.scroll_target_left()
   } else {
-    (state.scroll_x(), state.scroll_y())
+    (state.scroll_left(), state.scroll_y())
   };
   match axis {
     ScrollAxis::Horizontal => {
@@ -11712,7 +11777,7 @@ fn verify_scroll_offsets(node: &Node, result: &crate::layout::layout_result::Lay
     && let Some(child) = result.children.first()
   {
     let expected_y = -state.scroll_y();
-    let expected_x = -state.scroll_x();
+    let expected_x = state.viewport_left() - state.scroll_left();
     if (child.offset.y - expected_y).abs() > 0.5 || (child.offset.x - expected_x).abs() > 0.5 {
       crate::core::fault_log::say_fault!(
         stale.first(),
@@ -14014,7 +14079,7 @@ fn update_element_refs_recursive(
     let within = |viewport: f32, room: f32| if viewport > 0.0 { viewport.min(room) } else { room };
     let width = within(state.viewport_width(), layout.size.width);
     let height = within(state.viewport_height(), layout.size.height);
-    shown = Area::new(abs_x, abs_y, width, height).within(shown);
+    shown = Area::new(abs_x + state.viewport_left(), abs_y, width, height).within(shown);
   }
 
   for (child_layout, child_node) in layout.children.iter().zip(node.children.iter_mut()) {

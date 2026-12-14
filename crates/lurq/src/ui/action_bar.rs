@@ -447,6 +447,7 @@ impl ActionBar {
         .map(|fits| fits.more(count, self.more_label.clone())),
       room: fits.map(|fits| fits.root.clone()),
       last: fits.map(|fits| fits.held.lock().last.clone()),
+      measured: fits.map(|fits| fits.held.lock().bar.clone()),
       forced: self.forced,
       id: self.id,
       key: self.key,
@@ -535,6 +536,14 @@ struct Held {
   shown: u64,
   /// The ref of what holds the last button of the bar with its labels: where it ends is how wide the bar is.
   last: ElementRef,
+  /// Where that was laid out in the bar, from the bar's left edge, and how wide it is.
+  last_at: Option<(f32, f32)>,
+  /// The bar itself, and how wide it was laid out: right to left its last button is at its left, and where the
+  /// bar ends is counted from its right edge.
+  bar: ElementRef,
+  bar_width: Option<f32>,
+  /// Whether the bar is built right to left.
+  turned: bool,
   /// Where each action was laid out with its icon alone: one the bar has no room for has no size.
   slots: Vec<ElementRef>,
 }
@@ -552,6 +561,19 @@ struct More {
 }
 
 impl Held {
+  /// How wide the bar is with its labels, from where its last button was laid out: to that button's right edge
+  /// from the bar's left one, and to its left edge from the bar's right one where the bar runs right to left.
+  fn measure(&mut self) {
+    let Some((x, width)) = self.last_at else {
+      return;
+    };
+    self.needs = match (self.turned, self.bar_width) {
+      (false, _) => Some(x + width + self.end),
+      (true, Some(bar)) => Some(bar - x + self.end),
+      (true, None) => None,
+    };
+  }
+
   /// Takes the form the room has room for, and says whether that is another.
   fn settle(&mut self) -> bool {
     let (Some(room), Some(needs)) = (self.room, self.needs) else {
@@ -579,6 +601,10 @@ impl Fits {
         whole: false,
         shown: 0,
         last: ElementRef::new(),
+        last_at: None,
+        bar: ElementRef::new(),
+        bar_width: None,
+        turned: false,
         slots: Vec::new(),
       })),
     };
@@ -603,8 +629,10 @@ impl Fits {
   fn compact(&self, shown: u64, end: f32, sides: f32) -> bool {
     let mut held = self.held.lock();
     (held.end, held.sides) = (end, sides);
-    if held.shown != shown {
+    let turned = super::current_direction().is_rtl();
+    if held.shown != shown || held.turned != turned {
       (held.shown, held.needs, held.compact, held.whole) = (shown, None, false, false);
+      (held.turned, held.last_at, held.bar_width) = (turned, None, None);
     }
     if !held.compact && !held.whole {
       // A ref that was laid out before tells of a box only where it is another: a new one tells of its first.
@@ -616,7 +644,8 @@ impl Fits {
           if !held.whole {
             return;
           }
-          held.needs = Some(rect.relative_x + rect.width + held.end);
+          held.last_at = Some((rect.relative_x, rect.width));
+          held.measure();
           held.settle()
         };
         if changed {
@@ -624,6 +653,23 @@ impl Fits {
         }
       });
       held.last = last;
+      let bar = ElementRef::new();
+      let (state, turn) = (self.held.clone(), self.turn.clone());
+      bar.observe_rect_before_paint(move |rect| {
+        let changed = {
+          let mut held = state.lock();
+          if !held.whole {
+            return;
+          }
+          held.bar_width = Some(rect.width);
+          held.measure();
+          held.settle()
+        };
+        if changed {
+          turn.update(|turn| *turn = turn.wrapping_add(1));
+        }
+      });
+      held.bar = bar;
     }
     held.whole = !held.compact;
     held.compact
@@ -751,6 +797,8 @@ pub struct ActionBarView {
   /// Of a mounted bar: the ref of the box whose width is its room, and of what holds its last button.
   room: Option<ElementRef>,
   last: Option<ElementRef>,
+  /// Of a mounted bar: the ref of the bar itself, whose width its last button is placed in.
+  measured: Option<ElementRef>,
   forced: Option<Interaction>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
@@ -960,6 +1008,9 @@ impl ActionBarView {
     }
     if let Some(id) = &self.id {
       bar = bar.id(id.clone());
+    }
+    if let Some(measured) = &self.measured {
+      bar = bar.ref_element(measured.clone());
     }
     bar
   }

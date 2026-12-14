@@ -17,6 +17,7 @@ fn config(source: &str, wrap: bool) -> InputConfig {
     wrap,
     paragraphs: Vec::new(),
     exact_rows: false,
+    mirrored: false,
     styles: vec![TokenStyle {
       range: start..start + 14,
       text: base,

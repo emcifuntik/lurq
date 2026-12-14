@@ -396,6 +396,11 @@ impl ChartFrame {
 
   /// The chart still: drawn, read by tooling, with nothing that follows the pointer or the keys.
   pub fn build(self) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    crate::ui::theme::held_left_to_right(|| self.build_as_written())
+  }
+
+  fn build_as_written(self) -> Element {
     self.render_with(None)
   }
 

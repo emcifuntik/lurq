@@ -445,6 +445,182 @@ pub enum StackAlignment {
 }
 ```
 
+## Direction
+
+Which way a line runs is a value of its own, `lurq::layout::Direction`: `Ltr`, where a line starts at the left, and
+`Rtl` (Arabic, Hebrew), where it starts at the right. An app is left to right until it says otherwise.
+
+```rust
+use lurq::{app::App, layout::Direction};
+
+let app = App::new();
+app.set_direction(Direction::Rtl);
+```
+
+- **The app's** is `App::set_direction(direction)`, read back with `App::direction()`. Every window is laid out again
+  when it changes, and what read it in a render is rendered again. The locale does not set it: an app whose words
+  are Arabic or Hebrew (`Locale::for_tag("ar")`, `"he"`) says its direction too.
+- **A subtree's own** stands in place of the one around it, for the element and everything in it, layers it declares
+  included (a popup, a select's menu): a player's transport, a chart or a block of code held left to right in an app
+  that runs right to left.
+  - `ctx.in_direction(direction, |ctx| ...)` is the direction of everything the closure builds and mounts, and
+    returns it as an `Element`: components read it where they are built, and the element is laid out in it.
+    Components mounted in it keep it when they render again on their own.
+  - `.direction(direction)` on any element does the second half alone: the element and what is in it are laid out
+    in that direction. What was built outside `in_direction` read the direction around it, so this is for plain
+    elements, and `in_direction` is for components.
+  - The nearest element that says a direction is heard. A component whose own root says one keeps it wherever it is
+    mounted: `ctx.in_direction(Direction::Rtl, |ctx| ctx.mount::<Player>(()))` does not turn a player whose root is
+    `.direction(Direction::Ltr)`.
+- **A component reads it** with `lurq::ui::current_direction()` where it builds, or `ctx.direction()`: what it cannot
+  leave to the layout, such as which way an arrow points and which arrow key steps on. Both are the subtree's where
+  one says its own and the app's otherwise, and the component is rendered again when it changes. Outside a render it
+  is left to right.
+
+```rust
+use lurq::{components::Row, layout::Direction};
+
+// Held left to right in any app, with what is in it.
+let transport = ctx.in_direction(Direction::Ltr, |ctx| ctx.mount::<Transport>(()));
+let ruler = Row::new().direction(Direction::Ltr);
+```
+
+### What follows the direction
+
+Every container lays its children out from its start, which is its right edge in `Rtl`:
+
+- **A `Row`** puts its first child at the right and the next ones to its left, the gap between them. `Justify::Start`
+  packs them at the right and `Justify::End` at the left; the spread ones are their own mirror. Children that do not
+  fit run out at the left. Each line of a wrapped row starts at the right.
+- **A `Column`** aligns from the right: `Alignment::Start` is the right edge, `Alignment::End` the left, and so for a
+  child's own `.align(..)`. The columns of a wrapped column follow one another from the right.
+- **A `Stack`**: `TopStart`, `CenterStart` and `BottomStart` are the right, the `*End` ones the left.
+- **A `Grid`** has its first column at the right, and justifies an item from its cell's right. The cells of a row of
+  shared columns (a table's) follow the same order.
+
+**A padding by start and end** is on the side the line starts or ends at: `.padding_start(16.0)` is the left
+padding left to right and the right one right to left, and `.padding_end(..)` the other. Given, it stands in place of
+`padding_left` or `padding_right` on that side, so `.padding_horizontal(8.0).padding_start(16.0)` is 16 at the start
+and 8 at the end. A state's `Style` has both, and so has `Padding` (`Padding::new().start(16.0)`, the fields `start`
+and `end`). A side given by its name after one by start or end takes its place as left to right reads them
+(`padding_left` that of the start, `padding_right` that of the end): `.padding_start(10.0).padding_left(26.0)` is a
+left padding of 26, as it was before a padding had a start.
+
+**A scroll container** starts where its content does, at the right:
+
+- `ScrollState::scroll_x()` is how far the content is scrolled from its start, in either direction: 0 where its
+  first column shows, and `set_scroll`, `set_scroll_pending`, `scroll_by` (a positive `dx` toward the end) and
+  `Ctx::scroll_state_to` take the same. A page is counted from the start, and content that grows at its end stays
+  where it is.
+- `scroll_to_start_pending()` and `scroll_to_end_pending()` ask for the content's start and its end;
+  `scroll_to_left_pending()` and `scroll_to_right_pending()` for the sides they name.
+- What places by a side reads `scroll_left()`, how far the content's left edge is left of the viewport's, and sets
+  it with `set_scroll_left(left, y)`: a point under the pointer, a column's place in the window. Left to right it is
+  `scroll_x()`; right to left it is the most the content scrolls less `scroll_x()`.
+- What a device does is by its sides: a wheel, a finger and the thumb of the bar move the content the way they move,
+  and ArrowLeft and ArrowRight scroll to the left and to the right (`scroll_sideways_by(dx, dy)` is that move).
+  `on_scroll` tells the device's delta as it came. Page Down and the space bar go a page toward the end.
+- The bar down is at the left, and the lane it is given (`ScrollBarPlacement::Reserved`) is cut from the left; the
+  bar across leaves the corner the two share at its left.
+
+**A layer beside its anchor** (a popup, a menu, a tooltip) is in the direction of where it is declared. Above and
+below the anchor, `Placement::TopStart` and `BottomStart` put the layer's right edge on the anchor's right one, and
+`TopEnd` and `BottomEnd` its left edge on the anchor's left. `Placement::Left*` and `Right*` are those sides in either
+direction: what opens toward the end of what it belongs to (a submenu beside its item) asks
+`Placement::RightStart.toward_end(direction)`, which is `LeftStart` right to left. A layer at a point (a context
+menu) opens to the left of it, and to the right where the window has no room. What a layer tells of where it was
+put is by sides (`Placement::by_side`).
+
+**The arrow keys** step the way the row runs. In a focus group that runs across (`FocusGroup::horizontal`, and
+`both`), the arrow that points toward the end of a line goes to the next stop and the other one back: right to left
+ArrowLeft is the next one. In a tree of rows it is the arrow that opens a row, and the other closes it. With a
+menu of a row of menus open, an arrow opens the menu on the side it points at. A `Pager` that goes across turns to
+its next page with it, and with a wheel turned that way. Home and End are the first and the last in either
+direction.
+
+**A text** is at the start of its box unless told: `TextAlign::Start`, the default, is the left left to right and
+the right right to left, and `TextAlign::End` the other side. `TextAlign::Left` and `Right` are those sides in
+either direction. The start and the end are those of the element the text is in, not of what it says: an English
+line in a right-to-left panel stands at the right. How a line reads is still its own: its first strong character
+says which way its paragraph runs, so that line reads left to right ("Hello!", where a browser with `dir="rtl"`
+shows "!Hello"), and a Hebrew one right to left wherever it is.
+
+**A text input** has its text, its placeholder and the caret of an empty one at its start. ArrowLeft and ArrowRight
+move the caret the way the paragraph it is in runs: in one that runs right to left the left arrow goes to the next
+character and the right one back, and so do the moves by a word. A line that says no direction (an empty one,
+digits) runs as its input does. A multiline input's bar, with the lane it is given, is at the left.
+
+**A text of several styles** (`Text::rich`, a sentence with a bold word, a paragraph with a link) is at its start
+as a text of one style is: the alignment its runs say is a side in the direction the paragraph is laid out in.
+
+**A document** (`Markdown`, a `RichTextEditor`) is the mirror of itself. An item of a list is indented from the
+right, with its number or its dot to the right of its words; a quote's bar and a note's are at the right; a
+task's box stands to the right of its words and is pressed there; a table's first column is its rightmost. A cell
+whose column says no side is at its start, and one that says `:--` or `--:` is at the left or the right in either
+direction. A block of code in it is held left to right. Each paragraph still reads the way its first strong
+character says, so an English item in such a list stands at the right and reads from its left.
+
+A tree that names nothing by a side is, right to left, the mirror of itself left to right, box by box.
+
+### The components
+
+The components of `lurq::ui` are rows, parts and layers, and turn as those do: a button's icon is at the right of
+its label, a dialog's actions at the left, a field's label at the right. What they add to that:
+
+- **An icon that points along a line points the way the line runs.** Built right to left, `chevron-left`,
+  `chevron-right`, the arrows to the left and the right and the two that go up to a side are the one to the other
+  side, and the few others that lead somewhere (`forward`, `reply`, `send`, `sign-out`, `enter`, `external-link`,
+  the lists, a panel at a side) are drawn mirrored. So `chevron-right` is "to the end" and `arrow-left` is "back" in
+  either direction. An icon that names a side of the screen is told `Icon::sided(true)`, and a menu item's
+  `MenuItem::icon_sided(true)`. What plays, turns or undoes is as it is drawn.
+- **A room and a line of a part are by its start and its end**: the icon before an input's value, the button after
+  it, the indent of a tree's row, the line along a quote. A part's `padding_start`, `padding_end`, `start_line` and
+  `end_line` in a recipe of your own are too.
+- **What is counted from a start is counted from the right.** A slider across has its least value at the right,
+  fills from there, and steps up with ArrowLeft; a switch's thumb goes to the left when it is on; a rating's first
+  star is the rightmost; a splitter's first pane, a carousel's first slide and a table's first column are at the
+  right, and a column pinned at the start sticks there. A sheet and a drawer at `Start` come in from the right
+  edge. The chevron of a closed row of a tree points left.
+- **A key that steps along a row** is read with `event.line_key()`: the key as a row that runs left to right has
+  it, so `"ArrowRight"` is "toward the end" in a handler of your own whichever way the row runs.
+  `event.direction` is the direction the element was laid out in.
+- **What does not turn with a language is held left to right**, in an app of any direction: a player's bar of time
+  with its volume and its waveform, a chart with its axes, a gauge and a sparkline, a block of code, a color
+  picker, an angle slider, a signature pad, the keys of a shortcut (`Kbd`), the boxes of a one-time code, and the
+  view of a `ZoomScroll` (what it shows is in the direction around it).
+- **What is by the window's sides stays there.** A `DockLayout`'s sides, its splits and where a panel is dropped
+  are the window's (`DockSide::Left` is the left), and what a group shows, its tabs and its panel, is in the
+  direction around the layout. A toast's corner (`ToastPosition::TopLeft`), where a floating panel stands and which
+  of its edges is dragged, a tooltip's `TooltipSide::Left` and what the system keeps clear at an edge are sides too.
+
+On a phone:
+
+- **A `StackOutlet`** brings a screen in from the left and takes it back out there, the screen under moving the
+  other way; the finger that takes a screen back starts at the right edge, and the way back in the bar is at the
+  right, its chevron pointing right.
+- **A `SwipeRow`** has its leading actions at the right and its trailing ones at the left: a swipe to the right
+  shows the trailing ones. `open` is still 1 for the leading side and -1 for the trailing one.
+- **A finger from an edge** goes back through the history from the edge the app starts at, the right one, and
+  forward from the left.
+
+### What does not
+
+What is written by a side is where it is written in either direction: `padding_left` and `padding_right`,
+`border_left`, a corner by its name, `.offset(x, y)` (a positive `x` moves right), `.absolute(x, ..)` and
+`.absolute_position(x, y)` (from the left), `Sticky::left`, a transform, a shadow's offset, a gradient's angle. An
+element held in the other direction (`.direction(Direction::Ltr)`) is placed by its parent as any child is, from the
+right, and lays what is in it out from the left.
+
+There is no place put outright from the start: a component that needs one puts the element in a room it lays
+out as a row (`Row::new().absolute(0.0, 0.0, ..).padding_start(x)`), which is how a property grid places its
+divider.
+
+:::caution
+Not turned yet: the highlight of a selection that spans runs of both directions on one line is one box. Alt with an
+arrow, and a trackpad's swipe, go back and forward by the side they name in either direction. A table wider than
+its document runs out at the left, where nothing scrolls to it.
+:::
+
 ## Flex
 
 Children inside `Row` or `Column` can consume remaining space with `.flex(factor)`.

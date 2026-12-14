@@ -411,3 +411,33 @@ fn a_switch_s_element_ref_is_on_what_is_pressed_and_follows_the_focus() {
   stage.key("Tab");
   assert!(whole.focused() && !track.focused(), "then the whole");
 }
+
+#[test]
+fn right_to_left_the_track_starts_at_the_right_and_the_thumb_goes_to_the_left() {
+  let app = lurq::app::App::new();
+  app.set_direction(lurq::layout::Direction::Rtl);
+  let mut stage = Stage::in_app(app, |_| {
+    Column::new()
+      .spacing(12.0)
+      .child(Switch::new("Reduce motion").id("off"))
+      .child(Switch::new("Dark mode").on(true).id("on"))
+      .into()
+  });
+  let (x, y, ..) = stage.bounds("off");
+  let off = thumb(&mut stage, "off");
+  assert_eq!(
+    (off.x - x, off.y - y),
+    (18.0, 2.0),
+    "off: at the start, which is the right"
+  );
+  let (x, y, ..) = stage.bounds("on");
+  let on = thumb(&mut stage, "on");
+  assert_eq!((on.x - x, on.y - y), (2.0, 2.0), "on: at the end, 2 from the left edge");
+  // The label is after the track: to its left.
+  let label = stage.text_quad("Dark mode").expect("the label is drawn");
+  assert!(
+    label.x + label.width <= x,
+    "{} ends before the track at {x}",
+    label.x + label.width
+  );
+}

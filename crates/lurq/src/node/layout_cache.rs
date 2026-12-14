@@ -37,6 +37,10 @@ pub struct LayoutCache {
   subtree: Cell<u16>,
   local_dirty: Cell<bool>,
   descendant_dirty: Cell<bool>,
+  /// Which way a line ran where the entries were laid out: the direction around the node, or its own
+  /// (`Node::direction_scope`). The layout engine serves none of them in another direction: see
+  /// [`Self::laid_out_in`].
+  direction: Cell<crate::layout::Direction>,
   /// The tree this node's served cache entry was last prepared into, and what it was prepared from: boxed, as few
   /// nodes are served whole.
   prepared: Cell<Option<Box<PreparedServe>>>,
@@ -243,6 +247,7 @@ impl LayoutCache {
       subtree: Cell::new(0),
       local_dirty: Cell::new(false),
       descendant_dirty: Cell::new(false),
+      direction: Cell::new(crate::layout::Direction::Ltr),
       descendants_match_front: Cell::new(true),
       prepared: Cell::new(None),
       ticked: Cell::new(None),
@@ -376,6 +381,24 @@ impl LayoutCache {
     Some(entries.front()?.result.clone())
   }
 
+  /// The direction the entries were laid out in. A node's direction is not its own alone: it is the one of the
+  /// nearest element above that says one, or the app's, so it changes with no change to the node (an element above
+  /// is given another, a subtree is moved under another). The layout engine asks before it serves an entry, and
+  /// lays the node out again where the direction is another one.
+  pub(crate) fn laid_out_in(&self) -> crate::layout::Direction {
+    self.direction.get()
+  }
+
+  /// Says the entries stored from here on are laid out in `direction`: the ones of another direction are dropped.
+  pub(crate) fn lay_out_in(&self, direction: crate::layout::Direction) {
+    if self.direction.get() != direction {
+      self.direction.set(direction);
+      self.validated.take();
+      self.inner.borrow_mut().clear();
+      self.descendants_match_front.set(true);
+    }
+  }
+
   pub(crate) fn matches_validated(&self, result: &Arc<LayoutResult>) -> bool {
     let validated = self.validated.take();
     let matches = validated.as_ref().is_some_and(|validated| {
@@ -466,6 +489,7 @@ impl LayoutCache {
     self.mark_watch();
     self.override_clear_generation.set(old.override_clear_generation.get());
     *self.inner.borrow_mut() = old.inner.take();
+    self.direction.set(old.direction.get());
     // The descendants take over the old descendants' caches the same way, so
     // whether they match the front entry carries over with the entries.
     self.descendants_match_front.set(old.descendants_match_front.get());

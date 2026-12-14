@@ -561,10 +561,10 @@ impl TableView {
       .sticky(Sticky::top(header))
       .describe("a11y_role", "row");
     if self.pinned_start {
-      row = row.padding_left(0.0);
+      row = row.padding_start(0.0);
     }
     if self.pinned_end {
-      row = row.padding_right(0.0);
+      row = row.padding_end(0.0);
     }
     if self.numbered {
       row = row.child(Row::new());
@@ -576,7 +576,7 @@ impl TableView {
       let mut cell = Row::new()
         .align_items(Alignment::Center)
         .min_width(Dimension::Px(0.0))
-        .padding_right(if header.last { header.trail } else { header.gap });
+        .padding_end(if header.last { header.trail } else { header.gap });
       if let Some(link) = &header.filter {
         cell = cell.child(
           Column::new()

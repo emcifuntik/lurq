@@ -64,6 +64,7 @@ fn fire(
   }
   evt.target_id = node.node_id();
   evt.focus_within = focus.is_some();
+  evt.direction = node.layout_cache.laid_out_in();
   let handlers = match phase {
     KeyPhase::Down => &node.events.on_key_down,
     KeyPhase::Up => &node.events.on_key_up,

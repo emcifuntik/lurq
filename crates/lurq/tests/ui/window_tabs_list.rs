@@ -489,7 +489,11 @@ fn a_strip_that_keeps_its_selected_tab_whole_lets_a_later_neighbour_give_way_fir
 
   let mut kept = beside_a_neighbour(330.0, true);
   settle(&mut kept);
-  assert!((kept.bounds("t3").2 - most).abs() < 0.5, "the selected tab whole: {} of {most}", kept.bounds("t3").2);
+  assert!(
+    (kept.bounds("t3").2 - most).abs() < 0.5,
+    "the selected tab whole: {} of {most}",
+    kept.bounds("t3").2
+  );
   let neighbour = kept.bounds("neighbour").2;
   assert!(neighbour < 300.0, "the neighbour gave way: {neighbour}");
   let (strip_x, _, strip, _) = kept.bounds("strip");
@@ -497,7 +501,11 @@ fn a_strip_that_keeps_its_selected_tab_whole_lets_a_later_neighbour_give_way_fir
 
   let mut cut = beside_a_neighbour(330.0, false);
   settle(&mut cut);
-  assert_eq!(cut.bounds("neighbour").2, 300.0, "by default the neighbour keeps its width");
+  assert_eq!(
+    cut.bounds("neighbour").2,
+    300.0,
+    "by default the neighbour keeps its width"
+  );
   assert!(cut.bounds("t3").2 < most - 1.0, "and the selected tab is cut");
 }
 
@@ -610,7 +618,10 @@ fn a_strip_that_keeps_its_selected_tab_whole_folds_only_the_tabs_that_do_not_fit
       let (with, without) = (in_strip(&mut kept, 12), in_strip(&mut plain, 12));
       assert_eq!(with, without, "the same tabs stay: {others} in {room}");
       let empty = end_of(&mut kept, "strip") - end_of(&mut kept, "strip-add");
-      assert!(empty < 72.0, "no room for a tab left empty: {empty} with {others} in {room}");
+      assert!(
+        empty < 72.0,
+        "no room for a tab left empty: {empty} with {others} in {room}"
+      );
       // What the others give is the selected tab's: it is no narrower than in a strip that shares alike.
       assert!(
         kept.bounds("t5").2 >= plain.bounds("t5").2 - 0.5,

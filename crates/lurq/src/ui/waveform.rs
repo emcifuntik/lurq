@@ -216,6 +216,11 @@ impl Waveform {
   /// Builds the waveform in `theme`. Converting it into an element does this in the theme of what is being
   /// rendered.
   pub fn build(self, theme: &Theme) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    crate::ui::theme::held_left_to_right(|| self.build_as_written(theme))
+  }
+
+  fn build_as_written(self, theme: &Theme) -> Element {
     // What reads the signal is rendered again when it changes.
     let progress = match &self.bound {
       Some(bound) => f64::from(bound.get()),

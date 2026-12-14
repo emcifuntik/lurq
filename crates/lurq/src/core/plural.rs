@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 /// Which form of a word a language puts after a number. English says "1 row" and "2 rows"; Ukrainian and Polish
-/// have a third form, for 5 and on ("1 рядок", "2 рядки", "5 рядків"); French says "0 ligne" as it says "1 ligne".
+/// have a third form, for 5 and on ("1 рядок", "2 рядки", "5 рядків"); French says "0 ligne" as it says "1 ligne";
+/// Arabic has a form for two of a thing, one for 3 to 10, one for 11 to 99 and one for a hundred.
 ///
 /// ```
 /// use lurq::core::{PluralForm, PluralRule};
@@ -13,6 +14,7 @@ use std::sync::Arc;
 /// assert_eq!(PluralRule::for_language("fr").form(0), PluralForm::One);
 /// assert_eq!(PluralRule::for_language("uk").form(22), PluralForm::Few);
 /// assert_eq!(PluralRule::for_language("pl").form(21), PluralForm::Many);
+/// assert_eq!(PluralRule::for_language("ar").form(2), PluralForm::Two);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PluralRule {
@@ -25,21 +27,28 @@ pub enum PluralRule {
   EastSlavic,
   /// One for 1 alone, few for 2 to 4, 22 to 24 (not 12 to 14), many for the rest, 21 among them: Polish.
   Polish,
+  /// One for 1, two for 2, few for what ends in 03 to 10 and for none, many for what ends in 11 to 99, the other
+  /// for what ends in 00 to 02 from a hundred on: Arabic.
+  Arabic,
 }
 
 /// The form of a word after a number: which of a [`Plural`]'s words is said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PluralForm {
   One,
+  /// Two of a thing, where a language has a word for that: Arabic's dual.
+  Two,
   Few,
   Many,
   Other,
 }
 
 impl PluralRule {
-  /// The rule of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`); of any other, English's.
+  /// The rule of a language (`en`, `uk`, `de`, `fr`, `es`, `pl`, `ar`, `he`); of any other, English's. Hebrew
+  /// has English's: one, and the others.
   pub fn for_language(language: &str) -> Self {
     match language {
+      "ar" => Self::Arabic,
       "fr" => Self::ZeroOneOther,
       "uk" | "ru" | "be" => Self::EastSlavic,
       "pl" => Self::Polish,
@@ -60,6 +69,14 @@ impl PluralRule {
       Self::Polish if count == 1 => PluralForm::One,
       Self::EastSlavic | Self::Polish if few => PluralForm::Few,
       Self::EastSlavic | Self::Polish => PluralForm::Many,
+      Self::Arabic => match (count, hundreds) {
+        (1, _) => PluralForm::One,
+        (2, _) => PluralForm::Two,
+        // None of a thing is said as a few of it are: "0 صفوف".
+        (0, _) | (_, 3..=10) => PluralForm::Few,
+        (_, 11..=99) => PluralForm::Many,
+        _ => PluralForm::Other,
+      },
     }
   }
 }
@@ -79,6 +96,8 @@ impl PluralRule {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Plural {
   pub one: Arc<str>,
+  /// What a language with a form for two of a thing says after 2; any other says what it says for a few.
+  pub two: Arc<str>,
   pub few: Arc<str>,
   pub many: Arc<str>,
   /// What a language with two forms says for every number but one.
@@ -90,6 +109,7 @@ impl Plural {
   pub fn two(one: &str, other: &str) -> Self {
     Self {
       one: Arc::from(one),
+      two: Arc::from(other),
       few: Arc::from(other),
       many: Arc::from(other),
       other: Arc::from(other),
@@ -100,9 +120,23 @@ impl Plural {
   pub fn three(one: &str, few: &str, many: &str) -> Self {
     Self {
       one: Arc::from(one),
+      two: Arc::from(few),
       few: Arc::from(few),
       many: Arc::from(many),
       other: Arc::from(many),
+    }
+  }
+
+  /// The words of a language with five forms (Arabic): after one, after two, after a few (3 to 10), after many
+  /// (11 to 99) and after the others (100, 101, 102). A form may say its number in a word and have no `{count}`:
+  /// "صفّان", two rows.
+  pub fn five(one: &str, two: &str, few: &str, many: &str, other: &str) -> Self {
+    Self {
+      one: Arc::from(one),
+      two: Arc::from(two),
+      few: Arc::from(few),
+      many: Arc::from(many),
+      other: Arc::from(other),
     }
   }
 
@@ -115,6 +149,7 @@ impl Plural {
   pub fn form(&self, rule: PluralRule, count: u64) -> &Arc<str> {
     match rule.form(count) {
       PluralForm::One => &self.one,
+      PluralForm::Two => &self.two,
       PluralForm::Few => &self.few,
       PluralForm::Many => &self.many,
       PluralForm::Other => &self.other,
@@ -126,9 +161,15 @@ impl Plural {
     fill(self.form(rule, count), &[("count", &count.to_string())])
   }
 
-  /// Every form, in the order `one`, `few`, `many`, `other`.
-  pub fn forms(&self) -> [&Arc<str>; 4] {
-    [&self.one, &self.few, &self.many, &self.other]
+  /// Every form, in the order `one`, `two`, `few`, `many`, `other`.
+  pub fn forms(&self) -> [&Arc<str>; 5] {
+    [&self.one, &self.two, &self.few, &self.many, &self.other]
+  }
+
+  /// The forms that are said after a number written in figures in every language: `few`, `many` and `other`.
+  /// After one and after two a language may say the number in a word ("صفّ واحد", "שורה אחת").
+  pub fn counted_forms(&self) -> [&Arc<str>; 3] {
+    [&self.few, &self.many, &self.other]
   }
 }
 
@@ -189,6 +230,23 @@ mod tests {
     assert_eq!(PluralRule::OneOther.form(0), PluralForm::Other);
     assert_eq!(PluralRule::ZeroOneOther.form(2), PluralForm::Other);
     assert_eq!(PluralRule::for_language("xx"), PluralRule::OneOther);
+    let ar = PluralRule::for_language("ar");
+    let forms: Vec<_> = [0, 1, 2, 3, 10, 11, 99, 100, 101, 102, 103, 111, 200]
+      .map(|n| ar.form(n))
+      .into();
+    use PluralForm::{Other, Two};
+    assert_eq!(
+      forms,
+      [
+        Few, One, Two, Few, Few, Many, Many, Other, Other, Other, Few, Many, Other
+      ]
+    );
+    assert_eq!(PluralRule::for_language("he"), PluralRule::OneOther);
+    let rows = Plural::five("صف واحد", "صفّان", "{count} صفوف", "{count} صفًّا", "{count} صف");
+    assert_eq!(rows.say(ar, 2), "صفّان");
+    assert_eq!(rows.say(ar, 7), "7 صفوف");
+    assert_eq!(rows.say(ar, 40), "40 صفًّا");
+    assert_eq!(rows.say(ar, 300), "300 صف");
   }
 
   #[test]

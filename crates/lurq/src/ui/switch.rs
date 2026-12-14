@@ -400,9 +400,11 @@ impl SwitchView {
   /// transition the recipe gives its offset slides it.
   pub fn thumb(&self) -> Row {
     let thumb = Row::new().part(&self.part(SwitchPart::Thumb));
+    // An offset is by a side: the end of the track is to the left where the switch is built right to left.
+    let toward_end = if super::current_direction().is_rtl() { -1.0 } else { 1.0 };
     match self.travel() {
       // Off it has an offset too, of nothing: a transition runs from one offset to another.
-      Some(travel) => thumb.offset(if self.on { travel } else { 0.0 }, 0.0),
+      Some(travel) => thumb.offset(if self.on { toward_end * travel } else { 0.0 }, 0.0),
       None => thumb,
     }
   }

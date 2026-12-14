@@ -1128,8 +1128,8 @@ impl NumberInputView {
       .placeholder_style(self.placeholder_style())
       .text_align(align)
       .part(&control_part)
-      .padding_left(reach_start + gap_start)
-      .padding_right(reach_end + gap_end)
+      .padding_start(reach_start + gap_start)
+      .padding_end(reach_end + gap_end)
       .keyboard(keyboard)
       // Each build makes the text anew: the control keeps what is half typed while it has the focus.
       .keep_text_while_focused(true);

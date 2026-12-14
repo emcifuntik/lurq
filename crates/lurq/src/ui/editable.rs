@@ -781,7 +781,7 @@ impl EditableView {
         Some(crate::node::dimension::Dimension::Px(px)) => px,
         _ => 0.0,
       };
-      control = std::mem::take(&mut control).padding_right(view.end_room(side));
+      control = std::mem::take(&mut control).padding_end(view.end_room(side));
       // What holds it is as wide as the box, and lays it at its end.
       Row::new().child(
         Row::new()

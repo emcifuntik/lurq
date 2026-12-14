@@ -476,6 +476,8 @@ impl HostState {
     if dx == 0.0 && dy == 0.0 {
       return;
     }
+    // Past the right edge is toward the end of the columns, and toward their start right to left.
+    let dx = if self.scroll.starts_at_right() { -dx } else { dx };
     self.scroll.set_scroll(
       (self.scroll.scroll_x() + dx).max(0.0),
       (self.scroll.scroll_y() + dy).max(0.0),

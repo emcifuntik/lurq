@@ -57,6 +57,7 @@ fn config(text: &str, styled: bool) -> InputConfig {
     wrap: true,
     paragraphs: Vec::new(),
     exact_rows: false,
+    mirrored: false,
   }
 }
 

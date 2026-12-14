@@ -962,7 +962,8 @@ impl Panes {
       SplitterOrientation::Vertical => ("ArrowUp", "ArrowDown"),
     };
     let start = self.current();
-    let sizes = match event.key.as_str() {
+    // The pane before a handle is toward the start of the splitter's line: the arrows are read as it runs.
+    let sizes = match event.line_key() {
       key if key == back => self.moved(&start, index, -step, false),
       key if key == forth => self.moved(&start, index, step, false),
       "Home" => self.moved(&start, index, self.specs[index].min - start[index], false),
@@ -1273,7 +1274,14 @@ impl SplitterView {
         })
         .on_drag_move({
           let shared = shared.clone();
-          move |event: DragEvent| shared.drag_move(index, &event)
+          // A drag is by the sides, and the panes are counted from the start of the splitter's line.
+          let turned = super::current_direction().is_rtl();
+          move |mut event: DragEvent| {
+            if turned {
+              event.total_delta_x = -event.total_delta_x;
+            }
+            shared.drag_move(index, &event)
+          }
         })
         .on_drag_end({
           let shared = shared.clone();

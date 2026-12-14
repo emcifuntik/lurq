@@ -446,11 +446,9 @@ impl Component for PagerHost {
           return;
         }
         let going = along(scroll.target_page());
-        let to = if turned < 0.0 {
-          going + 1
-        } else {
-          going.saturating_sub(1)
-        };
+        // Across, the next page is toward the end: a wheel turned the other way round right to left.
+        let on = (turned < 0.0) != (horizontal && scroll.starts_at_right());
+        let to = if on { going + 1 } else { going.saturating_sub(1) };
         if to <= last && to != going {
           ask(to);
         }
@@ -513,7 +511,13 @@ impl Component for PagerHost {
           return;
         }
         let going = along(scroll.target_page());
-        let to = match (event.key.as_str(), horizontal) {
+        // Across, the arrow that points toward the end turns to the next page: the left one right to left.
+        let key = match (event.key.as_str(), horizontal && scroll.starts_at_right()) {
+          ("ArrowLeft", true) => "ArrowRight",
+          ("ArrowRight", true) => "ArrowLeft",
+          (key, _) => key,
+        };
+        let to = match (key, horizontal) {
           ("ArrowDown" | "PageDown", false) | ("ArrowRight", true) => going + 1,
           ("ArrowUp" | "PageUp", false) | ("ArrowLeft", true) => match going.checked_sub(1) {
             Some(to) => to,

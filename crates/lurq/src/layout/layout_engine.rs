@@ -41,6 +41,7 @@ use crate::{
 
 mod box_shadow_quads;
 pub(crate) mod control_fill;
+pub(crate) mod direction_scope;
 mod flex_shrink;
 mod foreground;
 mod glass_quads;
@@ -77,6 +78,7 @@ mod theme_scope;
 mod track_layout;
 mod typeset_text;
 
+use direction_scope::{LayerScope, from_left};
 use flex_shrink::{
   DroppedRoom, FlexShrinkLine, FreeRoom, GROWN_TOLERANCE, LineOverflow, give_way_factor, grows_and_gives_way,
   main_size, occupies_line, others_give_way, placed_over_line, takes_no_room,
@@ -200,6 +202,8 @@ pub(crate) enum OverlayLayoutRecord {
     /// The theme of the subtree the select is in, if that has one of its
     /// own: its menu is laid out and painted with it.
     theme: Option<Box<Theme>>,
+    /// The direction of the subtree the select is in, if that says its own: its menu is laid out in it.
+    direction: Option<crate::layout::Direction>,
   },
   Overlay {
     reuse_key: Option<Arc<str>>,
@@ -240,6 +244,7 @@ impl Clone for OverlayLayoutRecord {
         bounds,
         visible,
         theme,
+        direction,
       } => Self::SelectMenu {
         reuse_key: reuse_key.clone(),
         origin: *origin,
@@ -247,6 +252,7 @@ impl Clone for OverlayLayoutRecord {
         bounds: *bounds,
         visible: *visible,
         theme: theme.clone(),
+        direction: *direction,
       },
       Self::Overlay {
         reuse_key,
@@ -311,6 +317,10 @@ pub(crate) struct LayoutEngine {
   /// The themes that elements of the tree carry (`Node::theme_scope`), each with the version it was last
   /// laid out at: see `theme_scope`.
   theme_scopes: RefCell<Vec<(Theme, u64)>>,
+  /// Which way a line runs where the engine is: see `direction_scope`.
+  direction: Cell<crate::layout::Direction>,
+  /// The direction the last pass started in.
+  direction_laid_out: Cell<crate::layout::Direction>,
   palette: RefCell<ThemePalette>,
   /// What a checkbox and a slider node fill with when nothing styles them: see `control_fill`.
   control_fills: RefCell<control_fill::ControlFills>,
@@ -654,6 +664,8 @@ impl LayoutEngine {
       scrollbar_change_at: Cell::new(None),
       theme_seen: RefCell::new(None),
       theme_scopes: RefCell::new(Vec::new()),
+      direction: Cell::new(crate::layout::Direction::Ltr),
+      direction_laid_out: Cell::new(crate::layout::Direction::Ltr),
       palette: RefCell::new(ThemePalette::default()),
       control_fills: RefCell::new(control_fill::ControlFills::default()),
       border_sizes: RefCell::new(ThemeBorderSizes::default()),
@@ -814,6 +826,7 @@ impl LayoutEngine {
     force_dirty: bool,
   ) -> Arc<LayoutResult> {
     self.last_recalculated.set(false);
+    self.note_direction_laid_out();
     #[cfg(feature = "perf_profile")]
     self.trace.begin_pass();
     {
@@ -835,7 +848,17 @@ impl LayoutEngine {
 
   fn collect_overlay_index(node: &Node, layout: &LayoutResult) -> OverlayLayoutIndex {
     let mut index = OverlayLayoutIndex::default();
-    Self::collect_overlay_index_recursive(node, layout, 0.0, 0.0, 0.0, 0.0, ClipRect::default(), None, &mut index);
+    Self::collect_overlay_index_recursive(
+      node,
+      layout,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      ClipRect::default(),
+      LayerScope::default(),
+      &mut index,
+    );
     index
   }
 
@@ -847,7 +870,7 @@ impl LayoutEngine {
     parent_x: f32,
     parent_y: f32,
     clip: ClipRect,
-    scope: Option<&Theme>,
+    scope: LayerScope<'_>,
     index: &mut OverlayLayoutIndex,
   ) {
     let rect = ElementRect {
@@ -860,9 +883,10 @@ impl LayoutEngine {
     };
     let visible = !clip.active || rect_intersects_clip(rect.x, rect.y, rect.width, rect.height, clip);
     // A layer is drawn over the tree, outside the element it is declared
-    // in: it is given the theme of the subtree it is declared in, to be laid
-    // out and painted with as what is around its declaration is.
-    let scope = node.theme_scope.as_deref().or(scope);
+    // in: it is given the theme and the direction of the subtree it is
+    // declared in, to be laid out and painted with as what is around its
+    // declaration is.
+    let scope = scope.within(node);
 
     Self::index_node_layout(node, rect, visible, scope, index);
     Self::index_input_anchor(node, layout, rect, visible, index);
@@ -874,7 +898,7 @@ impl LayoutEngine {
         continue;
       }
       if child.modal_declaration().is_some() {
-        Self::index_child_modal(child, rect, child.theme_scope.as_deref().or(scope), index);
+        Self::index_child_modal(child, rect, scope.within(child), index);
       }
 
       Self::collect_overlay_index_recursive(
@@ -901,7 +925,7 @@ impl LayoutEngine {
     node: &Node,
     rect: ElementRect,
     visible: bool,
-    scope: Option<&Theme>,
+    scope: LayerScope<'_>,
     index: &mut OverlayLayoutIndex,
   ) {
     index.dropdown_anchors.extend(node.dropdown_anchor().cloned());
@@ -925,13 +949,14 @@ impl LayoutEngine {
         state: state.clone(),
         bounds: rect,
         visible,
-        theme: scope.map(|theme| Box::new(theme.clone())),
+        theme: scope.theme.map(|theme| Box::new(theme.clone())),
+        direction: scope.direction,
       });
     }
 
     if let Some(spec) = node.overlay_declaration() {
       let mut spec = spec.clone_for_reuse();
-      Self::scope_layer(&mut spec.node, scope);
+      scope.put_on(&mut spec.node);
       index.overlays.push(OverlayLayoutRecord::Overlay {
         reuse_key: spec
           .node
@@ -943,21 +968,11 @@ impl LayoutEngine {
     }
   }
 
-  /// Gives what a layer shows the theme of the subtree the layer is declared
-  /// in, unless it carries one of its own.
-  fn scope_layer(content: &mut Node, scope: Option<&Theme>) {
-    if content.theme_scope.is_none()
-      && let Some(theme) = scope
-    {
-      content.set_theme_scope(theme);
-    }
-  }
-
   #[inline(never)]
-  fn index_child_modal(child: &Node, parent: ElementRect, scope: Option<&Theme>, index: &mut OverlayLayoutIndex) {
+  fn index_child_modal(child: &Node, parent: ElementRect, scope: LayerScope<'_>, index: &mut OverlayLayoutIndex) {
     if let Some(spec) = child.modal_declaration() {
       let mut spec = spec.clone_for_reuse();
-      Self::scope_layer(&mut spec.node, scope);
+      scope.put_on(&mut spec.node);
       index.overlays.push(OverlayLayoutRecord::Modal {
         reuse_key: spec
           .node
@@ -1282,6 +1297,7 @@ impl LayoutEngine {
       (clip, cull_clip)
     };
     let theme_scope = self.enter_theme_scope(node);
+    let direction_scope = self.enter_direction_scope(node);
     let foreground_scope = self.enter_foreground_scope(node);
     let frame = self.push_node_quads(
       node,
@@ -1384,6 +1400,7 @@ impl LayoutEngine {
 
     self.push_node_overlay_quads(node, result, abs_x, abs_y, &frame, clip, quads);
     self.leave_foreground_scope(foreground_scope);
+    self.leave_direction_scope(direction_scope);
     self.leave_theme_scope(theme_scope);
     if node.snaps_to_pixels() {
       self.snap_quads_to_pixels(&mut quads[group_start..]);
@@ -1578,7 +1595,7 @@ impl LayoutEngine {
         style,
         transform_mode,
       } => {
-        let resolved_style = self.painted_text_style(style);
+        let resolved_style = self.text_by_side(node, self.painted_text_style(style));
         let vertical_align = resolved_style.vertical_align;
         QuadContent::Text {
           text: state.display_text().map_or_else(
@@ -1598,11 +1615,15 @@ impl LayoutEngine {
       NodeKind::RichText {
         spans, transform_mode, ..
       } => QuadContent::RichText {
-        spans: self.painted_spans(if node.children().is_empty() {
-          spans.clone()
-        } else {
-          self.painted_rich_text_spans(node, spans, result)
-        }),
+        // Drawn by sides, as it was laid out.
+        spans: Self::spans_turned(
+          self.painted_spans(if node.children().is_empty() {
+            spans.clone()
+          } else {
+            self.painted_rich_text_spans(node, spans, result)
+          }),
+          node.layout_cache.laid_out_in(),
+        ),
         wrap: node.text_wrap && node.text_overflow == TextOverflow::Clip,
         // Text that paints underlines or links is drawn from the top of its
         // laid-out lines, which `inline_text_frame` centers in its box.
@@ -1617,7 +1638,10 @@ impl LayoutEngine {
         state,
         style,
         placeholder_style,
-      } => self.input_content(node, state, style, placeholder_style.as_deref()),
+      } => {
+        let (style, placeholder_style) = self.input_styles_by_side(node, style, placeholder_style.as_deref());
+        self.input_content(node, state, &style, placeholder_style.as_ref())
+      }
       NodeKind::Checkbox { .. } => QuadContent::None,
       #[cfg(feature = "canvas")]
       NodeKind::Canvas { canvas, .. } => canvas.image_data().map_or_else(
@@ -1823,7 +1847,7 @@ impl LayoutEngine {
         if let NodeKind::Text { state, style, .. } = node.node_kind()
           && state.selectable()
         {
-          let style = style.resolve(&self.typography.borrow(), &self.palette.borrow());
+          let style = self.text_by_side(node, style.resolve(&self.typography.borrow(), &self.palette.borrow()));
           let palette = self.palette.borrow();
           let selection_color = node
             .selection_color_value()
@@ -2185,6 +2209,7 @@ impl LayoutEngine {
     if let NodeKind::TextInput { state, style, .. } = node.node_kind()
       && state.is_focused()
     {
+      let style = &self.text_by_side(node, style.clone());
       self.push_focused_text_input_ime_quads(node, state, style, result, (abs_x, abs_y), transform, clip, quads);
     }
     if let NodeKind::TextInput {
@@ -2193,11 +2218,13 @@ impl LayoutEngine {
       placeholder_style,
     } = node.node_kind()
     {
+      let (style, placeholder_style) = self.input_styles_by_side(node, style, placeholder_style.as_deref());
+      let (style, placeholder_style) = (&style, placeholder_style.as_ref());
       self.push_text_input_marks(
         node,
         state,
         style,
-        placeholder_style.as_deref(),
+        placeholder_style,
         result,
         (abs_x, abs_y),
         transform,
@@ -2397,7 +2424,7 @@ impl LayoutEngine {
     let (child_clip, child_cull_clip, child_culling_enabled) =
       if let LayoutKind::ScrollModifier { state, culling, .. } = node.layout_kind() {
         let viewport = ClipRect::rounded_rect(
-          abs_x,
+          abs_x + state.viewport_left(),
           abs_y,
           state.viewport_width(),
           state.viewport_height(),
@@ -2436,7 +2463,12 @@ impl LayoutEngine {
     let scroll_viewport = match node.layout_kind() {
       LayoutKind::ScrollModifier { state, .. } => Some(content_clip(
         self.scroll_clip.get(),
-        ClipRect::rect(abs_x, abs_y, state.viewport_width(), state.viewport_height()),
+        ClipRect::rect(
+          abs_x + state.viewport_left(),
+          abs_y,
+          state.viewport_width(),
+          state.viewport_height(),
+        ),
         resolved_border,
         transform,
       )),
@@ -2625,15 +2657,16 @@ impl LayoutEngine {
   }
 
   fn layout_node(&self, glyph_engine: &mut GlyphEngine, node: &Node, constraints: Constraints) -> Arc<LayoutResult> {
-    if node.theme_scope.is_some() {
+    if node.theme_scope.is_some() || node.direction_scope.is_some() {
       return self.layout_node_in_theme(glyph_engine, node, constraints);
     }
     self.layout_node_in_scope(glyph_engine, node, constraints)
   }
 
-  /// [`Self::layout_node`] for an element that carries a theme: it and what
-  /// is in it are laid out with that theme's values. Out of line, so the
-  /// recursion of every other node keeps its frame.
+  /// [`Self::layout_node`] for an element that carries a theme or says a
+  /// direction: it and what is in it are laid out with that theme's values,
+  /// in that direction. Out of line, so the recursion of every other node
+  /// keeps its frame.
   #[inline(never)]
   fn layout_node_in_theme(
     &self,
@@ -2642,7 +2675,9 @@ impl LayoutEngine {
     constraints: Constraints,
   ) -> Arc<LayoutResult> {
     let scope = self.enter_theme_scope(node);
+    let direction = self.enter_direction_scope(node);
     let result = self.layout_node_in_scope(glyph_engine, node, constraints);
+    self.leave_direction_scope(direction);
     self.leave_theme_scope(scope);
     result
   }
@@ -2691,6 +2726,8 @@ impl LayoutEngine {
       "descendant-dirty"
     } else if !cache.has_cached_result() {
       "no-cached-result"
+    } else if cache.laid_out_in() != self.direction.get() {
+      "other-direction"
     } else if !cache.contains(constraints) {
       "other-constraints"
     } else {
@@ -2718,6 +2755,11 @@ impl LayoutEngine {
     node: &Node,
     constraints: Constraints,
   ) -> Option<Arc<LayoutResult>> {
+    // What is kept was laid out in the direction it is kept with (`direction_scope`): in another one the node is
+    // laid out again, and what is in it with it.
+    if node.layout_cache.laid_out_in() != self.direction.get() {
+      return None;
+    }
     if !node.layout_cache.is_dirty() {
       return node.layout_cache.get_shared(constraints).and_then(|cached| {
         if !Self::cached_result_matches_node_tree(node, &cached) {
@@ -2830,7 +2872,17 @@ impl LayoutEngine {
         ));
       }
       let size_changed = repaired.size != cached.children[index].result.size;
-      if size_changed && !Self::can_patch_child_size_change(node, constraints, child, &cached, index, repaired.size) {
+      if size_changed
+        && !Self::can_patch_child_size_change(
+          node,
+          constraints,
+          child,
+          &cached,
+          index,
+          repaired.size,
+          self.starts_at_right(),
+        )
+      {
         #[cfg(feature = "perf_profile")]
         self.trace.set_reason("repair-child-resized");
         return Some(self.layout_node_uncached_with_child_overrides(
@@ -2944,6 +2996,7 @@ impl LayoutEngine {
     cached: &LayoutResult,
     index: usize,
     size: Size,
+    rtl: bool,
   ) -> bool {
     let placed = &cached.children[index];
     if !Self::child_fits_cached_parent(placed.offset, size, cached.size) {
@@ -2961,8 +3014,8 @@ impl LayoutEngine {
         child.drop_outside_bounds().is_none()
           && (keeps_size || !sizes_stack)
           // A stack places a child by the child's size, unless it is aligned to the top and the start.
-          && Self::stack_child_offset(child, *align, cached.size, size)
-            == Self::stack_child_offset(child, *align, cached.size, placed.result.size)
+          && Self::stack_child_offset(child, *align, cached.size, size, rtl)
+            == Self::stack_child_offset(child, *align, cached.size, placed.result.size, rtl)
       }
       _ => false,
     }
@@ -3106,7 +3159,13 @@ impl LayoutEngine {
           y: offset.y + padding.top,
         };
       }
-      let viewport = [padding.left, padding.top, viewport.width, viewport.height];
+      // The viewport starts after the lane of a bar down that is at the left.
+      let viewport = [
+        padding.left + state.viewport_left(),
+        padding.top,
+        viewport.width,
+        viewport.height,
+      ];
       sticky = Some(StickyScope {
         viewport,
         block: viewport,
@@ -3265,6 +3324,9 @@ impl LayoutEngine {
       .unwrap_or(0);
 
     self.last_recalculated.set(true);
+    // Said before anything of the node is laid out: what asks the node for its direction on the way (a padding
+    // by start and end) is told this one.
+    node.layout_cache.lay_out_in(self.direction.get());
     #[cfg(test)]
     crate::core::layout_dirty::LAYOUTS.with(|layouts| layouts.set(layouts.get() + 1));
     #[cfg(feature = "perf_profile")]
@@ -3308,7 +3370,8 @@ impl LayoutEngine {
     child_overrides: Option<&[Option<ChildLayoutOverride>]>,
   ) -> LayoutResult {
     let frame = node.effective_frame(FrameConstraints::default());
-    let padding = node.effective_padding(&Padding::default());
+    // A padding by start and end is one of a side from here on, in the direction the node is laid out in.
+    let padding = node.padding_by_side(self.direction.get());
     let frame_is_flat = frame != FrameConstraints::default();
     let padding_is_flat = padding != Padding::default() || self.text_input_scrollbar_lane(node) > 0.0;
 
@@ -3432,7 +3495,7 @@ impl LayoutEngine {
     match node.node_kind() {
       NodeKind::Text { state, style, .. } => {
         let source = node.text_content().unwrap_or_default();
-        let resolved = style.resolve(&self.typography.borrow(), &self.palette.borrow());
+        let resolved = self.text_by_side(node, style.resolve(&self.typography.borrow(), &self.palette.borrow()));
         let (content, force_display_text) = (source, false);
         return self.layout_text_node(
           glyph_engine,
@@ -3447,6 +3510,9 @@ impl LayoutEngine {
         );
       }
       NodeKind::RichText { state, spans, .. } => {
+        // Its runs say where its lines start: by sides, in the direction the paragraph is laid out in.
+        let spans = self.spans_by_side(node, spans);
+        let spans: &[crate::layout::quad::RichTextSpan] = &spans;
         // Set by the engine of a text input, it breaks its rows where an input does.
         if let Some(typeset) = Self::typeset_of(node) {
           return self.layout_typeset_text(glyph_engine, node, spans, state, &typeset, constraints);
@@ -3477,6 +3543,12 @@ impl LayoutEngine {
         placeholder_style,
       } => {
         let content = state.rendered_text_for_layout();
+        // A multiline input's bar is at the end of a line, as a scroll container's is.
+        if let Some((scroll, _)) = node.scroll_container() {
+          scroll.set_starts_at_right(self.starts_at_right());
+        }
+        let (style, placeholder_style) = self.input_styles_by_side(node, style, placeholder_style.as_deref());
+        let (style, placeholder_style) = (&style, placeholder_style.as_ref());
         // The room each object of a styled input takes in its text is the size of its child node.
         #[cfg(feature = "markdown")]
         let objects = {
@@ -3490,7 +3562,7 @@ impl LayoutEngine {
           state,
           &content,
           style,
-          placeholder_style.as_deref(),
+          placeholder_style,
           constraints,
           padding,
           &objects,
@@ -3518,6 +3590,8 @@ impl LayoutEngine {
       }
       NodeKind::Slider { .. } => {
         let preferred = if let NodeKind::Slider { state } = node.node_kind() {
+          // A slider across has its least value where its line starts.
+          state.set_starts_at_right(self.starts_at_right());
           let (width, height) = state.preferred_size(
             DEFAULT_SLIDER_WIDTH,
             DEFAULT_SLIDER_HEIGHT,
@@ -4437,6 +4511,9 @@ impl LayoutEngine {
 
     let mut main_cursor = leading;
     let mut positioned_layout_children = 0usize;
+    // A row's children follow one another from its start, and a column's are aligned from it.
+    let rtl = self.starts_at_right();
+    let width = container_size.width;
 
     for (layout, child) in child_layouts.iter_mut().zip(children.iter()) {
       let result = &layout.result;
@@ -4444,8 +4521,8 @@ impl LayoutEngine {
         // A dropped child sits, at zero size, where the next child starts.
         layout.offset = match (result.dropped, vertical) {
           (false, _) => Offset::default(),
-          (true, true) => Offset::new(0.0, main_cursor),
-          (true, false) => Offset::new(main_cursor, 0.0),
+          (true, true) => Offset::new(from_left(rtl, 0.0, 0.0, width), main_cursor),
+          (true, false) => Offset::new(from_left(rtl, main_cursor, 0.0, width), 0.0),
         };
         continue;
       }
@@ -4463,9 +4540,9 @@ impl LayoutEngine {
       let cross_offset = align.cross_offset(container_cross, child_cross);
 
       let offset = if vertical {
-        Offset::new(cross_offset, main_cursor)
+        Offset::new(from_left(rtl, cross_offset, child_cross, width), main_cursor)
       } else {
-        Offset::new(main_cursor, cross_offset)
+        Offset::new(from_left(rtl, main_cursor, child_main, width), cross_offset)
       };
       layout.offset = Self::apply_relative_position(child, offset, layout.result.size);
 
@@ -4610,6 +4687,7 @@ impl LayoutEngine {
     // Each line is justified in the row's own box, as the line of a row that does not wrap is: in the room the row
     // was given, a line shorter than the longest was put past the row's end.
     let container_main = if vertical { size.height } else { size.width };
+    let rtl = self.starts_at_right();
     for WrapLine {
       start,
       end,
@@ -4654,10 +4732,11 @@ impl LayoutEngine {
           layout.result.size.height
         };
         let cross_offset = align.cross_offset(line_cross, child_cross) + cross_start;
+        // A line's children follow one another from the row's start, and a column's lines do.
         let offset = if vertical {
-          Offset::new(cross_offset, main_cursor)
+          Offset::new(from_left(rtl, cross_offset, child_cross, size.width), main_cursor)
         } else {
-          Offset::new(main_cursor, cross_offset)
+          Offset::new(from_left(rtl, main_cursor, child_main, size.width), cross_offset)
         };
         layout.offset = Self::apply_relative_position(&children[flow.at(start + j)], offset, layout.result.size);
         main_cursor += child_main + if j < (n as usize - 1) { gap } else { 0.0 };
@@ -4807,8 +4886,9 @@ impl LayoutEngine {
       }
     }
 
+    let rtl = self.starts_at_right();
     for (layout, child) in child_layouts.iter_mut().zip(children.iter()) {
-      layout.offset = Self::stack_child_offset(child, align, size, layout.result.size);
+      layout.offset = Self::stack_child_offset(child, align, size, layout.result.size, rtl);
     }
 
     LayoutResult {
@@ -4823,8 +4903,9 @@ impl LayoutEngine {
     }
   }
 
-  /// Where a stack of `size` that aligns its children by `align` puts `child`, laid out at `child_size`.
-  fn stack_child_offset(child: &Node, align: StackAlignment, size: Size, child_size: Size) -> Offset {
+  /// Where a stack of `size` that aligns its children by `align` puts `child`, laid out at `child_size`: from
+  /// the right where `rtl` says its start is there. A child put outright is where it says.
+  fn stack_child_offset(child: &Node, align: StackAlignment, size: Size, child_size: Size, rtl: bool) -> Offset {
     match child.position() {
       Position::Absolute { x, y, .. } => Self::apply_relative_position(child, Offset::new(x, y), child_size),
       _ => {
@@ -4832,7 +4913,9 @@ impl LayoutEngine {
           .align_self()
           .map(|align| align.to_stack_alignment())
           .unwrap_or(align);
-        Self::apply_relative_position(child, child_align.resolve_offset(size, child_size), child_size)
+        let aligned = child_align.resolve_offset(size, child_size);
+        let aligned = Offset::new(from_left(rtl, aligned.x, child_size.width, size.width), aligned.y);
+        Self::apply_relative_position(child, aligned, child_size)
       }
     }
   }
@@ -4865,17 +4948,26 @@ impl LayoutEngine {
   /// layout counts it: inside it is the box the content is laid out and
   /// painted in.
   pub(crate) fn resolved_padding_for_size(&self, node: &Node, size: Size) -> ResolvedPadding {
-    let padding = node.effective_padding(&Padding::default());
+    // Asked while the node is laid out and long after (a paint, a press): its direction is the one its layouts
+    // are kept in, which the layout says as it begins.
+    let direction = node.layout_cache.laid_out_in();
+    let padding = node.padding_by_side(direction);
     let scrollbar_lane = self.text_input_scrollbar_lane(node);
     if padding == Padding::default() && scrollbar_lane == 0.0 {
       return ResolvedPadding::default();
     }
 
+    // The lane is at the end of a line, where the bar is: the right, and the left right to left.
+    let (lane_left, lane_right) = if direction.is_rtl() {
+      (scrollbar_lane, 0.0)
+    } else {
+      (0.0, scrollbar_lane)
+    };
     let spacing = self.spacing.borrow();
     ResolvedPadding {
-      left: padding.get_left().resolve(&spacing, size.width),
+      left: padding.get_left().resolve(&spacing, size.width) + lane_left,
       top: padding.get_top().resolve(&spacing, size.height),
-      right: padding.get_right().resolve(&spacing, size.width) + scrollbar_lane,
+      right: padding.get_right().resolve(&spacing, size.width) + lane_right,
       bottom: padding.get_bottom().resolve(&spacing, size.height),
     }
   }
@@ -4895,10 +4987,17 @@ impl LayoutEngine {
     // The theme's spacing is read here and let go: what is in the box may carry a theme of its own, whose
     // values take the place of these while it is laid out (`theme_scope.rs`).
     let (left, right, top, bottom) = {
+      // A multiline input's bar has its lane at the end of a line: the right, and the left right to left.
+      let lane = self.text_input_scrollbar_lane(node);
+      let (lane_left, lane_right) = if self.starts_at_right() {
+        (lane, 0.0)
+      } else {
+        (0.0, lane)
+      };
       let spacing = self.spacing.borrow();
       (
-        padding.get_left().resolve(&spacing, parent_w),
-        padding.get_right().resolve(&spacing, parent_w) + self.text_input_scrollbar_lane(node),
+        padding.get_left().resolve(&spacing, parent_w) + lane_left,
+        padding.get_right().resolve(&spacing, parent_w) + lane_right,
         padding.get_top().resolve(&spacing, parent_h),
         padding.get_bottom().resolve(&spacing, parent_h),
       )
@@ -5209,6 +5308,7 @@ impl LayoutEngine {
         (size, viewport)
       };
       state.set_reserved_across(across);
+      state.set_starts_at_right(self.starts_at_right());
       state.update_layout_with_container(
         child_result.size.width,
         child_result.size.height,
@@ -5273,6 +5373,7 @@ impl LayoutEngine {
     let size = scroll_container_size(constraints, &child_result, &style, reserve_vertical, reserve_horizontal);
     let viewport = reserved_viewport(size, &style, reserve_vertical, reserve_horizontal);
     state.set_reserved_across(across);
+    state.set_starts_at_right(self.starts_at_right());
 
     state.update_layout_with_container(
       child_result.size.width,
@@ -5782,6 +5883,7 @@ fn node_is_plain_logical_wrapper(node: &Node) -> bool {
     // A wrapper that begins a theme for a subtree (a form's root in `Ctx::in_theme`) has what is in it painted
     // with that theme's values: the path that enters the scope.
     && node.theme_scope.is_none()
+    && node.direction_scope.is_none()
     && node.color.as_ref().is_none()
     && node.rare_style.gradient.is_none()
     && node.border_radius.as_ref().is_none()
@@ -5883,12 +5985,14 @@ fn border_can_paint_outside(node: &Node) -> bool {
 /// leaves out what the paint clip adds (border insets, transforms), as the
 /// index does.
 fn children_clip(node: &Node, rect: ElementRect) -> ClipRect {
-  let (width, height) = match node.layout_kind() {
-    LayoutKind::ScrollModifier { state, .. } => (state.viewport_width(), state.viewport_height()),
-    _ if node.overflow == Overflow::Hidden => (rect.width, rect.height),
+  let (left, width, height) = match node.layout_kind() {
+    LayoutKind::ScrollModifier { state, .. } => {
+      (state.viewport_left(), state.viewport_width(), state.viewport_height())
+    }
+    _ if node.overflow == Overflow::Hidden => (0.0, rect.width, rect.height),
     _ => return ClipRect::default(),
   };
-  ClipRect::rect(rect.x, rect.y, width, height)
+  ClipRect::rect(rect.x + left, rect.y, width, height)
 }
 
 fn rect_intersects_clip(x: f32, y: f32, width: f32, height: f32, clip: ClipRect) -> bool {

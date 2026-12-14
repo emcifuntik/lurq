@@ -488,7 +488,7 @@ impl InputView {
       control = control.placeholder(placeholder);
     }
     if let Some(start) = self.text_start().filter(|_| self.icon.is_some()) {
-      control = control.padding_left(start);
+      control = control.padding_start(start);
     }
     if !self.squiggles.is_empty() {
       let mut squiggles = components::InputSquiggles::new(self.squiggles.iter().cloned());
@@ -569,7 +569,7 @@ impl InputView {
     let padding = self.padding(Side::Start);
     Some(
       Row::new()
-        .padding_left(padding)
+        .padding_start(padding)
         // In a fluid field the icon stands on the line of the value, under the field's label.
         .padding_top(self.value_line())
         .align_items(Alignment::Center)
@@ -638,7 +638,7 @@ impl InputView {
       root = root.child(
         end
           .width(Dimension::Pct(100.0))
-          .padding_right(self.padding(Side::End))
+          .padding_end(self.padding(Side::End))
           .padding_top(self.value_line())
           .align_items(Alignment::Center)
           .justify(Justify::End)

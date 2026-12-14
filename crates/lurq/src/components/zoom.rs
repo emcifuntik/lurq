@@ -263,6 +263,9 @@ impl Component for ZoomScroll {
     for child in ctx.children() {
       content = content.child(child.clone());
     }
+    // The view is held left to right in an app of any direction: a point of the content is counted from its left
+    // edge, and so is how far it is scrolled. What it shows is in the direction around it.
+    let content = content.direction(ctx.direction());
     // What the list scrolls is as large as the content is shown, and no smaller than the viewport.
     let area = Stack::new()
       .size(shown.0.max(viewport.0), shown.1.max(viewport.1))
@@ -299,6 +302,7 @@ impl Component for ZoomScroll {
     };
 
     let mut list = ScrollBoth::new(area)
+      .direction(crate::layout::Direction::Ltr)
       .with_scroll_state(scroll.clone())
       .ref_element(self.view.clone())
       .size(FILL, FILL);

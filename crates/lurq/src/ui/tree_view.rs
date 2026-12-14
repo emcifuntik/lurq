@@ -1787,11 +1787,14 @@ impl TreeRow {
     // opening's duration, at once where motion is reduced.
     let theme = self.theme();
     let mut chevron = Row::new()
-      .transform(crate::node::transform::Transform2D::rotate_deg(if self.open {
-        0.0
-      } else {
-        -90.0
-      }))
+      // Turned by a side: to the right, and to the left where the row is built right to left.
+      .transform(crate::node::transform::Transform2D::rotate_deg(
+        match (self.open, super::current_direction().is_rtl()) {
+          (true, _) => 0.0,
+          (false, false) => -90.0,
+          (false, true) => 90.0,
+        },
+      ))
       .transition(
         crate::animation::Transition::transform()
           .duration(theme.duration_value(crate::app::theme::MotionDuration::Base))

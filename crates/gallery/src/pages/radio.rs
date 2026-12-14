@@ -113,7 +113,7 @@ impl RadioPage {
             .child(quiet(name, 14.0)),
         )
         // In a column, which gives the hint its width to go on to more lines in: a row keeps it on one.
-        .child(Column::new().max_width(FILL).padding_left(24.0).child(quiet(hint, 12.0)))
+        .child(Column::new().max_width(FILL).padding_start(24.0).child(quiet(hint, 12.0)))
     };
     Column::new()
       .spacing(8.0)

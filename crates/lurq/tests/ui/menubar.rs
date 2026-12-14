@@ -323,6 +323,24 @@ fn left_and_right_in_an_open_menu_open_the_menu_beside_it() {
 }
 
 #[test]
+fn right_to_left_the_menu_beside_is_opened_by_the_arrow_that_points_at_it() {
+  let (mut stage, held) = scene(false);
+  stage.app.set_direction(lurq::layout::Direction::Rtl);
+  stage.pass();
+  stage.key("Tab");
+  stage.key("Tab");
+  stage.key("Enter");
+  assert_eq!(held.open.get(), Some(0));
+  // The titles run from the right: Edit is to the left of File.
+  stage.key("ArrowLeft");
+  assert_eq!(held.open.get(), Some(1));
+  assert!(lit(&mut stage, "undo"));
+  stage.key("ArrowRight");
+  assert_eq!(held.open.get(), Some(0));
+  assert!(lit(&mut stage, "new"));
+}
+
+#[test]
 fn in_a_submenu_left_closes_it_first_and_right_goes_to_the_next_title() {
   let (mut stage, held) = scene(false);
   stage.key("Tab");

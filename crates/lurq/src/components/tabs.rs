@@ -1066,7 +1066,16 @@ fn place_content(bar: &TabBar, item: &TabItem, active: bool, low: bool) -> Colum
         .overflow_visible()
         .child(picture);
       if let Some(badge) = badge {
-        over = over.child(badge.transform(Transform2D::translate(bar.badge_size * 0.7, -bar.badge_size * 0.3)));
+        // Past the corner at the picture's end: to the left where the bar is built right to left.
+        let toward_end = if crate::ui::current_direction().is_rtl() {
+          -1.0
+        } else {
+          1.0
+        };
+        over = over.child(badge.transform(Transform2D::translate(
+          toward_end * bar.badge_size * 0.7,
+          -bar.badge_size * 0.3,
+        )));
       }
       if low {
         // In a low bar the title stands beside the picture.
@@ -1268,7 +1277,14 @@ fn standard_bar(
 
   if floating {
     let width = if drawn_in { alone + 8.0 } else { full };
-    let left = safe_area.left + bar.floating_margin;
+    // The bar stands at the start of the window's line and its places run from there; the mark and a finger
+    // are counted from the bar's left edge.
+    let turned = crate::ui::current_direction().is_rtl();
+    let left = if turned {
+      window_width - safe_area.right - bar.floating_margin - width
+    } else {
+      safe_area.left + bar.floating_margin
+    };
     let capsule: Element = match glass {
       None => places
         .width(width)
@@ -1287,6 +1303,7 @@ fn standard_bar(
           (true, _) => (4.0, alone),
           (false, place) => (4.0 + place.unwrap_or(0) as f32 * each, each),
         };
+        let slot = if turned { width - slot - slot_width } else { slot };
         let held = glass_state.lens.get();
         let at = held.map_or(slot, |finger| {
           (finger - slot_width / 2.0).clamp(4.0, (width - 4.0 - slot_width).max(4.0))
@@ -1367,6 +1384,11 @@ fn standard_bar(
                 // The place the lens is over when it is let go is the tab that is chosen.
                 let place =
                   (((x - 4.0) / each.max(1.0)).floor().max(0.0) as usize).min(places_in_row.saturating_sub(1));
+                let place = if turned {
+                  places_in_row.saturating_sub(1) - place
+                } else {
+                  place
+                };
                 if let Some(press) = presses.get(place) {
                   press();
                 }

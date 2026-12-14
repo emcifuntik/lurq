@@ -31,7 +31,11 @@ const _: () = assert!(size_of::<BorderSize>() <= 8);
 const _: () = assert!(size_of::<TypographyStyle>() <= 8);
 const _: () = assert!(size_of::<ShadowStyle>() <= 8);
 const _: () = assert!(size_of::<SpacingValue>() <= 12);
-const _: () = assert!(size_of::<Padding>() <= 48);
+// 48 until 2026-12-06, four sides of 12 bytes: `start` and `end` are two more (decided that day,
+// `design/decisions.md`). `Node` holds one, and grew by the same 24 bytes within its own budget. Measured with
+// `scripts/stack-depth-probe.py`, default features, debug: the smallest stack the regression test passes on went
+// from 272 KiB to 336 KiB of the 1 MiB it must fit.
+const _: () = assert!(size_of::<Padding>() <= 72);
 
 // An element is a pointer to its heap-allocated root node.
 const _: () = assert!(size_of::<Element>() <= size_of::<usize>());

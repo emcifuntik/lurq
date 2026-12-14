@@ -499,6 +499,11 @@ impl SignaturePad {
   /// Builds the still form of the pad in `theme`: the signature shown, nothing taken. Converting a pad into an
   /// element, or [`mount`](Self::mount), makes the pad that is signed on.
   pub fn build(self, theme: &Theme) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    crate::ui::theme::held_left_to_right(|| self.build_as_written(theme))
+  }
+
+  fn build_as_written(self, theme: &Theme) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.build_focusable(theme))
   }
@@ -509,6 +514,11 @@ impl SignaturePad {
 
   /// Mounts the pad, which keeps the stroke being drawn: the pad that is signed on.
   pub fn mount(self, ctx: &mut Ctx) -> Element {
+    // Held left to right in an app of any direction: what it shows does not turn with a language.
+    ctx.in_direction(crate::layout::Direction::Ltr, |ctx| self.mount_as_written(ctx))
+  }
+
+  fn mount_as_written(self, ctx: &mut Ctx) -> Element {
     let focusable = self.focusable;
     crate::node::focus_scope::focusable_scope(focusable, move || self.mount_focusable(ctx))
   }

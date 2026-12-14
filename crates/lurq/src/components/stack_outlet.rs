@@ -1020,6 +1020,10 @@ impl Component for StackOutlet {
     // What the person asked of the whole system: no moves across the screen, nothing showing through.
     let system = window.system;
     let reduce_motion = system.reduce_motion;
+    // A screen pushed comes in from the end of the window's line and goes back out to it: from the right, and
+    // from the left where the stack runs right to left. The finger that takes it back starts at the other edge.
+    let turned = ctx.direction().is_rtl();
+    let toward_end: f32 = if turned { -1.0 } else { 1.0 };
     let text_scale = ctx.theme().text_scale();
     // A window too low for it has no large titles, as a phone on its side has none.
     let style = Arc::new(
@@ -1187,9 +1191,9 @@ impl Component for StackOutlet {
       let offset = if reduce_motion {
         0.0
       } else if id == front {
-        out * width
+        toward_end * out * width
       } else if id == back {
-        -motion.parallax * width * (1.0 - out)
+        -toward_end * motion.parallax * width * (1.0 - out)
       } else {
         0.0
       };
@@ -1229,7 +1233,8 @@ impl Component for StackOutlet {
         self.screen.clone(),
       );
       move |event: EdgePanEvent| {
-        if event.edge != ScreenEdge::Left {
+        // From the edge the stack starts at: the screen under is there.
+        if event.edge != if turned { ScreenEdge::Right } else { ScreenEdge::Left } {
           return;
         }
         let mut shown = shown.lock();
@@ -1531,7 +1536,7 @@ impl Component for StackOutlet {
         if reduce_motion {
           0.0
         } else {
-          -(1.0 - out) * width * motion.parallax
+          -toward_end * (1.0 - out) * width * motion.parallax
         },
         pace,
         curve,
@@ -1546,7 +1551,11 @@ impl Component for StackOutlet {
         &go_back,
         part,
         1.0 - out,
-        if reduce_motion { 0.0 } else { out * width * 0.5 },
+        if reduce_motion {
+          0.0
+        } else {
+          toward_end * out * width * 0.5
+        },
         pace,
         curve,
         true,
@@ -2050,7 +2059,7 @@ fn bar_item(
     sides = sides.child(
       Row::new()
         .align_items(Alignment::Center)
-        .padding_left(8.0)
+        .padding_start(8.0)
         .child(leading.clone()),
     );
   } else if let Some(label) = &part.back_label {
@@ -2066,8 +2075,8 @@ fn bar_item(
         .id("navigation-back")
         .align_items(Alignment::Center)
         .height(FILL)
-        .padding_left(BACK_LEADING - CHEVRON_WIDTH - BACK_SPACING)
-        .padding_right(12.0)
+        .padding_start(BACK_LEADING - CHEVRON_WIDTH - BACK_SPACING)
+        .padding_end(12.0)
         .spacing(BACK_SPACING)
         .child(chevron(bar.tint))
         .child(
@@ -2128,7 +2137,7 @@ fn bar_item(
     sides = sides.child(
       Row::new()
         .align_items(Alignment::Center)
-        .padding_right(8.0)
+        .padding_end(8.0)
         .child(trailing.clone()),
     );
   }
@@ -2200,12 +2209,17 @@ fn chevron(color: Color) -> Element {
           .then(&Transform2D::rotate(if up { -angle } else { angle })),
       )
   };
-  Stack::new()
+  let chevron = Stack::new()
     .width(CHEVRON_WIDTH)
     .height(CHEVRON_HEIGHT)
     .child(stroke(true))
-    .child(stroke(false))
-    .into()
+    .child(stroke(false));
+  // It points to where the screen under is: to the right where the bar is built right to left.
+  if crate::ui::current_direction().is_rtl() {
+    chevron.transform(Transform2D::scale(-1.0, 1.0)).into()
+  } else {
+    chevron.into()
+  }
 }
 
 impl StackOutlet {

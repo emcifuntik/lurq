@@ -772,7 +772,7 @@ impl ColumnViewView {
       // into sight.
       let mut before = kept.columns.lock();
       if count > *before {
-        kept.scroll.scroll_to_right_pending();
+        kept.scroll.scroll_to_end_pending();
       }
       *before = count;
     }
@@ -847,9 +847,9 @@ impl ColumnViewColumn {
     let padded = Column::new()
       .align_items(Alignment::Stretch)
       .padding_top(top.unwrap_or_else(none))
-      .padding_right(end.unwrap_or_else(none))
+      .padding_end(end.unwrap_or_else(none))
       .padding_bottom(bottom.unwrap_or_else(none))
-      .padding_left(start.unwrap_or_else(none))
+      .padding_start(start.unwrap_or_else(none))
       .child(list);
     let mut column = Column::new()
       .align_items(Alignment::Stretch)
@@ -961,7 +961,8 @@ impl ColumnViewItem {
         if !event.focus_within || event.composing || event.alt || event.ctrl || event.meta || event.shift {
           return;
         }
-        let way = match event.key.as_str() {
+        // In is toward the end of the view's line, where the next column opens.
+        let way = match event.line_key() {
           "Enter" if actions.enter_goes_in => Way::In,
           "Enter" => {
             event.prevent_default();

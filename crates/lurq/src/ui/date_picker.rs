@@ -685,7 +685,7 @@ impl<V: Picked> PickerView<V> {
       });
     if self.shows_clear() {
       let icon = self.px(self.part(DatePickerPart::ClearIcon).rest().width);
-      control = control.padding_right(self.input.end_room(icon));
+      control = control.padding_end(self.input.end_room(icon));
     }
     if !self.read_only {
       let (blur_text, blur) = (self.text.clone(), model);
@@ -817,7 +817,7 @@ impl<V: Picked> PickerView<V> {
       .child(self.control())
       .child(
         Row::new()
-          .padding_left((start - inset(DatePickerPart::Trigger, DatePickerPart::TriggerIcon)).max(0.0))
+          .padding_start((start - inset(DatePickerPart::Trigger, DatePickerPart::TriggerIcon)).max(0.0))
           .padding_top(down)
           .align_items(Alignment::Center)
           .hit_test(HitTestBehavior::ContentOnly)
@@ -827,7 +827,7 @@ impl<V: Picked> PickerView<V> {
       field = field.child(
         Row::new()
           .width(Dimension::Pct(100.0))
-          .padding_right((end - inset(DatePickerPart::Clear, DatePickerPart::ClearIcon)).max(0.0))
+          .padding_end((end - inset(DatePickerPart::Clear, DatePickerPart::ClearIcon)).max(0.0))
           .padding_top(down)
           .align_items(Alignment::Center)
           .justify(Justify::End)

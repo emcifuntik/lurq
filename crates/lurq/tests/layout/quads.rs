@@ -521,6 +521,7 @@ fn transformed_padding_child_transforms_padding_offset() {
       right: Dimension::Px(0.0).into(),
       bottom: Dimension::Px(0.0).into(),
       left: Dimension::Px(30.0).into(),
+      ..Padding::default()
     })
     .transform(Transform2D::rotate_deg(30.0));
 

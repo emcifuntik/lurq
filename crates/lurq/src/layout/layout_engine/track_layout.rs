@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use super::{ChildLayoutOverride, LayoutEngine};
+use super::{ChildLayoutOverride, LayoutEngine, direction_scope::from_left};
 use crate::{
   app::glyph_engine::GlyphEngine,
   layout::{
@@ -183,6 +183,7 @@ impl LayoutEngine {
       });
     }
 
+    let rtl = self.starts_at_right();
     let mut track_of_child = vec![None; children.len()];
     for (slot, index) in cells.iter().enumerate() {
       track_of_child[*index] = Some(placed[slot].0);
@@ -194,8 +195,14 @@ impl LayoutEngine {
       .map(|((child, result), track)| {
         let result = result.expect("every child is laid out above");
         let offset = match (track, child.position()) {
+          // The first track is at the row's start.
           (Some(track), _) => Offset::new(
-            starts.get(track).copied().unwrap_or(length),
+            from_left(
+              rtl,
+              starts.get(track).copied().unwrap_or(length),
+              result.size.width,
+              size.width,
+            ),
             align.cross_offset(size.height, result.size.height),
           ),
           (None, Position::Absolute { x, y, .. }) => Offset::new(x, y),

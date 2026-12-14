@@ -45,7 +45,7 @@ impl Tree {
     if alt {
       return self.menu_row_mnemonic(key, modifiers);
     }
-    let back = match key {
+    let toward_left = match key {
       "ArrowLeft" => true,
       "ArrowRight" => false,
       _ => return false,
@@ -70,6 +70,8 @@ impl Tree {
     let Some(current) = stop_at(root, &stops, &place.path) else {
       return false;
     };
+    // The menu before is the one toward the row's start: to the right in a row laid out right to left.
+    let back = toward_left != group_node.layout_cache.laid_out_in().is_rtl();
     let wrap = group_node.focus_group_value().is_some_and(|group| group.wrap);
     let panels = group_node.focus_group_value().is_some_and(|group| group.panel_row);
     let last = stops.len() - 1;

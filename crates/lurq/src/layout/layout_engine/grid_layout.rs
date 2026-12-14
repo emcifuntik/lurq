@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use super::{ChildLayoutOverride, LayoutEngine};
+use super::{ChildLayoutOverride, LayoutEngine, direction_scope::from_left};
 use crate::{
   app::glyph_engine::GlyphEngine,
   layout::{
@@ -197,6 +197,7 @@ impl LayoutEngine {
       });
     }
 
+    let rtl = self.starts_at_right();
     let mut cell_of_child = vec![None; children.len()];
     for (placed, index) in placement.items.iter().zip(&items) {
       cell_of_child[*index] = Some(*placed);
@@ -208,8 +209,14 @@ impl LayoutEngine {
       .map(|((child, result), placed)| {
         let result = result.expect("every child is laid out above");
         let offset = match (placed, child.position()) {
+          // The first column is at the grid's start, and an item is justified from its cell's.
           (Some(placed), _) => Offset::new(
-            column_starts[placed.column] + spec.justify.cross_offset(cell_width(&placed), result.size.width),
+            from_left(
+              rtl,
+              column_starts[placed.column] + spec.justify.cross_offset(cell_width(&placed), result.size.width),
+              result.size.width,
+              size.width,
+            ),
             row_starts[placed.row] + spec.align.cross_offset(cell_height(&placed), result.size.height),
           ),
           (None, Position::Absolute { x, y, .. }) => Offset::new(x, y),

@@ -272,12 +272,21 @@ pub(crate) fn frame(
     TooltipSide::Right => (StackAlignment::CenterStart, Column::new().padding_left(away)),
   };
   let away_room = if arrow.is_some() { padded } else { Column::new() };
-  let mut stack = Stack::new().stack_align(align).part(root).overflow_visible().child(
-    away_room
-      .align_items(Alignment::Stretch)
-      .overflow_visible()
-      .child(panel),
-  );
+  // The frame is of sides: which side of what it points at the panel is on, and where the arrow is along its
+  // edge. It is laid out left to right in either direction, and the panel in it as what is around it is.
+  let around = crate::ui::current_direction();
+  let mut stack = Stack::new()
+    .stack_align(align)
+    .part(root)
+    .overflow_visible()
+    .direction(crate::layout::Direction::Ltr)
+    .child(
+      away_room
+        .align_items(Alignment::Stretch)
+        .overflow_visible()
+        .direction(around)
+        .child(panel),
+    );
   if let Some(arrow) = arrow {
     stack = stack.child(arrow);
   }

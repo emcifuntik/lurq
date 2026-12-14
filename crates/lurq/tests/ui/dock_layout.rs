@@ -841,3 +841,24 @@ fn an_arrangement_the_app_sets_is_settled_in_the_frame_that_shows_it() {
     assert_eq!(places(&mut stage), first, "frame {frame} is the first one");
   }
 }
+
+#[test]
+fn right_to_left_its_sides_are_the_windows_and_what_a_group_shows_runs_from_the_right() {
+  let (_, _, _, mut stage) = fresh();
+  let strip = stage.bounds("dock-strip-outline").0;
+  let explorer = stage.bounds("dock-group-explorer").0;
+  let (terminal, problems) = (stage.bounds("dock-tab-terminal").0, stage.bounds("dock-tab-problems").0);
+  assert!(terminal < problems);
+  stage.app.set_direction(lurq::layout::Direction::Rtl);
+  stage.pass();
+  stage.pass();
+  // The layout's frame is held left to right: a side is the window's, and so is the first of a row.
+  assert_eq!(stage.bounds("dock-strip-outline").0, strip, "the strip at the right");
+  assert_eq!(stage.bounds("dock-group-explorer").0, explorer, "the first of a row");
+  // What a group shows is in the app's direction.
+  let (terminal, problems) = (stage.bounds("dock-tab-terminal").0, stage.bounds("dock-tab-problems").0);
+  assert!(
+    problems < terminal,
+    "a group's tabs run from the right: {terminal} {problems}"
+  );
+}

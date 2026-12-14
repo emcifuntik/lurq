@@ -125,6 +125,7 @@ fn decorated_state(width: f32) -> (TextInputState, Arc<crate::layout::quad::Deco
     wrap: true,
     paragraphs: Vec::new(),
     exact_rows: false,
+    mirrored: false,
     styles: vec![TokenStyle {
       range: start..start + 14,
       text: base,

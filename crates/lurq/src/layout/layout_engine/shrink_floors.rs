@@ -34,10 +34,7 @@ impl LayoutEngine {
     let drop_below = rule.drop_below.filter(|_| !droppable);
     // `.shrink_then(order, limit)`, on a child that neither drops nor collapses.
     let then = rule.then.filter(|_| {
-      !droppable
-        && drop_below.is_none()
-        && rule.limit != ShrinkLimit::ContentFirst
-        && !holds_droppable(child, vertical)
+      !droppable && drop_below.is_none() && rule.limit != ShrinkLimit::ContentFirst && !holds_droppable(child, vertical)
     });
     // The first floor of a child with a second step in a later order is its content before any second step in
     // it: a strip whose selected tab is cut only at the last.

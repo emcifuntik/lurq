@@ -261,8 +261,15 @@ impl FocusStep {
 }
 
 impl FocusGroup {
-  /// What `key` asks of this group, if anything.
-  pub(crate) fn step(&self, key: &str) -> Option<FocusStep> {
+  /// What `key` asks of this group, if anything, where the group is laid out in `direction`: the arrow that
+  /// points toward the end of a line steps on, and the one that points toward its start steps back, so right to
+  /// left the left arrow goes to the next stop of a row, and opens a row of a tree.
+  pub(crate) fn step(&self, key: &str, direction: crate::layout::Direction) -> Option<FocusStep> {
+    let key = match (key, direction.is_rtl()) {
+      ("ArrowLeft", true) => "ArrowRight",
+      ("ArrowRight", true) => "ArrowLeft",
+      (key, _) => key,
+    };
     let (horizontal, vertical) = match self.axis {
       FocusAxis::Horizontal => (true, false),
       FocusAxis::Vertical => (false, true),

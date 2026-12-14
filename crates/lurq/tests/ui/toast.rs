@@ -746,3 +746,34 @@ fn a_label_is_what_a_toast_is_called_to_tooling() {
   assert_eq!(said("labelled").as_deref(), Some("Saved"));
   assert_eq!(said("plain").as_deref(), Some("Link copied"));
 }
+
+#[test]
+fn a_corner_is_the_windows_in_an_app_of_either_direction() {
+  // The left corner of a window 800 wide: the toast is in the window's left half.
+  let title_at = |direction: lurq::layout::Direction| {
+    let app = lurq::app::App::new();
+    app.set_direction(direction);
+    let toasts = Toasts::new();
+    let host = toasts.clone();
+    let mut stage = Stage::in_app(app, move |ctx| {
+      Column::new()
+        .size(800.0, 300.0)
+        .child(host.mount_at(ctx, ToastPosition::TopLeft))
+        .into()
+    });
+    stage.tree.resize(800, 300);
+    stage.pass();
+    toasts.show(Toast::new("Syncing").duration(Duration::from_secs(3)));
+    stage.pass();
+    stage.text_quad("Syncing").expect("the toast is shown").x
+  };
+  let (ltr, rtl) = (
+    title_at(lurq::layout::Direction::Ltr),
+    title_at(lurq::layout::Direction::Rtl),
+  );
+  assert!(ltr < 400.0 && rtl < 400.0, "at the left in both: {ltr} {rtl}");
+  assert!(
+    rtl > ltr,
+    "and its text starts at its right, right to left: {ltr} {rtl}"
+  );
+}

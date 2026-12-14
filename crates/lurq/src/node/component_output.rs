@@ -247,6 +247,8 @@ impl Node {
         if let Some(theme) = self.theme_scope.as_deref() {
           root.set_theme_scope(theme);
         }
+        // And so is a direction, or its being gone.
+        root.follow_outer_direction(self);
         *self = root;
       }
       return;

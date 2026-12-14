@@ -69,6 +69,50 @@ fn the_arrow_keys_move_the_focus_within_the_group_and_pass_a_disabled_one_by() {
 }
 
 #[test]
+fn right_to_left_the_arrow_that_points_toward_the_end_steps_on() {
+  let mut tree = headless(bar(FocusGroup::horizontal()).direction(lurq::layout::Direction::Rtl));
+  tab(&mut tree);
+  tab(&mut tree);
+  assert_eq!(focused_id(&tree).as_deref(), Some("one"));
+  // The row runs from the right: the next stop is to the left.
+  key(&mut tree, "ArrowLeft");
+  assert_eq!(focused_id(&tree).as_deref(), Some("three"));
+  key(&mut tree, "ArrowLeft");
+  assert_eq!(focused_id(&tree).as_deref(), Some("four"));
+  key(&mut tree, "ArrowRight");
+  assert_eq!(
+    focused_id(&tree).as_deref(),
+    Some("three"),
+    "and the one before to the right"
+  );
+  key(&mut tree, "Home");
+  assert_eq!(
+    focused_id(&tree).as_deref(),
+    Some("one"),
+    "the first is the first in either direction"
+  );
+  key(&mut tree, "ArrowRight");
+  assert_eq!(
+    focused_id(&tree).as_deref(),
+    Some("four"),
+    "from the first back to the last"
+  );
+
+  // A group that runs down steps as it did.
+  let mut tree = headless(bar(FocusGroup::vertical()).direction(lurq::layout::Direction::Rtl));
+  tab(&mut tree);
+  tab(&mut tree);
+  key(&mut tree, "ArrowDown");
+  assert_eq!(focused_id(&tree).as_deref(), Some("three"));
+  key(&mut tree, "ArrowLeft");
+  assert_eq!(
+    focused_id(&tree).as_deref(),
+    Some("three"),
+    "an arrow across is not its key"
+  );
+}
+
+#[test]
 fn a_group_that_does_not_wrap_stops_at_its_ends() {
   let mut tree = headless(bar(FocusGroup::vertical().wrap(false)));
   tab(&mut tree);

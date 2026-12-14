@@ -441,7 +441,7 @@ impl Property<f64> {
           .width(Dimension::Pct(100.0))
           .stack_align(crate::layout::StackAlignment::CenterEnd)
           .child(field)
-          .child(Row::new().padding_right(inset).child(stepper))
+          .child(Row::new().padding_end(inset).child(stepper))
           .into()
       },
     )
@@ -637,7 +637,7 @@ fn color_row(cx: &EditorContext, value: &Signal<Color>) -> Element {
       .width(Dimension::Pct(100.0))
       .stack_align(crate::layout::StackAlignment::CenterEnd)
       .child(field)
-      .child(Row::new().padding_right(cx.inset()).child(dropper))
+      .child(Row::new().padding_end(cx.inset()).child(dropper))
       .into();
   }
   let mut row = Row::new()
@@ -723,7 +723,7 @@ impl Property<(f64, f64)> {
         let letter = Row::new()
           .inert(true)
           .height(high)
-          .padding_left(inset)
+          .padding_start(inset)
           .align_items(Alignment::Center)
           .part(axis)
           .child(axis.text(letter).nowrap());
@@ -1405,11 +1405,14 @@ impl PropertyGridView {
     // closes, over the opening's duration, at once where motion is reduced.
     let theme = self.theme();
     let chevron = Row::new()
-      .transform(crate::node::transform::Transform2D::rotate_deg(if view.open {
-        0.0
-      } else {
-        -90.0
-      }))
+      // Turned by a side: to the right, and to the left where the row is built right to left.
+      .transform(crate::node::transform::Transform2D::rotate_deg(
+        match (view.open, super::current_direction().is_rtl()) {
+          (true, _) => 0.0,
+          (false, false) => -90.0,
+          (false, true) => 90.0,
+        },
+      ))
       .transition(
         crate::animation::Transition::transform()
           .duration(theme.duration_value(crate::app::theme::MotionDuration::Base))
@@ -1651,30 +1654,27 @@ impl PropertyGridView {
     let mut divider = components::Button::empty()
       .tab_index(0)
       .part(&part)
-      // As high as the rows, whatever gives the grid its height: a share of a height that is the rows' own is
-      // nothing, and a divider of no height is under no pointer.
-      .absolute(
-        start + width + gap / 2.0 - side / 2.0,
-        0.0,
-        Dimension::Px(side),
-        Dimension::Pct(100.0),
-      )
+      .width(side)
+      .flex_shrink(0.0)
       .describe("a11y_role", "separator")
       .describe("a11y_name", super::current_locale().fields.names_width.clone())
       .describe("a11y_orientation", "vertical")
       .describe("a11y_valuenow", format!("{}", width.round()))
       .start_drag_buttons(MouseButtonMask::LEFT)
       .on_drag_start(move |_: DragEvent| *from.lock().unwrap() = width)
-      .on_drag_move(move |event: DragEvent| {
-        let start = *dragged.lock().unwrap();
-        moved.set(Some(clamp(start + event.total_delta_x)));
+      .on_drag_move({
+        let toward_end = if super::current_direction().is_rtl() { -1.0 } else { 1.0 };
+        move |event: DragEvent| {
+          let start = *dragged.lock().unwrap();
+          moved.set(Some(clamp(start + toward_end * event.total_delta_x)));
+        }
       })
       .on_key_down(move |event: KeyboardEvent| {
         if !event.focus_within || event.ctrl || event.alt || event.meta {
           return;
         }
         let step = if event.shift { 40.0 } else { 8.0 };
-        let by = match event.key.as_str() {
+        let by = match event.line_key() {
           "ArrowLeft" => -step,
           "ArrowRight" => step,
           _ => return,
@@ -1685,7 +1685,20 @@ impl PropertyGridView {
     if let Some(id) = self.child_id("divider") {
       divider = divider.id(id);
     }
-    Some(divider.into())
+    // After the names, counted from the start of the rows: a place given by a side is from the left, so the
+    // divider stands in a room over the rows that is laid out as they are, and takes no press of its own.
+    // As high as the rows, whatever gives the grid its height: a share of a height that is the rows' own is
+    // nothing, and a divider of no height is under no pointer.
+    Some(
+      Row::new()
+        .absolute(0.0, 0.0, Dimension::Pct(100.0), Dimension::Pct(100.0))
+        .hit_test(crate::node::HitTestBehavior::ContentOnly)
+        .overflow_visible()
+        .align_items(Alignment::Stretch)
+        .padding_start(start + width + gap / 2.0 - side / 2.0)
+        .child(divider)
+        .into(),
+    )
   }
 
   /// The row `shown` stands for, in a virtual list: it says its place to the focus group's rows.

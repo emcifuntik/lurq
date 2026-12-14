@@ -1503,3 +1503,22 @@ fn a_row_asked_for_aside_is_told_with_its_press_and_neither_selected_nor_activat
   assert_eq!(asked.lock().unwrap().len(), 4, "Ctrl+Enter asks for it aside");
   assert!(held.activated.lock().unwrap().is_empty(), "and does not activate it");
 }
+
+#[test]
+fn right_to_left_the_chevron_of_a_closed_row_points_to_the_left() {
+  // A chevron down turned a quarter: one way to point right, the other to point left.
+  let turn = |direction: lurq::layout::Direction| {
+    let app = lurq::app::App::new();
+    app.set_direction(direction);
+    let scene = Held::new(&[], None);
+    let mut stage = Stage::in_app(app, move |_| {
+      Column::new().padding(8.0).child(scene.tree(files())).into()
+    });
+    in_row(&mut stage, "crates", CHEVRON)
+      .expect("a closed row has its chevron")
+      .transform
+      .b
+  };
+  let (ltr, rtl) = (turn(lurq::layout::Direction::Ltr), turn(lurq::layout::Direction::Rtl));
+  assert!(ltr < -0.99 && rtl > 0.99, "turned one way and the other: {ltr} {rtl}");
+}

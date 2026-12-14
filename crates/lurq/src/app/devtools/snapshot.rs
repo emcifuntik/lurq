@@ -866,6 +866,8 @@ fn padding_rows(padding: &Padding) -> Vec<DevToolsShapeRow> {
   vec![
     shape_leaf("left", format_spacing_value(&padding.left)),
     shape_leaf("right", format_spacing_value(&padding.right)),
+    shape_leaf("start", format_spacing_value(&padding.start)),
+    shape_leaf("end", format_spacing_value(&padding.end)),
     shape_leaf("top", format_spacing_value(&padding.top)),
     shape_leaf("bottom", format_spacing_value(&padding.bottom)),
   ]

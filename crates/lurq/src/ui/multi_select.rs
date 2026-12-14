@@ -699,7 +699,8 @@ impl MultiSelectView {
           picked.set(tag);
         }
       };
-      match event.key.as_str() {
+      // The tags are before the text: toward the start of the field's line.
+      match event.line_key() {
         "ArrowLeft" if plain && empty && tags > 0 => {
           event.prevent_default();
           set(Some(on.map_or(tags - 1, |tag| tag.saturating_sub(1))));
