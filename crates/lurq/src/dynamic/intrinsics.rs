@@ -1,7 +1,7 @@
 //! The elements a binding builds by name, with their own properties beside the modifiers every element takes.
 
 use super::{
-  DynError, DynProps, DynType, Property, controls,
+  DynError, DynProps, DynType, Property, controls, media,
   modifiers::{ALIGNMENT_NAMES, ALIGNMENTS},
   names,
 };
@@ -417,5 +417,33 @@ static INTRINSICS: &[Intrinsic] = &[
     children: Children::Elements,
     props: controls::CARD_PROPS,
     build: controls::card,
+  },
+  Intrinsic {
+    name: "Picture",
+    doc: "The design system's picture: what its source shows, read and decoded off the UI thread.",
+    children: Children::None,
+    props: media::PICTURE_PROPS,
+    build: media::picture,
+  },
+  Intrinsic {
+    name: "VideoPlayer",
+    doc: "The design system's video player, with its controls.",
+    children: Children::None,
+    props: media::VIDEO_PROPS,
+    build: media::video_player,
+  },
+  Intrinsic {
+    name: "Video",
+    doc: "A video without the player's controls: its picture, as in a feed.",
+    children: Children::None,
+    props: media::VIDEO_PROPS,
+    build: media::video,
+  },
+  Intrinsic {
+    name: "AudioPlayer",
+    doc: "The design system's sound player.",
+    children: Children::None,
+    props: media::AUDIO_PROPS,
+    build: media::audio_player,
   },
 ];

@@ -108,6 +108,18 @@ impl Arg {
     }
   }
 
+  /// A source: one the binding made, an address, or a path of a file as it is.
+  pub fn source(self) -> Result<crate::resources::Source, DynError> {
+    match self.value {
+      DynValue::Source(source) => Ok(source),
+      DynValue::String(text) if text.starts_with("http://") || text.starts_with("https://") => {
+        Ok(crate::resources::Source::url(&text))
+      }
+      DynValue::String(text) if !text.is_empty() => Ok(crate::resources::Source::file(&*text)),
+      _ => Err(self.error("an address, a path or a source")),
+    }
+  }
+
   pub fn element_ref(self) -> Result<ElementRef, DynError> {
     match self.value {
       DynValue::Ref(element) => Ok(element),

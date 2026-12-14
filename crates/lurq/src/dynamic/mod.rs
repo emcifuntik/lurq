@@ -13,6 +13,7 @@ mod clock;
 mod controls;
 mod events;
 mod intrinsics;
+mod media;
 mod modifiers;
 mod value;
 
@@ -43,6 +44,8 @@ pub enum DynValue {
   Signal(DynSignal),
   /// What a binding knows an element by, given to it with `ref_element`.
   Ref(ElementRef),
+  /// What a picture, a video or a sound is read from, as the binding resolved it: a file, bytes, an address.
+  Source(crate::resources::Source),
 }
 
 /// A lurq signal of one of the kinds a binding shares.
@@ -95,6 +98,7 @@ impl DynValue {
       Self::Signal(DynSignal::Text(_)) => "a signal of a string".into(),
       Self::Signal(DynSignal::Flag(_)) => "a signal of a boolean".into(),
       Self::Ref(_) => "an element ref".into(),
+      Self::Source(_) => "a source".into(),
     }
   }
 }
@@ -115,6 +119,7 @@ impl fmt::Debug for DynValue {
       Self::Element(_) => f.write_str("Element"),
       Self::Signal(signal) => write!(f, "{signal:?}"),
       Self::Ref(_) => f.write_str("Ref"),
+      Self::Source(source) => write!(f, "Source({:x})", source.cache_key()),
     }
   }
 }
@@ -130,6 +135,7 @@ impl PartialEq for DynValue {
       (Self::Map(a), Self::Map(b)) => a == b,
       (Self::Callback(a), Self::Callback(b)) => Arc::ptr_eq(&a.0, &b.0),
       (Self::Signal(a), Self::Signal(b)) => a.id() == b.id(),
+      (Self::Source(a), Self::Source(b)) => a.cache_key() == b.cache_key(),
       _ => false,
     }
   }
@@ -223,6 +229,9 @@ pub enum DynType {
   Ref,
   /// The options of a choice: a list of strings, or of maps of `value` and `label`.
   Options,
+  /// What a picture, a video or a sound is read from: an address (`http://`, `https://`), a path of a file, or a
+  /// source the binding made ([`DynValue::Source`]: bytes, a path it resolved, an address with headers).
+  Source,
   /// A function called with the event, given as a map of the event's kind.
   Handler(EventKind),
 }
@@ -239,6 +248,12 @@ pub enum EventKind {
   Void,
   /// Called with the control's new value.
   Value(ValueKind),
+  /// A video or a sound opened: `duration` (seconds, or nothing for what has no end), `width` and `height` of its
+  /// picture (or nothing), `sound`.
+  Media,
+  /// It did not load: `kind` (`not_found`, `denied`, `timed_out`, `too_large`, `server`, `network`,
+  /// `not_a_picture`, `unsupported`, `unavailable`, `other`), `message` in English, `status` for a server's answer.
+  Failure,
 }
 
 /// The kinds of value a control takes and gives.
