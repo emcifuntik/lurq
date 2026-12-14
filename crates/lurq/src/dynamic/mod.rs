@@ -9,6 +9,7 @@
 //!
 //! Names are lurq's own, in snake case (`corner_radius`, `on_click`); a binding renames as its language writes them.
 
+mod clock;
 mod controls;
 mod events;
 mod intrinsics;
@@ -17,6 +18,7 @@ mod value;
 
 use std::{fmt, sync::Arc};
 
+pub use clock::{arm, timer_now};
 pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
 pub use modifiers::modifiers;
 pub use value::{Arg, Bound};

@@ -969,7 +969,7 @@ pub(crate) fn set_timer_clock(now: Option<Instant>) {
 }
 
 /// The moment a timer starts at: the test's, or the wall clock's.
-fn timer_now() -> Instant {
+pub(crate) fn timer_now() -> Instant {
   TIMER_CLOCK.with(std::cell::Cell::get).unwrap_or_else(Instant::now)
 }
 
