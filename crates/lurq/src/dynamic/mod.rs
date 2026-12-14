@@ -18,7 +18,7 @@ mod value;
 
 use std::{fmt, sync::Arc};
 
-pub use clock::{arm, timer_now};
+pub use clock::{arm, thread_frame, thread_timeout, timer_now};
 pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
 pub use modifiers::modifiers;
 pub use value::{Arg, Bound};

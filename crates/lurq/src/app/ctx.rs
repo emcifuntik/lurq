@@ -40,6 +40,7 @@ use crate::{
 
 mod frames;
 mod futures;
+pub(crate) mod thread_work;
 
 pub(crate) use frames::WindowFrames;
 pub use frames::{Frame, FrameCallback};

@@ -321,3 +321,39 @@ fn the_tables_describe_what_applies() {
     assert!(dynamic::intrinsic(intrinsic.name).is_some());
   }
 }
+
+#[test]
+fn a_threads_own_timeout_and_frame_run_in_a_tree_without_a_component_of_theirs() {
+  let (mut app, mut tree) = show(label("nothing of theirs"));
+  let now = lurq::time::Instant::now();
+  tree.set_timer_clock(Some(now));
+  let fired = Arc::new(AtomicUsize::new(0));
+  let counted = fired.clone();
+  let timeout = dynamic::thread_timeout(move || {
+    counted.fetch_add(1, Ordering::SeqCst);
+  });
+  assert!(!timeout.is_active(), "made stopped");
+  dynamic::arm(&timeout, std::time::Duration::from_millis(10));
+  tree.tick_timers_at(now + std::time::Duration::from_millis(5));
+  assert_eq!(fired.load(Ordering::SeqCst), 0);
+  tree.tick_timers_at(now + std::time::Duration::from_millis(10));
+  tree.tick_timers_at(now + std::time::Duration::from_millis(20));
+  assert_eq!(fired.load(Ordering::SeqCst), 1, "a timeout fires once");
+
+  let ran = Arc::new(AtomicUsize::new(0));
+  let counted = ran.clone();
+  let frame = dynamic::thread_frame(move |_| counted.fetch_add(1, Ordering::SeqCst) < 1);
+  for _ in 0..3 {
+    tree.pass_headless(&mut app);
+  }
+  assert_eq!(
+    ran.load(Ordering::SeqCst),
+    2,
+    "it runs in each frame until it says no more"
+  );
+  assert!(!frame.is_active());
+
+  drop(timeout);
+  tree.tick_timers_at(now + std::time::Duration::from_millis(30));
+  assert_eq!(fired.load(Ordering::SeqCst), 1, "a dropped timeout is gone");
+}
