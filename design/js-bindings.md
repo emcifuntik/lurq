@@ -870,16 +870,42 @@ the crate's suite is 68 tests and 5 doctests). A new crate, `crates/lurq_js_macr
   start) and `todos` (JS alone, `fetch` of its first items, a component in each form). Run for 8 s each: no panic,
   `todos` logged `loaded 5 todos`. `tests/examples.rs` draws their modules without a window.
 
-Changed from the plan:
+Changed from the plan, as the stage was first built (§14.1 fixes all but the last):
 
-- A Rust future JS awaits runs on `lurq_js`'s own executor on the UI thread, not lurq's or Tokio's: it needs no
-  `Send`, and work that blocks goes to a thread of its own. Tokio's handle is for later.
-- The runtime's timers wait for a JS component placed from Rust to be mounted (the pump); a test that drives the
-  timer clock sees what another thread arms on the wall clock (the clock is per thread).
-- What a handler, an effect or a timer throws is logged, not drawn: nothing ties it to a component yet.
-- A class instance does not pass between Rust and JS yet (an argument `&Recorder`, a `Recorder` returned):
-  `Prop` is `Send` and an instance is not. `JsRef<T>` comes with it.
+- A Rust future JS awaits ran on `lurq_js`'s own executor on the UI thread, never on Tokio.
+- The runtime's timers waited for a JS component placed from Rust to be mounted (a pump of its `create`).
+- What a handler, an effect or a timer threw was logged, not drawn.
+- A class instance did not pass between Rust and JS (an argument `&Recorder`, a `Recorder` returned).
 - A component's type in `app.d.ts` is `(props: Props) => unknown` until the JSX types of stage 7.
+
+### 14.1 The deviations fixed
+
+Built on `feat/js`, 2026-12-14, on Ivan's word to fix them rather than document them (decisions.md). The crate's
+suite is 71 tests and 6 doctests with `fetch` and `tokio`; lurq's `dynamic_tests` gain one.
+
+- **Timers without a mounted component.** lurq has a thread's own timeout and frame callback beside a component's
+  and a window's: `lurq::dynamic::thread_timeout(f)` and `thread_frame(f)` (`app/ctx/thread_work.rs`). Every tree of
+  the thread ticks the timeouts and counts them in its next timer; the frame callbacks run in the frames of the
+  thread's first living tree; either, started from another thread, wakes the thread's loops (each tree notes its
+  loop, as it does for media). The runtime's scheduler runs on one of each, made with the engine, so `setTimeout`,
+  `setInterval`, `requestAnimationFrame` and what Rust futures and other threads settle run whether or not a JS
+  component is mounted. The pump is gone.
+- **Errors of what runs later, in place.** Each JS component has an owner (`owner.rs`): the component whose
+  `create`, render, handler, effect or timer is running when JS makes a function lurq calls later, or sets a timer
+  or a frame. What a handler, an effect, a memo, a watch, a timer or a frame callback throws is logged with its
+  component; in a development build (`debug_assertions`) it goes to the `ErrorBoundary` above, or the component draws
+  the error box in its place, as what a render throws does (§3.8). A promise's continuation belongs to no component.
+- **Instances between Rust and JS.** `Prop::Instance(JsInstance)` is a handle to the JS value, so `Prop` stays `Send`.
+  A function or a method takes `&T` or `&mut T` of a type given as a class or an object, borrowed for the call (a
+  `RefCell`'s borrow: the same instance as `&mut self` and an argument throws "in use"), or keeps `JsRef<T>`
+  (`with`, `with_mut`, `new`, `Send` and `Sync`, reached on the UI thread). A `#[lurq_js::class]` type returned to JS
+  is an instance of its class (`#[class]` writes its `IntoJs`); a `JsRef` returned is the same JS value. Arguments
+  go through a `JsArg` trait with a marker for each kind (taken, shared, exclusive), so a closure `|a: &Take, b:
+  &Take|` is a function as `|note: Note|` is. `app.d.ts` names the class (`longest(arg1: Take, ...)`).
+- **Futures on Tokio** (feature `tokio`). `Runtime::tokio(handle)` and `lurq_js::App::tokio` (which also gives lurq
+  the handle). A function returns `lurq_js::on_tokio(future)`, an async method is marked `#[on_tokio]`: the future,
+  `Send`, runs on that runtime (or the one the UI thread is in); its output is made into JS on the UI thread, a
+  panic rejects the promise. Other futures stay on the UI thread's executor and need no `Send`.
 
 Not done in this stage: the first release. It waits for Ivan's merge of `feat/js` into `master`; `lurq_js` and
 `lurq_js_macros` are `publish = false` until then.

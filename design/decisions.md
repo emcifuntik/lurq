@@ -11,6 +11,17 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-14
 
+### JavaScript: the fifth stage keeps no deviation
+
+- **Question.** The fifth stage of the JavaScript bindings left five things short of the plan: the timer globals ran
+  only while a JS component placed from Rust was mounted; what a handler, an effect or a timer threw was only logged;
+  a class instance did not pass between Rust and JS; a Rust future never ran on Tokio. Are they documented as they
+  are?
+- **Decision (Ivan: "давай тепер відхилиння пофіксимо", and of the timers "треба пофіксити замість
+  документування").** Each is fixed, none documented as a limit. The timers run on a timeout and a frame callback of
+  the UI thread's own (`lurq::dynamic::thread_timeout`, `thread_frame`), which every tree of the thread drives.
+- **State.** Built on `feat/js`: [js-bindings.md](js-bindings.md) §14.1.
+
 ### JavaScript: registering at run time, and isolated plugins
 
 - **Question.** Must what JS can use (components, functions, objects, classes) be registered at start, before
