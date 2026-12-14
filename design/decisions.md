@@ -67,9 +67,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   public yet and changes, so they have to change in the same pull request. lurq is released often, and a separate
   repository would always be a version behind. QuickJS interprets without a JIT, which iOS allows, and it is small.
   oxc is pure Rust and needs no toolchain beside cargo.
-- **State.** Planned: [js-bindings.md](js-bindings.md), branch `feat/js`. Stage 0, the spike, done the same day (js-bindings.md §9), but
-  for iOS. The hooks were
-  replaced the same day by `Ctx`'s methods (the entry above).
+- **State.** Planned: [js-bindings.md](js-bindings.md), branch `feat/js`. Stage 0, the spike, done the same day
+  (js-bindings.md §9), but for iOS. The hooks were replaced the same day by `Ctx`'s methods (the entry above).
 
 ## 2026-12-08
 
