@@ -60,6 +60,30 @@ import lake from "./lake.jpg"   // a file in the module folder; Runtime::asset g
 
 Features: `image` (on by default), `svg`, `media` (videos and sounds).
 
+While the app runs, from any thread:
+
+```rust
+let js = lurq_js::Runtime::new().modules("ui").install(&mut app);
+js.extension_point("toolbar.button");
+js.function("saveNote", save_note);
+let acme = js.load_with(
+  "plugins/acme.tsx",
+  lurq_js::Plugin::new("acme").grant_object("db").grant_extension_point("toolbar.button")
+    .memory_limit(16 << 20).time_limit(Duration::from_millis(50)),
+)?;
+js.unload(&acme);
+```
+
+```tsx
+import { Dynamic, register, registry } from "lurq"
+register("acme.panel", Panel)                       // a plugin registers under its own name
+<Dynamic name="acme.panel" fallback={<Text>…</Text>} />
+registry.list("toolbar.button").map((Button, i) => <Button key={i} />)
+```
+
+`Js::named("acme.panel")` places one from Rust. A plugin runs in a QuickJS runtime of its own; see the `plugins`
+example.
+
 An app in JS alone:
 
 ```rust

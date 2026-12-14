@@ -615,7 +615,7 @@ works.
    (§4.4). Two examples in `crates/lurq_js/examples`: a Rust app with a JS panel sharing a signal and a `Db` object
    with its Rust side, and a todo list with a fetch in JS alone, written in both forms. First release.
    Then, in the same branch (decisions.md, 2026-12-14): **pictures, videos and sounds** (done on 2026-12-14, §15).
-6. **Registry and plugins.** `JsRuntimeHandle` and registering from any thread, the reactive registry, `Dynamic`,
+6. **Registry and plugins** (done on 2026-12-15, §16). `JsRuntimeHandle` and registering from any thread, the reactive registry, `Dynamic`,
    `registry.component` / `list`, `Js::named`, JS `register`, owners and extension points, `load`, `load_source`,
    `unload` with everything a module left freed, plugins in their own runtimes with grants, memory and time limits
    and `on_plugin_error` (§4.6). An example: a Rust app with a toolbar extension point and two plugins, one of them
@@ -943,4 +943,55 @@ Built on `feat/js`, 2026-12-14, before stage 6 and in the same branch: a feature
 Found while building it: lurq's key of an address does not take its headers, so two pictures of one address with
 other headers share their pixels; the test names two addresses. A sound or a video at an address opens once the
 loader read it; a test drives one given as bytes.
+
+## 16. Stage 6: the registry, loading while the app runs, and plugins
+
+Built on `feat/js`, 2026-12-14 and 15, the plan's defaults kept (Ivan, 2026-12-14: one runtime for the app, and a
+plugin always in a runtime of its own). `crates/lurq_js/tests/registry.rs` has 11 tests (one with `fetch`), and
+`tests/examples.rs` checks the `plugins` example's toolbar.
+
+- **Engines by id.** A thread runs the app's engine (id 0, started when first needed) and one for each plugin. A
+  `Handle` names its engine and is read there alone; `runtime::with` enters the engine JS runs in now (a stack of the
+  entered), and what runs later (a handler, a timer, a promise settled, a component's render) enters its handle's.
+  Each engine's scheduler has its own thread timeout and frame.
+- **What the app gives, live** (`given::Gifts`). The list `Runtime` gave, changed while the app runs. The module
+  `"app"` is resolved as `app@<version>` and made from the list when a module imports it, so a module sees what was
+  given when it loaded, and one that imports a name taken away fails to load with the name. Each gift has a flag
+  every function, method and constructor of it checks: what JS holds of a gift taken away throws `<name> was
+  removed`.
+- **The registry** (`registry.rs`): names with one owner each (the app, a module `load`ed, a plugin), and the
+  extension points the app opens to many, their entries in order. A lurq signal says when it changed. A plugin
+  registers under `<name>.` and in its granted points, and sees only those; another owner's name is refused with who
+  owns it.
+- **By name** (`named.rs`). `<Dynamic name fallback ..props>` in JSX and `Js::named(name)` in Rust are a Rust
+  component that renders what is registered there now: a JS component of any engine (keyed by the registering, so a
+  new one mounts anew) with its props copied as `Prop`s, or a Rust component the app gives; its fallback while
+  nothing is. `registry.component(name)` is the JS function itself where it is of the same engine, and one component
+  over `Dynamic` otherwise (the same one each time, so a render keeps it); `registry.list(point)` the same for each
+  entry. Removing a name shows the fallback, which unmounts what was there (its `onUnmounted` runs).
+- **`JsRuntimeHandle`**, answered by `Runtime::install`: `function`, `object`, `class`, `component`, `unregister`,
+  `extension_point`, `on_plugin_error`, `load`, `load_source`, `load_with`, `load_source_with`, `unload`. On the UI
+  thread it acts at once (a load answers its error); from another, it is queued on a thread timeout of the UI thread,
+  which wakes its loop (a load's error is logged).
+- **Loading.** A module loaded trusted runs in the app's engine under a name of its own (`notes.tsx?load=3`), so
+  loading it again runs it again; what it registers while it runs is its, and goes with it. A plugin's engine starts
+  with its own module folder (the file's) or its source, what it was granted of `"app"` (installed then, and when the
+  app gives a granted name later), the registry's rules, `fetch` limited to its hosts (or none), the contexts granted,
+  QuickJS's memory limit, and an interrupt handler that stops a call past its time limit (each entry into its engine
+  sets the deadline).
+- **Failures.** A plugin's component that throws, a call stopped by its time limit, an allocation past its memory, or
+  a plugin that does not load is drawn as §3.8 says (the error box, or its `ErrorBoundary`) and told to
+  `on_plugin_error` with the plugin's name, which may unload it; the app goes on.
+- **Unloading.** What it registered goes, and a trusted module's timers; a plugin's scheduler is cleared at once and its engine dropped with its last
+  mounted component (each engine counts its JS components), and with it every value, timer and future of it.
+- **Found while building it:** lurq reused a JS component in place when another component function came to the same
+  place (an extension point's list after one entry left), keeping the old instance. A JS component's element is now
+  keyed by its function (an id `internals.js` keeps in a `WeakMap`), so another function there is mounted anew, as
+  React does.
+- Example `plugins`: a Rust app whose toolbar (JS, the app's own) lists `toolbar.button`; the `clock` plugin adds a
+  button that saves into the app's `notes` and a face the app places with `Js::named("clock.face")`; the `spin` plugin
+  adds a button that loops forever, its time limit stops the call, and `on_plugin_error` unloads it.
+
+- **A trusted module's timers.** A timer or a frame JS sets while a module `load` ran is that module's, and so is one
+  set by such a timer's callback (it runs as the module); unloading the module drops them with what it registered.
 

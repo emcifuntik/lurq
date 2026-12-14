@@ -30,6 +30,19 @@
 //!
 //! An app in JS alone is [`App`] (feature `app`, on by default).
 //!
+//! # While the app runs
+//!
+//! [`Runtime::install`] answers a [`JsRuntimeHandle`], `Clone`, `Send` and `Sync`: it gives and takes away functions,
+//! objects, classes and components, opens extension points, and loads and unloads modules and plugins, from any
+//! thread. JS registers components by name (`register("notes.panel", Panel)` from `"lurq"`), and finds them with
+//! `<Dynamic name>`, `registry.component(name)` and `registry.list(point)`; Rust with [`Js::named`]. A name has one
+//! owner; an extension point the app opened takes every owner's.
+//!
+//! A [`Plugin`] runs in a QuickJS runtime of its own: it imports what it was granted of `"app"`, registers under its
+//! own name and in the points granted to it, fetches from its hosts alone, and is held to its memory and time limits.
+//! What it throws is drawn in its components' places and told to the app ([`JsRuntimeHandle::on_plugin_error`]);
+//! unloading it unmounts its components and drops its runtime.
+//!
 //! # Pictures, videos and sounds
 //!
 //! `<Picture src>`, `<VideoPlayer src>`, `<Video src>` (the player without its controls) and `<AudioPlayer src>`

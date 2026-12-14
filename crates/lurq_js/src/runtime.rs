@@ -803,7 +803,12 @@ pub(crate) fn unload(module: u64) {
   };
   let Some(registry) = registry() else { return };
   match engine {
-    None => registry.remove_owner(&crate::registry::Owner::Module(module)),
+    None => {
+      registry.remove_owner(&crate::registry::Owner::Module(module));
+      if let Some(main) = engine_of(MAIN) {
+        main.scheduler.clear_module(module);
+      }
+    }
     Some(engine) => {
       registry.remove_owner(&crate::registry::Owner::Plugin(engine));
       let Some(found) = engine_of(engine) else { return };
@@ -862,14 +867,24 @@ pub(crate) fn owner_of(engine: u32) -> crate::registry::Owner {
 
 /// Runs `f` as the module `module` loading.
 pub(crate) fn loading<R>(module: u64, f: impl FnOnce() -> R) -> R {
+  as_module(Some(module), f)
+}
+
+/// Runs `f` as the module `module`, or as none: what it registers and the timers it sets are the module's.
+pub(crate) fn as_module<R>(module: Option<u64>, f: impl FnOnce() -> R) -> R {
   struct Restore(Option<u64>);
   impl Drop for Restore {
     fn drop(&mut self) {
       LOADING.with(|loading| loading.set(self.0));
     }
   }
-  let _restore = Restore(LOADING.with(|loading| loading.replace(Some(module))));
+  let _restore = Restore(LOADING.with(|loading| loading.replace(module)));
   f()
+}
+
+/// The module `load` ran whose JS runs now, if any.
+pub(crate) fn current_module() -> Option<u64> {
+  LOADING.with(Cell::get)
 }
 
 fn current_id() -> Option<u32> {

@@ -305,7 +305,10 @@ mod plugins {
     }
   }
 
-  fn app() -> (Screen, Arc<Mutex<Vec<String>>>, Arc<Mutex<Vec<String>>>) {
+  type Said = Arc<Mutex<Vec<String>>>;
+
+  /// The app's screen, what its notes saved, and what it heard of its plugins.
+  fn app() -> (Screen, Said, Said) {
     let saved: Arc<Mutex<Vec<String>>> = Arc::default();
     let screen = Screen::show(
       Runtime::new()
@@ -524,4 +527,47 @@ fn a_module_loaded_again_runs_again() {
   js.load("counter.ts").unwrap();
   screen.pass();
   assert_eq!(screen.take(), ["ran", "ran"]);
+}
+
+#[test]
+fn an_unloaded_module_takes_its_timers_with_it() {
+  let mut screen = Screen::show(
+    Runtime::new(),
+    r#"
+      import { Text } from "lurq"
+      export function Screen() { return <Text>screen</Text> }
+    "#,
+  );
+  let js = screen.js.clone();
+  let ticking = js
+    .load_source(
+      "ticking",
+      r#"
+        setInterval(() => console.log("tick"), 5)
+        setTimeout(() => setInterval(() => console.log("tock"), 5), 1)
+        requestAnimationFrame(function again() { requestAnimationFrame(again) })
+      "#,
+    )
+    .unwrap();
+  let started = Instant::now();
+  while started.elapsed() < Duration::from_millis(40) {
+    screen.pass();
+    std::thread::sleep(Duration::from_millis(5));
+  }
+  let lines = screen.take();
+  assert!(
+    lines.contains(&"tick".to_owned()) && lines.contains(&"tock".to_owned()),
+    "{lines:?}"
+  );
+  js.unload(&ticking);
+  let started = Instant::now();
+  while started.elapsed() < Duration::from_millis(40) {
+    screen.pass();
+    std::thread::sleep(Duration::from_millis(5));
+  }
+  assert_eq!(
+    screen.take(),
+    Vec::<String>::new(),
+    "its timers, and the one a timer of it set, went with it"
+  );
 }

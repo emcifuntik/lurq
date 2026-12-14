@@ -129,3 +129,46 @@ fn the_notes_panel_draws() {
   no_error_box(&texts);
   assert!(texts.iter().any(|text| text == "0 notes in the Rust Db"), "{texts:?}");
 }
+
+/// The plugins example's notes, as its plugins reach them.
+#[derive(Clone)]
+struct PluginNotes;
+
+#[lurq_js::methods]
+impl PluginNotes {
+  fn save(&self, _text: String) {}
+}
+
+#[test]
+fn the_plugins_toolbar_lists_both_plugins_buttons() {
+  let mut app = App::new();
+  let js = Runtime::new()
+    .modules(format!("{EXAMPLES}/plugins"))
+    .object("notes", PluginNotes)
+    .install(&mut app);
+  js.extension_point("toolbar.button");
+  for name in ["clock", "spin"] {
+    js.load_with(
+      format!("plugins/{name}.tsx"),
+      lurq_js::Plugin::new(name)
+        .grant_object("notes")
+        .grant_extension_point("toolbar.button"),
+    )
+    .unwrap_or_else(|error| panic!("{name}: {error}"));
+  }
+  let mut tree = Tree::new();
+  tree.mount_root::<Root>(&mut app, ("toolbar.tsx", "Toolbar"));
+  tree.pass_headless(&mut app);
+  tree.pass_headless(&mut app);
+  let texts: Vec<String> = tree
+    .painted_quads()
+    .into_iter()
+    .filter_map(|quad| match quad.content {
+      QuadContent::Text { text, .. } => Some(text),
+      _ => None,
+    })
+    .collect();
+  no_error_box(&texts);
+  assert!(texts.contains(&"Clock 0".to_owned()), "{texts:?}");
+  assert!(texts.contains(&"Spin forever".to_owned()), "{texts:?}");
+}

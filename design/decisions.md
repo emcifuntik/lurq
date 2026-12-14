@@ -46,7 +46,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Why.** Plugins and panels that come and go need names that are not known when the app starts, and code from
   outside the app must not reach what the app did not give it nor hang the app. QuickJS limits memory and
   interrupts per runtime, so isolation with limits is a runtime per plugin.
-- **State.** Planned: [js-bindings.md](js-bindings.md) §4.6, stage 6.
+- **State.** Built on `feat/js` (2026-12-15): [js-bindings.md](js-bindings.md) §16. One runtime for the app and a
+  runtime of its own for every plugin, as the plan said (Ivan, 2026-12-14: "Так, починай" on those defaults).
 
 ### JavaScript components go into Rust apps
 

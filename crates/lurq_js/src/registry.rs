@@ -71,7 +71,7 @@ pub(crate) fn describe(owner: &Owner) -> String {
   match owner {
     Owner::App => "the app".into(),
     Owner::Module(id) => format!("module #{id}"),
-    Owner::Plugin(engine) => crate::runtime::plugin_name(*engine).map_or_else(|| "a plugin".into(), |name| name),
+    Owner::Plugin(engine) => crate::runtime::plugin_name(*engine).unwrap_or_else(|| "a plugin".into()),
   }
 }
 

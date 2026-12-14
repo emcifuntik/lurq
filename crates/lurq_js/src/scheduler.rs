@@ -56,7 +56,12 @@ struct TimerEntry {
   arguments: Vec<Handle>,
   /// The component whose JS set it.
   owner: Option<Owner>,
+  /// The module `load` ran that set it: it goes when the module is unloaded.
+  module: Option<u64>,
 }
+
+/// A frame asked for: its id, its callback, the component and the module whose JS asked.
+type Frame = (u64, Handle, Option<Owner>, Option<u64>);
 
 /// The scheduler of one engine, made on the UI thread.
 pub(crate) struct Scheduler {
@@ -67,7 +72,7 @@ pub(crate) struct Scheduler {
   next_timer: Cell<u64>,
   /// What the timeout is armed for: the earliest timer when it was.
   armed_for: Cell<Option<Instant>>,
-  frames: RefCell<Vec<(u64, Handle, Option<Owner>)>>,
+  frames: RefCell<Vec<Frame>>,
   next_frame: Cell<u64>,
   tasks: RefCell<HashMap<u64, Task>>,
   next_task: Cell<u64>,
@@ -110,6 +115,7 @@ impl Scheduler {
         every: every.then_some(delay),
         arguments,
         owner: crate::owner::current(),
+        module: runtime::current_module(),
       },
     );
     self.deadlines.borrow_mut().insert(id, at);
@@ -140,13 +146,32 @@ impl Scheduler {
   pub(crate) fn request_frame(&self, callback: Handle) -> u64 {
     let id = self.next_frame.get() + 1;
     self.next_frame.set(id);
-    self.frames.borrow_mut().push((id, callback, crate::owner::current()));
+    self
+      .frames
+      .borrow_mut()
+      .push((id, callback, crate::owner::current(), runtime::current_module()));
     self.inbox.frame.start();
     id
   }
 
   pub(crate) fn cancel_frame(&self, id: u64) {
     self.frames.borrow_mut().retain(|(frame, ..)| *frame != id);
+  }
+
+  /// Drops the timers and frames the module `module` set: what goes when it is unloaded.
+  pub(crate) fn clear_module(&self, module: u64) {
+    let gone: Vec<(Instant, u64)> = self
+      .timers
+      .borrow()
+      .iter()
+      .filter(|(_, entry)| entry.module == Some(module))
+      .map(|(key, _)| *key)
+      .collect();
+    for key in gone {
+      self.timers.borrow_mut().remove(&key);
+      self.deadlines.borrow_mut().remove(&key.1);
+    }
+    self.frames.borrow_mut().retain(|(.., set_by)| *set_by != Some(module));
   }
 
   /// Runs a Rust future on the UI thread, polled whenever it is woken.
@@ -236,6 +261,7 @@ fn turn(id: u32) {
       every,
       arguments,
       owner,
+      module,
     } = entry;
     if let Some(every) = every {
       // Before it runs, so that it can clear itself. A late interval skips what it missed.
@@ -249,10 +275,14 @@ fn turn(id: u32) {
           every: Some(every),
           arguments: arguments.clone(),
           owner: owner.clone(),
+          module,
         },
       );
     }
-    crate::globals::call_logged("a timer", &callback, &arguments, owner.as_ref());
+    // As the module that set it: a timer it sets is its too.
+    runtime::as_module(module, || {
+      crate::globals::call_logged("a timer", &callback, &arguments, owner.as_ref())
+    });
   }
   scheduler.rearm();
 }
@@ -266,8 +296,10 @@ fn frame(id: u32) -> bool {
   if frames.is_empty() {
     return false;
   }
-  for (_, callback, owner) in frames {
-    crate::globals::call_with_now("requestAnimationFrame", &callback, owner.as_ref());
+  for (_, callback, owner, module) in frames {
+    runtime::as_module(module, || {
+      crate::globals::call_with_now("requestAnimationFrame", &callback, owner.as_ref())
+    });
   }
   !engine.scheduler.frames.borrow().is_empty()
 }
