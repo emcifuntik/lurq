@@ -378,3 +378,34 @@ fn a_leading_element_that_does_not_shrink_keeps_its_width() {
   });
   assert_eq!(stage.bounds("leading").2, 120.0);
 }
+
+#[test]
+fn the_icon_before_the_tabs_keeps_its_room_in_a_bar_short_of_it() {
+  // How far after the icon's end the tabs start, in a bar `width` wide whose tabs want 400.
+  let after_icon = |platform: WindowPlatform, width: f32| {
+    let mut stage = Stage::in_app(App::new(), move |_| -> Element {
+      let tabs = Rect::new(400.0, 32.0).flex_shrink(1.0).min_width(0.0).id("tabs");
+      Column::new()
+        .width(width)
+        .child(WindowChrome::new().platform(platform).tabs(tabs).id("bar"))
+        .into()
+    });
+    stage.tree.resize(900, 300);
+    stage
+      .tree
+      .set_layout_constraints_override(Some(Constraints::loose(Size::new(900.0, 300.0))));
+    stage.pass();
+    let (icon, _, icon_width, _) = stage.bounds("bar-icon");
+    assert_eq!(icon_width, 16.0, "{platform:?} at {width}: the icon whole");
+    stage.bounds("tabs").0 - (icon + icon_width)
+  };
+  // The platforms whose bar with tabs shows the icon. The tabs give way, and the icon is as far from them as in
+  // a bar with room for both: the row it is in is no narrower than it.
+  for platform in [WindowPlatform::Windows, WindowPlatform::Kde] {
+    let roomy = after_icon(platform, 800.0);
+    assert!(roomy >= 8.0, "{platform:?}: apart from the tabs, {roomy}");
+    for width in [326.0, 256.0] {
+      assert_eq!(after_icon(platform, width), roomy, "{platform:?} at {width}");
+    }
+  }
+}

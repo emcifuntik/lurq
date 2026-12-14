@@ -4564,6 +4564,9 @@ impl Node {
     self
   }
 
+  /// Called as the focus comes into the element from outside it: to the element itself, or to something in it. The
+  /// element that takes the focus and every element it is in hear it, the outermost first, however the focus moved:
+  /// Tab, a press, the app's request. While the focus moves between two things in the element it hears nothing.
   pub fn on_focus(mut self, f: impl IntoVoidEventHandler) -> Self {
     self.events.on_focus.push(f.into_void_event_handler());
     self
@@ -4575,6 +4578,10 @@ impl Node {
     self
   }
 
+  /// Called as the focus leaves the element for something outside it, or for nothing: from the element itself, or
+  /// from something in it. Every element that heard the focus come hears it leave, the innermost first, however it
+  /// left: Tab, a press elsewhere, the app's request, or what had it taken out of the tree. What an open overlay
+  /// holds is in its own layer, outside the element that declared it.
   pub fn on_blur(mut self, f: impl IntoVoidEventHandler) -> Self {
     self.events.on_blur.push(f.into_void_event_handler());
     self

@@ -3,14 +3,14 @@
 
 use std::sync::Arc;
 
-use super::{Tree, clamp_overlay_position, find_node_by_id, overlay_position, resolve_overlay_collision};
+use super::{FocusTarget, Tree, clamp_overlay_position, find_node_by_id, overlay_position, resolve_overlay_collision};
 use crate::{
   app::{
     ctx::{CollisionStrategy, Placement},
     events::{MouseButton, MouseEvent},
     theme::Theme,
   },
-  core::ElementRect,
+  core::{ElementRect, NodeId},
   layout::{Alignment, Size, layout_kind::Justify, layout_result::LayoutResult},
   node::{
     EventHandler, HitTestBehavior, Node, NodeUpdate, SelectAdornmentState, SelectCheckmarkPosition, SelectPartStyle,
@@ -55,13 +55,32 @@ pub(super) fn build_select_menu(
 ) -> SelectLayers {
   let style = state.style();
   let labels = state.labels();
-  // A group's separator and label are rows of their own: where each option's row is among them.
+  // The row over the options, which is typed in, and the options what is typed leaves out.
+  let search = state.search_row();
+  let hidden = state.hidden();
+  let is_hidden = |index: usize| hidden.get(index).copied().unwrap_or(false);
+  let shown: Vec<usize> = (0..labels.len()).filter(|index| !is_hidden(*index)).collect();
+  // The corners of the list are those of its first and last option: not of an option under the search row.
+  let edges = |index: usize| Edges {
+    first: search.is_none() && shown.first() == Some(&index),
+    last: shown.last() == Some(&index),
+  };
+  // A group's separator and label are rows of their own: where each option's row is among them, where it has one.
   let mut rows = Vec::with_capacity(labels.len());
-  let mut positions = Vec::with_capacity(labels.len());
+  let mut positions = vec![None; labels.len()];
   // What the row before is: an option is that far from an option before it, and from its group's label.
   let mut before = Before::Nothing;
+  // The group whose first option is not come to yet: its label is over the first of its options the list shows, and
+  // nowhere while it shows none of them.
+  let mut starting = None;
   for (index, label) in labels.iter().enumerate() {
     if let Some(group) = state.group(index) {
+      starting = Some(group);
+    }
+    if is_hidden(index) {
+      continue;
+    }
+    if let Some(group) = starting.take() {
       if !rows.is_empty() {
         rows.push(separator_row(&style));
         before = Before::Nothing;
@@ -79,17 +98,17 @@ pub(super) fn build_select_menu(
     if gap > 0.0 {
       rows.push(gap_row(gap));
     }
-    positions.push(rows.len());
-    rows.push(option_row(state, &style, index, label, labels.len(), false, measure));
+    positions[index] = Some(rows.len());
+    rows.push(option_row(state, &style, index, label, edges(index), false, measure));
     before = Before::Option;
   }
   // A list as wide as its longest option: each option as wide as what it holds, with the room of a mark, in the
-  // menu's own padding and border.
+  // menu's own padding and border. Of every option, shown or not: the list keeps its width while it is typed in.
   let fitted = style.menu_fits_options.then(|| {
     let options = labels
       .iter()
       .enumerate()
-      .map(|(index, label)| option_row(state, &style, index, label, labels.len(), true, measure))
+      .map(|(index, label)| option_row(state, &style, index, label, Edges::default(), true, measure))
       .collect();
     let probe = Node::column(0.0, Alignment::Start, options).apply_select_part(&style.menu);
     measure(&probe).size.width.ceil()
@@ -112,14 +131,36 @@ pub(super) fn build_select_menu(
     .unwrap_or(bounds.width)
     .max(style.min_menu_width)
     .min(viewport.width.max(0.0));
-  let mut menu = crate::node::dsl::scroll_vertical(list)
-    .with_scroll_state(state.menu_scroll())
-    .apply_select_part(&menu_part)
-    .width(Dimension::Px(width))
-    .max_height(Dimension::Px(style.max_menu_height));
+  let mut scrolled = crate::node::dsl::scroll_vertical(list).with_scroll_state(state.menu_scroll());
   if let Some(scrollbar) = &style.menu_scrollbar {
-    menu = menu.scrollbar(scrollbar.clone());
+    scrolled = scrolled.scrollbar(scrollbar.clone());
   }
+  let searched = search.is_some();
+  let mut menu = match search {
+    None => scrolled
+      .apply_select_part(&menu_part)
+      .width(Dimension::Px(width))
+      .max_height(Dimension::Px(style.max_menu_height)),
+    // The search row stays over the options, which scroll under it in what is left of the list's height: the panel
+    // is the two, one under another.
+    Some(row) => {
+      let row = row.into_node().width(Dimension::Pct(100.0)).flex_shrink(0.0);
+      let panel = |row: Node, options: Node| {
+        Node::column(0.0, Alignment::Start, vec![row, options])
+          .apply_select_part(&menu_part)
+          .width(Dimension::Px(width))
+      };
+      let taken = measure(&panel(
+        row.clone_for_reuse(),
+        Node::column(0.0, Alignment::Start, Vec::new()),
+      ))
+      .size
+      .height;
+      let left = (style.max_menu_height - taken).max(0.0);
+      let options = scrolled.width(Dimension::Pct(100.0)).max_height(Dimension::Px(left));
+      panel(row, options)
+    }
+  };
   menu.set_tag_name("SelectMenu");
   menu.set_synthetic_role(SyntheticNodeRole::SelectMenu);
   // To what reads the tree, a listbox, which says which of its options the keys are on.
@@ -129,8 +170,14 @@ pub(super) fn build_select_menu(
   }
 
   let measured = measure(&menu);
+  // What scrolls, and how far under the list's top it is: the list itself, or what is under its search row.
+  let (scroller, scroller_top) = match measured.children.get(1).filter(|_| searched) {
+    Some(options) => (&*options.result, options.offset.y),
+    None => (&measured, 0.0),
+  };
+  let row_of = |index: usize| positions.get(index).copied().flatten();
   if let Some(index) = state.take_reveal()
-    && let Some((start, end)) = positions.get(index).and_then(|row| option_extent(&measured, *row))
+    && let Some((start, end)) = row_of(index).and_then(|row| option_extent(scroller, row))
   {
     state.menu_scroll().reveal_y_pending(start, end);
   }
@@ -164,14 +211,13 @@ pub(super) fn build_select_menu(
     OptionTip::Waits(at) => (None, Some(at)),
     OptionTip::Shown(index, text) => {
       // The row as the list shows it: where it is in what scrolls, less how far that is scrolled.
-      let list_top = measured.children.first().map_or(0.0, |list| list.offset.y);
+      let list_top = scroller_top + scroller.children.first().map_or(0.0, |list| list.offset.y);
       let scrolled = state.menu_scroll().scroll_y();
-      let row = positions
-        .get(index)
-        .and_then(|row| option_extent(&measured, *row))
+      let row = row_of(index)
+        .and_then(|row| option_extent(scroller, row))
         .map(|(start, end)| (y + list_top + start - scrolled, y + list_top + end - scrolled))
         // A row scrolled out of the list has no tooltip beside it.
-        .filter(|(top, bottom)| *bottom > y && *top < y + overlay_size.height);
+        .filter(|(top, bottom)| *bottom > y + scroller_top && *top < y + overlay_size.height);
       let tip = row.map(|(top, bottom)| {
         let theme = theme
           .cloned()
@@ -247,6 +293,13 @@ fn option_tip(
   tip
 }
 
+/// Whether an option is the first or the last row of its list: its corners there are the list's.
+#[derive(Clone, Copy, Default)]
+struct Edges {
+  first: bool,
+  last: bool,
+}
+
 /// What stands over a row of the list.
 #[derive(Clone, Copy)]
 enum Before {
@@ -267,9 +320,9 @@ fn gap_row(gap: f32) -> Node {
   row
 }
 
-/// The vertical extent of the menu's row `index` in its scroll content.
-fn option_extent(menu: &LayoutResult, index: usize) -> Option<(f32, f32)> {
-  let list = menu.children.first()?;
+/// The vertical extent of row `index` of what `scroller`, the list's scroll container, scrolls.
+fn option_extent(scroller: &LayoutResult, index: usize) -> Option<(f32, f32)> {
+  let list = scroller.children.first()?;
   let row = list.result.children.get(index)?;
   Some((row.offset.y, row.offset.y + row.result.size.height))
 }
@@ -317,7 +370,7 @@ fn option_row(
   style: &SelectStyle,
   index: usize,
   label: &str,
-  count: usize,
+  edges: Edges,
   // The row as wide as what it holds and with the room of a mark, to be measured: not one of the menu's rows.
   probe: bool,
   measure: &mut dyn FnMut(&Node) -> LayoutResult,
@@ -329,7 +382,7 @@ fn option_row(
     disabled: state.is_disabled(index),
   };
   let mut part = style.resolved_option(option);
-  apply_select_menu_edge_radius(&mut part, &style.menu, index, count);
+  apply_select_menu_edge_radius(&mut part, &style.menu, edges);
 
   let adornment = SelectAdornmentState {
     selected: option.selected,
@@ -578,16 +631,15 @@ fn hover_style(hovered: &SelectPartStyle) -> Style {
   style
 }
 
-fn apply_select_menu_edge_radius(part: &mut SelectPartStyle, menu: &SelectPartStyle, index: usize, count: usize) {
-  if count == 0 || part.border_radius.is_some() {
+fn apply_select_menu_edge_radius(part: &mut SelectPartStyle, menu: &SelectPartStyle, edges: Edges) {
+  if part.border_radius.is_some() {
     return;
   }
   let Some(menu_radius) = menu.border_radius else {
     return;
   };
   let zero = RadiusValue::Px(0.0);
-  let first = index == 0;
-  let last = index + 1 == count;
+  let Edges { first, last } = edges;
   part.border_radius = Some(ThemedBorderRadius::new(
     if first { menu_radius.top_left } else { zero },
     if first { menu_radius.top_right } else { zero },
@@ -622,7 +674,140 @@ impl SelectKey<'_> {
   }
 }
 
+/// The search row of an open list that has the focus the list gave it.
+#[derive(Clone, Copy)]
+pub(super) struct SearchFocus {
+  /// The select whose list it is.
+  select: NodeId,
+  /// The row's text input, which has the focus.
+  input: NodeId,
+  /// What had the focus as the list opened, which has it again as the list closes: the select, most often.
+  back: Option<FocusTarget>,
+}
+
 impl Tree {
+  /// What the focus goes back to in this pass from the search row of a list that is open no more: what had it as
+  /// the list opened, or the select. `None` while the list is open, and where the focus left the row by itself: a
+  /// press outside that went on to what it landed on, Tab.
+  pub(super) fn closed_select_search(&mut self) -> Option<FocusTarget> {
+    let held = self.select_search?;
+    if self.select_searches.iter().any(|(select, _)| *select == held.select) {
+      return None;
+    }
+    self.select_search = None;
+    if self.focused_node != Some(held.input) {
+      return None;
+    }
+    Some(self.select_search_back(held))
+  }
+
+  /// What the focus goes back to from the search row `held`: what had it as the list opened, where that is still
+  /// in the tree, else the select.
+  fn select_search_back(&self, held: SearchFocus) -> FocusTarget {
+    let select = FocusTarget {
+      input_id: held.select,
+      event_id: held.select,
+    };
+    let in_tree = |back: &FocusTarget| {
+      self
+        .root
+        .as_ref()
+        .is_some_and(|root| super::find_path_by_id(root, back.input_id).is_some())
+    };
+    held.back.filter(in_tree).unwrap_or(select)
+  }
+
+  /// Moves the focus for the lists with a search row: back to `back` from a row whose list closed in this pass,
+  /// and into the row of a list that opened in it, or whose select has the focus. The row keeps it while the list
+  /// is open.
+  pub(super) fn sync_select_search_focus(&mut self, back: Option<FocusTarget>) {
+    if let Some(back) = back {
+      // Let go of by the list as it began to leave, or still on a node that is gone.
+      if self.focused_node.is_some() {
+        self.blur_focus();
+      }
+      self.focus_node(back);
+    }
+    for (select, input) in self.select_searches.clone() {
+      let Some(target) = self
+        .root
+        .as_ref()
+        .and_then(|root| super::focus_target_of_ref(root, &input))
+      else {
+        continue;
+      };
+      let opened = self.select_searches_opened.contains(&select);
+      let had = self
+        .focused_node
+        .zip(self.focused_event_node)
+        .map(|(input_id, event_id)| FocusTarget { input_id, event_id });
+      if self.focused_node == Some(target.input_id) {
+        // In the row already, by a press on it: its keys are the list's from now.
+        if !self.select_search.is_some_and(|held| held.input == target.input_id) {
+          self.select_search = Some(SearchFocus {
+            select,
+            input: target.input_id,
+            back: None,
+          });
+        }
+      } else if opened || self.focused_node == Some(select) {
+        self.focus_node(target);
+        if self.focused_node == Some(target.input_id) {
+          self.select_search = Some(SearchFocus {
+            select,
+            input: target.input_id,
+            back: had,
+          });
+        }
+      }
+    }
+    self.select_searches_opened.clear();
+  }
+
+  /// A key pressed while the search row of an open list has the focus: Down and Up move the highlight, Enter
+  /// chooses the highlighted option, Escape closes the list, and Tab closes it and is not taken, so that it goes
+  /// on from the select. The other keys are the row's text input's. `None` where no such row has the focus.
+  fn dispatch_select_search_key(&mut self, key: SelectKey<'_>) -> Option<bool> {
+    let held = self
+      .select_search
+      .filter(|held| self.focused_node == Some(held.input))?;
+    let state = match find_node_by_id(self.root.as_ref()?, held.select)?.node_kind() {
+      NodeKind::Select { state } => state.clone(),
+      _ => return None,
+    };
+    if !state.is_open() {
+      return None;
+    }
+    if key.is("Tab") {
+      state.set_open(false);
+      self.select_search = None;
+      // Tab goes on from the select, as it does from a list with no search row: from what had the focus as the
+      // list opened, where the select takes none.
+      self.focus_node(self.select_search_back(held));
+      if self.focused_node == Some(held.input) {
+        self.blur_focus();
+      }
+      self.needs_redraw = true;
+      return Some(false);
+    }
+    // A key of a shortcut or of a composition is the input's.
+    if key.ctrl || key.meta || self.is_composing() {
+      return Some(false);
+    }
+    if key.is("Escape") || (key.is("ArrowUp") && key.alt) {
+      state.set_open(false);
+    } else if key.is("ArrowDown") {
+      state.move_highlight(1);
+    } else if key.is("ArrowUp") {
+      state.move_highlight(-1);
+    } else if key.is("Enter") {
+      state.activate();
+    } else {
+      return Some(false);
+    }
+    Some(true)
+  }
+
   /// Keyboard defaults of a focused select. Closed: ArrowDown, ArrowUp
   /// (with or without Alt), Enter and Space open it with the selected option
   /// highlighted. Open: arrows move the highlight over enabled options,
@@ -631,6 +816,9 @@ impl Tree {
   /// on the select throughout, but for Tab, which goes on from it as it does
   /// from a closed select, as Tab in an open menu goes on from its trigger.
   pub(super) fn dispatch_select_key(&mut self, key: SelectKey<'_>) -> bool {
+    if let Some(taken) = self.dispatch_select_search_key(key) {
+      return taken;
+    }
     let Some(focused) = self.focused_node else {
       return false;
     };

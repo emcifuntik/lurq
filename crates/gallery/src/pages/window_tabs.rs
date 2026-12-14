@@ -189,6 +189,7 @@ pub struct WindowTabsPage {
   list_shortcut: Signal<bool>,
   fit: Signal<bool>,
   tab_stop: Signal<bool>,
+  title_tooltip: Signal<bool>,
   many: Files,
   app: Files,
   all: Files,
@@ -224,6 +225,7 @@ impl WindowTabsPage {
     let (disabled_tab, long) = (self.disabled_tab.get(), self.long.get());
     let (home, marks, capped) = (self.home.get(), self.marks.get(), self.capped.get());
     let (after_label, tab_stop) = (self.after_label.get(), self.tab_stop.get());
+    let title_tooltip = self.title_tooltip.get();
     let overflow_index = self.overflow.get();
     let overflow = overflow_at(overflow_index);
     let listed = overflow.lists();
@@ -284,7 +286,8 @@ impl WindowTabsPage {
           .menu(menu)
           .list_shortcut(list_shortcut)
           .dirty_mark(dirty_mark)
-          .tab_stop(tab_stop);
+          .tab_stop(tab_stop)
+          .title_tooltip_when_cut(title_tooltip);
         if add {
           strip = strip.on_add(|| {});
         }
@@ -312,6 +315,7 @@ impl WindowTabsPage {
       .list_shortcut(list_shortcut)
       .dirty_mark(dirty_mark)
       .tab_stop(tab_stop)
+      .title_tooltip_when_cut(title_tooltip)
       .force(self.playground.forced())
       .on_change(move |file| on_change.0(format!("on_change({file})")))
       .on_close(move |file| {
@@ -386,6 +390,9 @@ impl WindowTabsPage {
     }
     if !tab_stop {
       code.push("    .tab_stop(false)".to_owned());
+    }
+    if !title_tooltip {
+      code.push("    .title_tooltip_when_cut(false)".to_owned());
     }
     if !shortcuts {
       code.push("    .shortcuts(false)".to_owned());
@@ -527,6 +534,7 @@ impl WindowTabsPage {
           flag("list_shortcut", &self.list_shortcut),
           flag("dirty_mark: AfterLabel", &self.after_label),
           flag("tab_stop", &self.tab_stop),
+          flag("title_tooltip_when_cut", &self.title_tooltip),
           flag("shortcuts", &self.shortcuts),
           flag("disabled", &self.disabled),
         ],
@@ -565,6 +573,7 @@ impl Component for WindowTabsPage {
       list_shortcut: ctx.signal(false),
       fit: ctx.signal(false),
       tab_stop: ctx.signal(true),
+      title_tooltip: ctx.signal(true),
       many: Files {
         open: ctx.signal((0..9).collect()),
         selected: ctx.signal(4),
@@ -739,6 +748,28 @@ impl Component for WindowTabsPage {
       // hang from the tabs.
       .child(lurq::ui::Button::new("Show every open tab").on_click(move |_| listed.set(true)));
 
+    // Titles longer than their tabs: each says itself whole in a tooltip while it is cut, the second in the words
+    // the app gave it, and the short one, which is whole, says nothing.
+    let cut = window(
+      WindowTabs::controlled(
+        0,
+        [
+          WindowTab::new(0, "Fix the select's search row in a narrow list")
+            .max_width(150.0)
+            .id("tab-cut-title"),
+          WindowTab::new(1, "A shadow cascade that follows the camera")
+            .max_width(150.0)
+            .tooltip("renderer: A shadow cascade that follows the camera")
+            .id("tab-cut-words"),
+          WindowTab::new(2, "blur.rs").max_width(150.0).id("tab-whole-title"),
+        ],
+        |_| {},
+      )
+      .label("Open pages"),
+      560.0,
+      "Rest the pointer on a tab whose title is cut",
+    );
+
     let rows = [
       (
         "value",
@@ -794,6 +825,14 @@ impl Component for WindowTabsPage {
         "",
         "The app's element after the label, in the tab's marks part: a count, a mark that something waits, with \
          its tooltip. It keeps its width; the label gives way first.",
+      ),
+      (
+        "WindowTab::tooltip",
+        "&str",
+        "",
+        "What the tab's tooltip says in place of its label while the label is cut: the whole of a title the label \
+         shortens, the page with its project. A tab of its icon alone shows these words whenever the pointer rests \
+         on it.",
       ),
       (
         "WindowTab::list_label / list_detail / list_trailing",
@@ -885,6 +924,13 @@ impl Component for WindowTabsPage {
         "the More button, 8",
         "The list of every tab stands 4 clear of that element's box (the title bar), lined up with the button, and \
          stays that far inside the window's edges, never lower than that above its bottom.",
+      ),
+      (
+        "title_tooltip_when_cut",
+        "bool",
+        "true",
+        "Whether a tab whose title is cut with an ellipsis says it whole in a tooltip under the tab, only while it \
+         is cut. false and no tab shows one, its own words neither.",
       ),
       (
         "more_tooltip",
@@ -1108,6 +1154,34 @@ impl Component for WindowTabsPage {
               "    .on_close(..)",
               "    .on_add(..)",
               "    .mount(ctx)",
+            ],
+          ),
+        ),
+        Section::new(
+          "A cut title said whole",
+          "A tab whose title ends in an ellipsis says it whole in a tooltip under the tab, after the theme's delay, \
+           and only while it is cut: the third tab, whose title is whole, shows none. The second says the words the \
+           app gave it in place of its title, the page with its project. title_tooltip_when_cut(false) turns the \
+           tooltips off.",
+          self.frame.demo(
+            5,
+            cut,
+            "WindowTab::tooltip(..)",
+            &[
+              "WindowTabs::controlled(",
+              "    0,",
+              "    [",
+              "        // Says its title whole while it is cut.",
+              "        WindowTab::new(0, \"Fix the select's search row in a narrow list\").max_width(150.0),",
+              "        // Says the app's words in place of its title.",
+              "        WindowTab::new(1, \"A shadow cascade that follows the camera\")",
+              "            .max_width(150.0)",
+              "            .tooltip(\"renderer: A shadow cascade that follows the camera\"),",
+              "        // Whole: no tooltip.",
+              "        WindowTab::new(2, \"blur.rs\").max_width(150.0),",
+              "    ],",
+              "    |page| /* the tab a person selected */,",
+              ")",
             ],
           ),
         ),

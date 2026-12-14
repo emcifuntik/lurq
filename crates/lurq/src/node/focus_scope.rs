@@ -5,7 +5,9 @@
 //! in the scope starts as `focusable(false)` is on it: none of them takes the focus, by a press, by Tab or by a
 //! request, and a press anywhere on the component leaves the focus where it was. A panel the component opens (a
 //! select's list, a date picker's calendar) is built in the scope too. A node of it that is told it takes the focus
-//! (`focusable(true)`) takes none all the same.
+//! (`focusable(true)`) takes none all the same. The one node a component builds outside its scope is one that is
+//! typed in and is there for nothing else, the search row of a searchable select's list: it takes the focus while
+//! the list is open and gives it back as the list closes.
 //!
 //! What the app handed the component as an element was built before the scope, and is as the app made it. What the
 //! app builds when the component calls it (a cell of a table, the row of a list) is called inside [`app_scope`],

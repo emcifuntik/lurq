@@ -1,6 +1,6 @@
 use std::{collections::HashMap, sync::Arc};
 
-use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping, SwashContent, Wrap};
+use cosmic_text::{Attrs, Buffer, FontSystem, Shaping, SwashContent, Wrap};
 use tiny_skia::{Pixmap, PixmapPaint};
 
 use crate::app::glyph_engine::direction::ShapeMarked;
@@ -18,7 +18,7 @@ use shape_cache::ShapeCache;
 
 use super::{CanvasError, MAX_PIXELS};
 use crate::{
-  app::glyph_engine::{FaceWeights, with_letter_spacing},
+  app::glyph_engine::{FaceWeights, text_metrics, with_letter_spacing},
   layout::text_style::{FontFeatures, FontStyle, FontWeight, TextStyle, alias_name, cosmic_family},
   node::color::Color,
 };
@@ -240,7 +240,7 @@ impl CanvasTextEngine {
     }
     #[cfg(feature = "perf_profile")]
     let _buffer = Timer::new(Stage::BufferFontShape);
-    let mut buffer = Buffer::new(&mut self.fonts, Metrics::new(font.size, font.size * 1.2));
+    let mut buffer = Buffer::new(&mut self.fonts, text_metrics(font.size, 1.2));
     buffer.set_size(None, None);
     buffer.set_wrap(Wrap::None);
     let family = self

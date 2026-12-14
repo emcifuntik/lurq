@@ -24,7 +24,7 @@ use crate::{
     theme::{BorderSize, Density, IconSize, OpacityLevel, PaletteColor, RadiusSize, Theme, TypographyStyle},
   },
   components::{self, Column, Row, ScrollVertical, SelectOption, VirtualizedList},
-  core::{Signal, SignalValue},
+  core::{ElementRef, Signal, SignalValue},
   layout::{
     Alignment,
     layout_kind::{Justify, ScrollState},
@@ -547,6 +547,8 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
           label: Arc::from(option.label()),
           label_type: option.text_patch(),
           tooltip: option.tooltip_text().cloned(),
+          // Its label is referred to where its tooltip waits for it to be cut.
+          cut: (option.tooltip_text().is_some() && option.tooltip_only_when_cut()).then(ElementRef::new),
           group: option.starts_group().map(Arc::from),
           detail: option.detail_text().cloned(),
           hint: option.hint_text().cloned(),
@@ -761,6 +763,9 @@ pub struct ListboxOption {
   label_type: Option<super::TextPatch>,
   /// What the option says in a tooltip beside it, where it has one ([`SelectOption::tooltip`]).
   tooltip: Option<Arc<str>>,
+  /// Its label as it is drawn, where its tooltip shows only while the label is cut
+  /// ([`SelectOption::tooltip_when_cut`]): what says whether the last layout cut it.
+  cut: Option<ElementRef>,
   forced: Option<Interaction>,
   pick: Option<Arc<dyn Fn(Pick) + Send + Sync>>,
   select_all: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -856,17 +861,19 @@ impl ListboxOption {
   pub fn text(&self) -> Column {
     let fill = Dimension::Pct(100.0);
     let label = self.part(ListboxPart::Label);
+    let mut line = label
+      .text_over(&self.label, self.label_type.as_ref())
+      .nowrap()
+      .text_overflow(TextOverflow::Elipsis);
+    if let Some(cut) = &self.cut {
+      line = line.ref_element(cut.clone());
+    }
     let mut text = Column::new().flex(1.0).min_width(Dimension::Px(0.0)).child(
       Column::new()
         .width(fill)
         .min_width(Dimension::Px(0.0))
         .part(&label)
-        .child(
-          label
-            .text_over(&self.label, self.label_type.as_ref())
-            .nowrap()
-            .text_overflow(TextOverflow::Elipsis),
-        ),
+        .child(line),
     );
     if let Some(detail) = &self.detail {
       let part = self.part(ListboxPart::Detail);
@@ -939,12 +946,22 @@ impl ListboxOption {
     if let Some(check) = self.check() {
       option = option.child(check);
     }
-    match self.tooltip.take() {
-      // Beside the option, as a select's list shows it: over no other option.
-      Some(text) => super::Tooltip::new(&text)
-        .placement(crate::app::ctx::Placement::Right.toward_end(super::current_direction()))
-        .declared(option),
-      None => option.into(),
+    let Some(text) = self.tooltip.take() else {
+      return option.into();
+    };
+    // Beside the option, as a select's list shows it: over no other option.
+    let tooltip =
+      super::Tooltip::new(&text).placement(crate::app::ctx::Placement::Right.toward_end(super::current_direction()));
+    match &self.cut {
+      // Only while its label is cut, as an option of a select's list told the same. It describes the option to what
+      // reads the tree either way, where it says more than the label and the option has no detail that does.
+      Some(cut) => {
+        if self.detail.is_none() && *text != *self.label {
+          option = option.describe("a11y_description", text.clone());
+        }
+        tooltip.when_cut(cut).declared(option)
+      }
+      None => tooltip.declared(option),
     }
   }
 }

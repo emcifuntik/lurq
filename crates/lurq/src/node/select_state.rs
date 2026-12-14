@@ -50,6 +50,8 @@ struct SelectInner {
   /// What each option holds besides its label, where one does: empty where none does.
   more: Vec<Option<OptionMore>>,
   disabled: Vec<bool>,
+  /// Whether the open list leaves each option out, where it leaves any out: empty where it shows them all.
+  hidden: Vec<bool>,
   /// The builders of the elements before and after each option's label.
   leading: Vec<Option<SelectAdornment>>,
   trailing: Vec<Option<SelectAdornment>>,
@@ -70,6 +72,8 @@ struct SelectInner {
   /// The row the open list draws after its options, that cannot be chosen: what it says while it has no options, or
   /// while more are loading.
   status: Option<SelectAdornment>,
+  /// The row the open list holds over its options, with the text input that is typed in.
+  search: Option<Search>,
   /// Whether its value can be read and not changed: its list does not open, and nothing is committed.
   read_only: bool,
   // Runtime state, preserved across re-renders via `copy_runtime_state_from`.
@@ -96,6 +100,17 @@ pub(crate) struct OptionMore {
   pub(crate) suffix: Option<Arc<str>>,
   pub(crate) icon: Option<crate::ui::Name>,
   pub(crate) detail_type: Option<OptionType>,
+}
+
+/// The search row of a select's list (`Select::search`).
+#[derive(Clone)]
+pub(crate) struct Search {
+  /// Builds the row: a copy of it for each pass that builds the list.
+  pub(crate) row: SelectAdornment,
+  /// What refers to the text input in it, which has the focus while the list is open.
+  pub(crate) input_ref: crate::core::ElementRef,
+  /// That input: what is typed in it is taken away as the list closes.
+  pub(crate) input: TextInputState,
 }
 
 /// The option whose tooltip waits to show, or shows.
@@ -140,16 +155,25 @@ impl SelectInner {
     index < self.labels.len() && !self.disabled.get(index).copied().unwrap_or(false)
   }
 
+  fn is_hidden(&self, index: usize) -> bool {
+    self.hidden.get(index).copied().unwrap_or(false)
+  }
+
+  /// Whether the keys can come to the option: it can be chosen, and the open list shows it.
+  fn is_reachable(&self, index: usize) -> bool {
+    self.is_enabled(index) && !self.is_hidden(index)
+  }
+
   fn first_enabled(&self) -> Option<usize> {
-    (0..self.labels.len()).find(|index| self.is_enabled(*index))
+    (0..self.labels.len()).find(|index| self.is_reachable(*index))
   }
 
   fn last_enabled(&self) -> Option<usize> {
-    (0..self.labels.len()).rev().find(|index| self.is_enabled(*index))
+    (0..self.labels.len()).rev().find(|index| self.is_reachable(*index))
   }
 
   fn first_selected_enabled(&self) -> Option<usize> {
-    self.selected.iter().copied().find(|index| self.is_enabled(*index))
+    self.selected.iter().copied().find(|index| self.is_reachable(*index))
   }
 
   /// Where the highlight goes when a key moves it from nowhere: the selected
@@ -177,7 +201,7 @@ impl SelectInner {
       if probe < 0 || probe >= count {
         break;
       }
-      if self.is_enabled(probe as usize) {
+      if self.is_reachable(probe as usize) {
         current = probe as usize;
         remaining -= 1;
       }
@@ -228,6 +252,7 @@ impl SelectState {
         tip_labels: Vec::new(),
         more: Vec::new(),
         disabled: Vec::new(),
+        hidden: Vec::new(),
         leading: Vec::new(),
         trailing: Vec::new(),
         selected: Vec::new(),
@@ -240,6 +265,7 @@ impl SelectState {
         combobox: None,
         free_text: false,
         status: None,
+        search: None,
         read_only: false,
         open: false,
         highlighted: None,
@@ -304,6 +330,32 @@ impl SelectState {
 
   pub(crate) fn set_disabled(&self, disabled: Vec<bool>) {
     self.inner.lock().unwrap().disabled = disabled;
+  }
+
+  /// Which options the open list leaves out (`SelectOption::hidden`); empty where it shows them all.
+  pub(crate) fn set_hidden(&self, hidden: Vec<bool>) {
+    self.inner.lock().unwrap().hidden = hidden;
+  }
+
+  /// Which options the open list leaves out, by their index: empty where it shows them all.
+  pub(crate) fn hidden(&self) -> Vec<bool> {
+    self.inner.lock().unwrap().hidden.clone()
+  }
+
+  pub(crate) fn set_search(&self, search: Option<Search>) {
+    self.inner.lock().unwrap().search = search;
+  }
+
+  /// The row over the options, built. Returned built and not as its builder called here: a builder is app code and
+  /// runs without the state locked.
+  pub(crate) fn search_row(&self) -> Option<crate::node::Element> {
+    let build = self.inner.lock().unwrap().search.as_ref()?.row.clone();
+    Some(build(&SelectAdornmentState::default()))
+  }
+
+  /// What refers to the text input of the row over the options, where the list has that row.
+  pub(crate) fn search_input_ref(&self) -> Option<crate::core::ElementRef> {
+    Some(self.inner.lock().unwrap().search.as_ref()?.input_ref.clone())
   }
 
   pub(crate) fn set_adornments(&self, leading: Vec<Option<SelectAdornment>>, trailing: Vec<Option<SelectAdornment>>) {
@@ -385,8 +437,9 @@ impl SelectState {
     Some(build(&SelectAdornmentState::default()))
   }
 
-  /// Something was typed in a combobox: the list opens, or stays open, with nothing highlighted until the options
-  /// what was typed filters come; then the first that can be chosen is, unless what is typed may be no option's.
+  /// Something was typed in a combobox, or in the search row of a list: the list opens, or stays open, with nothing
+  /// highlighted until the options what was typed filters come; then the first that can be chosen is, unless what
+  /// is typed may be no option's.
   pub(crate) fn typed(&self) {
     let mut inner = self.inner.lock().unwrap();
     if !inner.open {
@@ -580,7 +633,14 @@ impl SelectState {
       inner.reveal = None;
       inner.type_ahead.clear();
     }
+    // What was typed in the list's search row goes as the list closes: it opens next with every option.
+    let searched = (!open && changed)
+      .then(|| inner.search.as_ref().map(|search| search.input.clone()))
+      .flatten();
     drop(inner);
+    if let Some(input) = searched {
+      input.set_value(String::new());
+    }
     if changed {
       self.mark_layout_dirty();
     }
@@ -669,7 +729,7 @@ impl SelectState {
     };
     let found = (0..count)
       .map(|step| (offset + step) % count.max(1))
-      .find(|index| inner.is_enabled(*index) && inner.labels[*index].to_lowercase().starts_with(prefix.as_str()));
+      .find(|index| inner.is_reachable(*index) && inner.labels[*index].to_lowercase().starts_with(prefix.as_str()));
     if found.is_some() {
       self.set_highlight(&mut inner, found);
     }
@@ -744,7 +804,7 @@ impl SelectState {
     // option the user did not move to.
     let highlighted = old_inner
       .highlighted
-      .filter(|index| inner.is_enabled(*index) && inner.labels.get(*index) == old_inner.labels.get(*index));
+      .filter(|index| inner.is_reachable(*index) && inner.labels.get(*index) == old_inner.labels.get(*index));
     inner.highlighted = highlighted;
     // A tooltip is an option's too: it goes on waiting or showing only while its row still shows that option.
     inner.tip = old_inner

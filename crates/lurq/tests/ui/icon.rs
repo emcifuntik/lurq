@@ -238,3 +238,66 @@ fn a_name_has_one_drawing_a_glyph_or_an_svg() {
   assert_eq!(stage.bounds("broken").2, 16.0);
   assert!(painted_svg(&stage).is_none());
 }
+
+#[test]
+fn an_icon_of_size_0_is_nothing_and_takes_no_room() {
+  let mut stage = Stage::new(|_| {
+    Row::new()
+      .child(Icon::new(icons::SEARCH).size(0.0).id("none"))
+      .child(Icon::new(icons::CHECK).id("after"))
+      .into()
+  });
+  assert!(!stage.paints(&glyph(icons::SEARCH)), "an icon of no size is not drawn");
+  let (_, _, width, height) = stage.bounds("none");
+  assert_eq!((width, height), (0.0, 0.0), "and takes no room");
+  assert_eq!(
+    stage.bounds("after").0,
+    stage.bounds("none").0,
+    "what follows starts where it would"
+  );
+}
+
+/// A recipe is data an app writes: a part's glyph styled to no size, a way to leave one part out, is nothing
+/// where the same glyph is drawn at its size beside it (issue #366).
+#[test]
+fn a_glyph_a_recipe_styles_to_size_0_is_nothing_beside_the_same_glyph_at_its_size() {
+  use lurq::ui::{Button, ButtonPart, Recipe};
+  let mut stage = Stage::new(|_| {
+    Row::new()
+      .child(Button::new("Find").icon(icons::SEARCH).id("whole"))
+      .child(
+        Button::new("Find")
+          .icon(icons::SEARCH)
+          .rules(&Recipe::new().base(ButtonPart::Icon, |s| s.square(0.0)))
+          .id("none"),
+      )
+      .into()
+  });
+  stage.pass();
+  let search = glyph(icons::SEARCH);
+  assert!(stage.paints(&search), "the whole one is drawn");
+  let (whole, none) = (stage.bounds("whole").2, stage.bounds("none").2);
+  assert!(
+    none < whole - 15.0,
+    "the icon of no size takes no room: {none} beside {whole}"
+  );
+}
+
+#[test]
+fn a_text_of_font_size_0_is_nothing_and_takes_no_room() {
+  use lurq::{components::Text, layout::text_style::TextStyle};
+  let none = || TextStyle {
+    font_size: 0.0,
+    ..TextStyle::default()
+  };
+  let mut stage = Stage::new(move |_| {
+    Column::new()
+      .child(Text::styled("Not drawn", none()).id("none"))
+      .child(Text::new("Drawn").id("drawn"))
+      .into()
+  });
+  assert!(!stage.paints("Not drawn"));
+  let (_, _, width, height) = stage.bounds("none");
+  assert_eq!((width, height), (0.0, 0.0));
+  assert!(stage.paints("Drawn"));
+}

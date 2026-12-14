@@ -769,7 +769,9 @@ fn log_pass_breakdown(
 // after reconciliation has dropped its Node. Never recover focus by an old path.
 #[derive(Default)]
 struct FocusMemory {
-  blur: Vec<VoidEventHandler>,
+  /// The elements that hear the focus leave, from the outermost to the focused one, each with its `on_blur`
+  /// handlers: the focused element and every element it is in that has focus or blur handlers.
+  heard: Vec<(NodeId, Vec<VoidEventHandler>)>,
   refs: Vec<OwnedElementRef>,
   /// The element refs of the focused node and of the nodes it is in: what is focus-visible within.
   within: Vec<OwnedElementRef>,
@@ -777,7 +779,7 @@ struct FocusMemory {
   input: Option<TextInputState>,
 }
 impl FocusMemory {
-  fn capture(root: &Node, input_id: NodeId, event_id: NodeId) -> Self {
+  fn capture(root: &Node, input_path: &[usize], input_id: NodeId, event_id: NodeId) -> Self {
     let mut memory = Self::default();
     for id in [input_id, event_id] {
       if let Some(node) = find_node_by_id(root, id) {
@@ -792,12 +794,21 @@ impl FocusMemory {
         }
       }
     }
-    memory.blur = find_node_by_id(root, event_id)
-      .map(|node| node.events.on_blur.clone())
-      .unwrap_or_default();
+    memory.heard = focus_hearers(root, input_path, event_id)
+      .into_iter()
+      .map(|node| (node.node_id(), node.events.on_blur.clone()))
+      .collect();
     memory
   }
-  fn clear(self) {
+
+  /// Whether `id` is one of the elements that hear the focus leave.
+  fn hears(&self, id: NodeId) -> bool {
+    self.heard.iter().any(|(heard, _)| *heard == id)
+  }
+
+  /// Lets the focus go: its states are put back, and every element that heard it come hears it leave, the focused
+  /// one first, but those in `staying`, which the focus stays in.
+  fn clear(self, staying: &[NodeId]) {
     for reference in self.refs {
       reference.set_focused(false);
     }
@@ -810,10 +821,44 @@ impl FocusMemory {
     if let Some(input) = self.input {
       input.set_focused(false);
     }
-    for handler in self.blur {
-      handler.call();
+    for (id, handlers) in self.heard.into_iter().rev() {
+      if staying.contains(&id) {
+        continue;
+      }
+      for handler in handlers {
+        handler.call();
+      }
     }
   }
+}
+
+/// The elements that hear the focus come to the node at `input_path` and leave it, from the outermost in: the
+/// node itself and every element it is in, where they have focus or blur handlers. `on_focus` is called as the
+/// focus comes into an element from outside it, and `on_blur` as it leaves the element for something outside it,
+/// however it moved: Tab, a press, the app's request. `event_id` is the element a request named, which hears too
+/// where it is not one of them.
+fn focus_hearers<'a>(root: &'a Node, input_path: &[usize], event_id: NodeId) -> Vec<&'a Node> {
+  let listens = |node: &Node| !node.events.on_focus.is_empty() || !node.events.on_blur.is_empty();
+  let mut hearers = Vec::new();
+  let mut current = root;
+  if listens(current) {
+    hearers.push(current);
+  }
+  for &index in input_path {
+    let Some(child) = current.children().get(index) else {
+      break;
+    };
+    current = child;
+    if listens(current) {
+      hearers.push(current);
+    }
+  }
+  if !hearers.iter().any(|node| node.node_id() == event_id)
+    && let Some(node) = find_node_by_id(root, event_id).filter(|node| listens(node))
+  {
+    hearers.push(node);
+  }
+  hearers
 }
 
 pub struct Tree {
@@ -1015,6 +1060,13 @@ pub struct Tree {
   /// The open selects with an option whose tooltip waits to show, and when it shows: their list is built again
   /// then.
   select_option_tips: Vec<(crate::node::select_state::WeakSelectState, Instant)>,
+  /// The open selects whose list has a search row, as the last pass built them: the select's node and what
+  /// refers to the row's text input.
+  select_searches: Vec<(NodeId, OwnedElementRef)>,
+  /// Those of `select_searches` whose list the pass before did not have: the lists that opened.
+  select_searches_opened: Vec<NodeId>,
+  /// The search row that has the focus its list gave it (`runtime/select_menu.rs`).
+  select_search: Option<select_menu::SearchFocus>,
   /// Whether the frame painted last had a glass in it.
   has_glass: bool,
   opacity_groups: Vec<crate::layout::opacity_layer::OpacityGroup>,
@@ -1512,6 +1564,9 @@ impl Tree {
       glass_tones: std::collections::HashMap::new(),
       glass_tone_change_at: None,
       select_option_tips: Vec::new(),
+      select_searches: Vec::new(),
+      select_searches_opened: Vec::new(),
+      select_search: None,
       has_glass: false,
       opacity_groups: Vec::new(),
       cached_render_list: None,
@@ -7042,11 +7097,20 @@ impl Tree {
       }
       return;
     }
-    let memory = FocusMemory::capture(root, target.input_id, target.event_id);
-    let focus = find_node_by_path(root, &event_path)
-      .map(|node| node.events.on_focus.clone())
-      .unwrap_or_default();
-    self.clear_focus();
+    let memory = FocusMemory::capture(root, &input_path, target.input_id, target.event_id);
+    // An element the focus was in already and stays in hears nothing: it neither left it nor came to it.
+    let hearers = focus_hearers(root, &input_path, target.event_id);
+    let staying: Vec<NodeId> = hearers
+      .iter()
+      .map(|node| node.node_id())
+      .filter(|id| self.focus_memory.hears(*id))
+      .collect();
+    let focus: Vec<VoidEventHandler> = hearers
+      .iter()
+      .filter(|node| !staying.contains(&node.node_id()))
+      .flat_map(|node| node.events.on_focus.iter().cloned())
+      .collect();
+    self.clear_focus_staying(&staying);
     self.focus_start = None;
     self.focused_node = Some(target.input_id);
     self.focused_event_node = Some(target.event_id);
@@ -8495,6 +8559,8 @@ impl Tree {
         theme_changed,
         now,
       );
+      // Before a list that leaves lets go of the focus in it: what a closed list's search row gives it back to.
+      let search_back = self.closed_select_search();
       {
         crate::app::profile_support::frame_section!("ul:begin_leaving");
         self.begin_leaving_children();
@@ -8525,6 +8591,7 @@ impl Tree {
       if let Some(target) = self.overlay_focus_back.take() {
         self.focus_node(target);
       }
+      self.sync_select_search_focus(search_back);
       {
         crate::app::profile_support::frame_section!("ul:modal_focus");
         self.sync_modal_focus();
@@ -8737,6 +8804,8 @@ impl Tree {
       self.overlay_focus_returns.clear();
       self.leaving_layers.clear();
       self.dropdown_anchors.clear();
+      self.select_searches.clear();
+      self.select_searches_opened.clear();
       return None;
     };
 
@@ -8847,6 +8916,14 @@ impl Tree {
     // The tooltips of selects' options that wait: the shell is woken when the first is due, and the pass then has
     // its list built again.
     self.select_option_tips = std::mem::take(&mut layers.option_tips);
+    // The lists with a search row: those the pass before did not have opened, and their row takes the focus.
+    let searches = std::mem::take(&mut layers.select_searches);
+    self.select_searches_opened = searches
+      .iter()
+      .map(|(select, _)| *select)
+      .filter(|select| !self.select_searches.iter().any(|(before, _)| before == select))
+      .collect();
+    self.select_searches = searches;
     for at in self.select_option_tips.iter().map(|(_, at)| *at).collect::<Vec<_>>() {
       self.request_redraw_at(at);
     }
@@ -9247,6 +9324,12 @@ impl Tree {
   }
 
   fn clear_focus(&mut self) {
+    self.clear_focus_staying(&[]);
+  }
+
+  /// Takes the focus from what has it, as it goes on to something in the elements of `staying`: they hear no
+  /// blur, since the focus does not leave them.
+  fn clear_focus_staying(&mut self, staying: &[NodeId]) {
     let had_focus = self.focused_node.is_some() || self.focused_event_node.is_some();
     // A render that builds the focused input anew under another id carries its state, its focus with it, into the
     // node now where it stood: that one leaves the focus too, or it would go on painting a caret.
@@ -9276,7 +9359,7 @@ impl Tree {
     if had_focus {
       self.cached_render_list = None;
     }
-    std::mem::take(&mut self.focus_memory).clear();
+    std::mem::take(&mut self.focus_memory).clear(staying);
   }
 
   fn blur_focus(&mut self) -> bool {
@@ -9312,7 +9395,6 @@ impl Tree {
       // took its place, the next of the group's stops or the last: a tag taken away with the keyboard leaves
       // the focus on the next tag, and not on nothing.
       let place = self.focus_group_place.take();
-      self.clear_focus();
       let next = place.and_then(|(group, index)| {
         let root = self.root.as_ref()?;
         let path = find_path_by_id(root, group)?;
@@ -9324,8 +9406,12 @@ impl Tree {
         let stops = tab_navigation::group_stops(group, &self.dropped_nodes);
         stops.get(index).or(stops.last()).copied()
       });
+      // The focus goes on from what left: the elements both are in hear nothing of it.
       if let Some(target) = next {
         self.focus_node(target);
+      }
+      if next.is_none_or(|target| self.focused_node != Some(target.input_id)) {
+        self.clear_focus();
       }
       return;
     };
@@ -9333,7 +9419,7 @@ impl Tree {
     let event_id = self.focused_event_node.unwrap_or(focused_node);
     let event_path = find_path_by_id(root, event_id).unwrap_or_else(|| input_path.clone());
 
-    let mut memory = FocusMemory::capture(root, focused_node, event_id);
+    let mut memory = FocusMemory::capture(root, &input_path, focused_node, event_id);
     for old in &self.focus_memory.refs {
       if !memory.refs.iter().any(|current| old.same_handle(current)) {
         old.set_focused(false);
@@ -9681,6 +9767,9 @@ fn build_overlays_from_layout_index(
         // covers it; the menu comes back with the select.
         if !visible {
           continue;
+        }
+        if let (Some(select), Some(input)) = (origin, state.search_input_ref()) {
+          layers.select_searches.push((select, input));
         }
         let mut measure = |menu: &Node| {
           let measure_constraints = Constraints::loose(Size::new(

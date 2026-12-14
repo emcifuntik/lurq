@@ -15,14 +15,14 @@ use super::{
   part_style::PartAnimation,
   recipe::{Case, Interaction, Name, Recipe, ResolvedPart, ResolvedRecipe, Selector},
   select::{px, spacing},
-  shared::{FADE_IN, FADE_OUT, fading, glyph, one_line, pressable, tab_stop},
+  shared::{FADE_IN, FADE_OUT, fading, glyph, one_line_as, pressable, tab_stop},
   theme::{Themed, current_theme},
   tooltip::Tooltip,
 };
 use crate::{
   app::{
     component::Component,
-    ctx::Ctx,
+    ctx::{Ctx, Placement},
     events::{DragEvent, KeyboardEvent, MouseButton, MouseButtonMask, MouseEvent},
     theme::{
       BorderSize, IconSize, MotionDuration, MotionEasing, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme,
@@ -288,6 +288,7 @@ pub struct WindowTab<T> {
   list_label: Option<Arc<str>>,
   list_detail: Option<Arc<str>>,
   list_trailing: Vec<Element>,
+  tooltip: Option<Arc<str>>,
   descriptions: Vec<Description>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
@@ -327,6 +328,7 @@ impl<T> WindowTab<T> {
       list_label: None,
       list_detail: None,
       list_trailing: Vec::new(),
+      tooltip: None,
       descriptions: Vec::new(),
       id: None,
       key: None,
@@ -438,6 +440,21 @@ impl<T> WindowTab<T> {
     self
   }
 
+  /// What the tab's tooltip says in place of its label: the whole of a title the label shortens, the page with its
+  /// project. It is the tooltip of a cut title ([`WindowTabs::title_tooltip_when_cut`]): shown while the label is
+  /// cut, and not while it is whole. A tab of its icon alone draws no label, and shows these words whenever the
+  /// pointer rests on it. An empty text is none.
+  ///
+  /// ```
+  /// use lurq::ui::WindowTab;
+  ///
+  /// let page = WindowTab::new(7, "Fix the select").tooltip("lurq: Fix the select's search row");
+  /// ```
+  pub fn tooltip(mut self, text: &str) -> Self {
+    self.tooltip = (!text.is_empty()).then(|| Arc::from(text));
+    self
+  }
+
   /// Says `value` of the tab under `name` to tooling that reads the tree, the DevTools and the MCP tree, as
   /// [`Styled::describe`](super::Styled::describe) does of a component: the state and the route an app's tests and
   /// an agent read of it. It is said on the tab's node before what the strip says of the tab, so a reader that
@@ -466,7 +483,7 @@ impl<T> WindowTab<T> {
   /// The tab with its value made another: what an optional strip holds of a tab of `T`.
   fn map<U>(self, change: impl FnOnce(T) -> U) -> WindowTab<U> {
     WindowTab {
-      focusable: true,
+      focusable: self.focusable,
       value: change(self.value),
       label: self.label,
       icon: self.icon,
@@ -483,6 +500,7 @@ impl<T> WindowTab<T> {
       list_label: self.list_label,
       list_detail: self.list_detail,
       list_trailing: self.list_trailing,
+      tooltip: self.tooltip,
       descriptions: self.descriptions,
       id: self.id,
       key: self.key,
@@ -528,6 +546,8 @@ pub struct WindowTabEntry {
   pub list_label: Option<Arc<str>>,
   pub list_detail: Option<Arc<str>>,
   pub list_trailing: Vec<Element>,
+  /// What the tab's tooltip says in place of its label ([`WindowTab::tooltip`]).
+  pub tooltip: Option<Arc<str>>,
   /// What the app says of the tab to tooling, said before what the strip says.
   pub descriptions: Vec<(Arc<str>, Arc<str>)>,
   pub selected: bool,
@@ -600,6 +620,7 @@ pub struct WindowTabs<T = ()> {
   menu: WindowTabsMenu,
   list_shortcut: bool,
   min_selected_whole: bool,
+  title_tooltip_when_cut: bool,
   list: ListSettings,
   dirty_mark: WindowTabsDirtyMark,
   tab_stop: bool,
@@ -676,6 +697,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
       menu: WindowTabsMenu::Hidden,
       list_shortcut: false,
       min_selected_whole: false,
+      title_tooltip_when_cut: true,
       list: ListSettings::default(),
       dirty_mark: WindowTabsDirtyMark::InCloseSlot,
       tab_stop: true,
@@ -849,6 +871,23 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
   /// ```
   pub fn min_selected_whole(mut self, on: bool) -> Self {
     self.min_selected_whole = on;
+    self
+  }
+
+  /// Whether a tab whose title is cut says it whole in a tooltip, as [`Tooltip::when_cut`] says: it does unless told
+  /// otherwise. The tooltip is shown under the tab after the theme's delay, only while the last layout cut the
+  /// label with an ellipsis, and says the label, or the words the tab was given in its place
+  /// ([`WindowTab::tooltip`]). A tab whose title is whole shows none. `false` and no tab shows one, its own words
+  /// neither.
+  ///
+  /// ```
+  /// use lurq::ui::{WindowTab, WindowTabs};
+  ///
+  /// let quiet = WindowTabs::controlled(0, [WindowTab::new(0, "A page with a long title")], |_| {})
+  ///   .title_tooltip_when_cut(false);
+  /// ```
+  pub fn title_tooltip_when_cut(mut self, tooltip: bool) -> Self {
+    self.title_tooltip_when_cut = tooltip;
     self
   }
 
@@ -1037,6 +1076,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
           list_label: tab.list_label,
           list_detail: tab.list_detail,
           list_trailing: tab.list_trailing,
+          tooltip: tab.tooltip,
           descriptions: tab.descriptions,
           selected: chosen,
           select,
@@ -1074,6 +1114,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
       menu: self.menu,
       list_shortcut: self.list_shortcut,
       min_selected_whole: self.min_selected_whole,
+      title_tooltip_when_cut: self.title_tooltip_when_cut,
       list: self.list,
       dirty_mark: self.dirty_mark,
       tab_stop: self.tab_stop,
@@ -1335,6 +1376,7 @@ struct Prepared {
   menu: WindowTabsMenu,
   list_shortcut: bool,
   min_selected_whole: bool,
+  title_tooltip_when_cut: bool,
   list: ListSettings,
   dirty_mark: WindowTabsDirtyMark,
   tab_stop: bool,
@@ -1372,6 +1414,7 @@ impl Prepared {
       .resolve::<WindowTabs>(&case, Some(&self.rules))
       .owned_by(self.id.as_ref());
     let view = WindowTabsView {
+      titles: self.tabs.iter().map(|_| ElementRef::new()).collect(),
       tabs: self.tabs,
       disabled: self.disabled,
       shortcuts: self.shortcuts,
@@ -1379,6 +1422,7 @@ impl Prepared {
       menu: self.menu,
       list_shortcut: self.list_shortcut,
       min_selected_whole: self.min_selected_whole,
+      title_tooltip_when_cut: self.title_tooltip_when_cut,
       list: self.list,
       dirty_mark: self.dirty_mark,
       tab_stop: self.tab_stop,
@@ -1542,6 +1586,10 @@ pub struct WindowTabsView {
   /// Whether the strip of the list modes gives way no further than its selected tab whole: see
   /// [`WindowTabs::min_selected_whole`].
   pub min_selected_whole: bool,
+  /// Whether a tab whose title is cut says it whole in a tooltip: see [`WindowTabs::title_tooltip_when_cut`].
+  pub title_tooltip_when_cut: bool,
+  /// The label of each tab as it is drawn: what says whether the last layout cut it.
+  titles: Vec<ElementRef>,
   list: ListSettings,
   pub dirty_mark: WindowTabsDirtyMark,
   /// Whether Tab stops in the strip.
@@ -1764,7 +1812,11 @@ impl WindowTabsView {
       .align_items(Alignment::Center)
       .flex_full(grow, 1.0, basis)
       .min_width(0.0)
-      .child(one_line(&self.tab_part(index, WindowTabsPart::Label), &entry.label));
+      .child(one_line_as(
+        &self.tab_part(index, WindowTabsPart::Label),
+        &entry.label,
+        self.titles.get(index),
+      ));
     if self.dot_after_label(index) {
       title = title.child(self.dot(index, false));
     }
@@ -1777,6 +1829,29 @@ impl WindowTabsView {
       );
     }
     title.into()
+  }
+
+  /// `tab`, the tab at `index` as [`tab`](Self::tab) builds it, with the tooltip that says its title whole while
+  /// the title is cut ([`WindowTabs::title_tooltip_when_cut`]): the label, or the words the tab was given in its
+  /// place, under the tab. A tab of its icon alone has the tooltip of the words it was given, and none without
+  /// them. Where the strip shows no such tooltips, and while a tab is dragged, it is `tab` as it was. What
+  /// [`list`](Self::list) puts its tabs in.
+  pub fn said_whole(&self, index: usize, tab: impl Into<Element>) -> Element {
+    let tab = tab.into();
+    let Some(entry) = self.tabs.get(index).filter(|_| self.title_tooltip_when_cut) else {
+      return tab;
+    };
+    if self.drag.is_some() {
+      return tab;
+    }
+    let says = entry.tooltip.as_ref().unwrap_or(&entry.label);
+    let tooltip = Tooltip::new(says).placement(Placement::Bottom);
+    match (entry.icon_only, self.titles.get(index)) {
+      // No label is drawn: there is nothing to be whole, and the words the app gave are all the tab says.
+      (true, _) if entry.tooltip.is_some() => tooltip.declared(tab),
+      (false, Some(title)) if !says.is_empty() => tooltip.when_cut(title).declared(tab),
+      _ => tab,
+    }
   }
 
   /// What the keys do on a tab that is not disabled: Escape puts it back where it is being dragged, and Delete
@@ -2195,7 +2270,7 @@ impl WindowTabsView {
     for (at, place) in places.iter().enumerate() {
       let separator = separated[at].then(|| self.separator());
       let element: Element = match place {
-        Place::Tab(index) => self.tab(*index).into(),
+        Place::Tab(index) => self.said_whole(*index, self.tab(*index)),
         Place::Room => {
           let width = self.drag.map_or(0.0, |drag| drag.width);
           Row::new()

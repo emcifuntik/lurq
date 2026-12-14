@@ -1,8 +1,8 @@
 //! Canonical hard paragraphs retain actual endings and whole-paragraph attrs.
-use cosmic_text::{AttrsList, Buffer, Metrics, Shaping};
+use cosmic_text::{AttrsList, Buffer, Shaping};
 
 use super::{GlyphEngine, InputConfig};
-use crate::app::glyph_engine::attrs_for_style;
+use crate::app::glyph_engine::{attrs_for_style, text_metrics};
 
 impl GlyphEngine {
   pub(super) fn input_paragraphs(&mut self, config: &InputConfig, presentation: &str) -> Buffer {
@@ -19,14 +19,14 @@ impl GlyphEngine {
       .map(|(index, (token, family))| {
         let text = &token.text;
         attrs_for_style(text, family, self.face_weight(family, text), text.font_size)
-          .metrics(Metrics::new(text.font_size, text.font_size * text.line_height))
+          .metrics(text_metrics(text.font_size, text.line_height))
           .metadata(index + 1)
       })
       .collect();
     let base = &config.base;
     let family = self.resolve_family(base);
     let defaults = attrs_for_style(base, &family, self.face_weight(&family, base), base.font_size)
-      .metrics(Metrics::new(base.font_size, base.font_size * base.line_height));
+      .metrics(text_metrics(base.font_size, base.line_height));
     // acquire_buffer clears old lines. set_text uses cosmic LineIter, keeps
     // CRLF/LFCR lengths, and supplies exactly one final empty paragraph.
     let mut buffer = self.acquire_buffer(base, f32::MAX, false);

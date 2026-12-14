@@ -754,6 +754,18 @@ Text::new("Focusable")
   })
 ```
 
+`on_focus` and `on_blur` are heard by the element that takes the focus and by every element it is in. `on_focus` is called as the focus comes into an element from outside it, to the element itself or to something in it; `on_blur` as it leaves the element for something outside it, or for nothing. It is the same however the focus moved: Tab, a press, a request of the app's (`ctx.focus`, `ElementHandle::focus`), or what had it leaving the tree. A box around an input is one place to hear a person come in and leave:
+
+```rust
+Column::new()
+  .on_focus(|| println!("came into the box"))
+  .on_blur(|| println!("left the box"))
+  .child(TextInput::new(name).on_blur(|| println!("left the name")))
+  .child(TextInput::new(email))
+```
+
+Where both an element and one it is in have handlers, the outer hears the focus come first and leave last. While the focus moves between two things in one element (from the name to the email above), that element hears nothing: the focus neither came to it nor left it. What an open overlay holds (a popover, a menu, a select's search row) is in its own layer, outside the element that declared it: the focus going into the popover of a field leaves the field.
+
 `KeyboardEvent` includes `key`, `code`, `shift`, `ctrl`, `alt`, `meta`, `target_id`, `text_input_focused` and `composing`. The keys an input method takes never reach `on_key_down` handlers or lurq's own key handling, so an app that sends a message on `Enter` does not send when `Enter` confirms a composition; a press that arrives while a composition is shown has `composing` set, and lurq's own defaults ignore an `Enter` so marked. See [Input Methods](#input-methods).
 
 User `on_key_down` handlers run before built-in keyboard defaults, so they can block text editing, focused-button activation, select navigation, modal or popup Escape dismissal, and similar defaults:
@@ -1818,6 +1830,18 @@ A pointer press on the trigger opens the menu without a highlight. On the focuse
 | `Escape`, `Tab` | | Close without a change |
 
 The highlighted option scrolls into view, and opening scrolls the selected option into view. Focus stays on the select throughout. A press outside closes the menu without a change. By default that is all it does, like `Escape`: the select keeps focus, and the element under the pointer receives no press or click until the next press. A press on another dropdown's trigger (another select, or the anchor of a dismissible popup) is the exception: it closes the menu and opens that dropdown in one press. `Select::outside_press(OutsidePress::PassThrough)` delivers the closing press as well; it then follows the usual press rule: it blurs the select, or focuses the pressed element if that can take focus. See [Popups And Outside Presses](../modals/#popups-and-outside-presses).
+
+`Select::search(row)` puts a row over the options of the open list, which does not scroll with them, for a list that is typed in to be filtered: the first text input in `row` is the one typed in. The app reads that input's signal in its render and marks the options what was typed does not match `SelectOption::hidden(true)`: the list leaves them out, the keys pass them by, a group none of whose options is shown has no label, and the field still shows a hidden option while it is chosen. An option keeps its place among the others, so the highlight and the choice stay on the options they were on.
+
+```rust
+// typed: Signal<String>
+let shown = |name: &str| name.contains(typed.get().as_str());
+Select::new(branch.clone())
+  .options(branches.iter().map(|name| SelectOption::new(name.clone(), name.clone()).hidden(!shown(name))))
+  .search(TextInput::new(typed.clone()).single_line().placeholder("Find a branch"))
+```
+
+The input has the focus while the list is open, whatever had it before, and the list's keys are read from it: `ArrowDown` and `ArrowUp` move the highlight, `Enter` chooses the highlighted option, `Escape` closes, and `Tab` closes and goes on from the select; the other keys are the input's. An edit highlights the first option that can be chosen among those the next render leaves. As the list closes the focus goes back to what had it, the select unless it takes none, and what was typed is taken away. [`ui::Select::searchable`](../design-system/#select) is this row in the design's dress, with the filter and what says that nothing matches.
 
 A select is identified across re-renders by the signal it binds, like a `TextInput`: its open menu, keyboard highlight and focus stay with it when siblings are inserted, removed or reordered, and never pass to another select. Create the signal once (in `create` or as a field), not per render; a new signal each render is a new select, so its menu closes on every re-render. The highlight survives a re-render only while its row shows the same enabled option; when options are replaced it is cleared, so `Enter` closes without a change.
 

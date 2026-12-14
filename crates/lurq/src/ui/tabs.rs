@@ -1209,7 +1209,11 @@ impl Prepared {
       end: self.end,
       recipes,
       own_recipes,
-      list_ref: ElementRef::new(),
+      // Mounted tabs keep the list's ref from one render to the next, as they keep their tabs': the indicator is
+      // placed by where both were last laid out, in the overflowing form too.
+      list_ref: slide
+        .as_ref()
+        .map_or_else(ElementRef::new, |slide| slide.holder.clone()),
       tab_refs,
       room: fits.map(|fits| fits.root.clone()),
       last: fits.filter(|_| alone).map(|fits| fits.held.lock().last.clone()),
@@ -1474,13 +1478,10 @@ impl TabsView {
     last.or_else(|| self.tab_refs.get(index).cloned())
   }
 
-  /// The ref the list carries: the overflowing form's, or the one the indicator is placed in.
+  /// The ref the list carries: the one a tab chosen from the menu is scrolled into view by, and the one the
+  /// indicator is placed in, which mounted tabs keep.
   fn list_ref_of(&self) -> Option<ElementRef> {
-    if self.overflows() {
-      Some(self.list_ref.clone())
-    } else {
-      self.slide.as_ref().map(|slide| slide.holder.clone())
-    }
+    (self.overflows() || self.slide.is_some()).then(|| self.list_ref.clone())
   }
 
   /// Whether the tabs have an indicator: its part has a fill.

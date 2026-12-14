@@ -830,3 +830,77 @@ fn an_option_with_a_tooltip_says_it_beside_itself() {
   let (x, _, width, _) = stage.bounds("box-1");
   assert!(said.x >= x + width, "{} against {}", said.x, x + width);
 }
+
+/// Issue #365: an option whose tooltip is told to wait for its label to be cut shows it only then, as an option
+/// of a select's list does; by itself and in a virtual list.
+#[test]
+fn an_options_tooltip_told_to_wait_shows_only_while_its_label_is_cut() {
+  use std::time::Duration;
+
+  const LONG: &str = "packages/renderer/src/passes/shadow_cascade.rs";
+  for mounted in [false, true] {
+    let chosen = Signal::new(0u8);
+    let mut stage = Stage::new(move |ctx| {
+      let options = [
+        SelectOption::new(0, "blur.rs")
+          .tooltip("blur.rs")
+          .tooltip_when_cut(true),
+        SelectOption::new(1, LONG).tooltip(LONG).tooltip_when_cut(true),
+        SelectOption::new(2, "theme.rs").tooltip("The theme"),
+      ];
+      // A box of 140, so that the tooltip stands whole beside it in the stage's window.
+      let listbox = Listbox::new(chosen.clone(), options)
+        .style(ListboxPart::Root, |s| s.width(140.0))
+        .id("box");
+      Column::new()
+        .size(400.0, 300.0)
+        .padding(8.0)
+        .child(if mounted { listbox.mount(ctx) } else { listbox.into() })
+        .into()
+    });
+    let said = |stage: &Stage, content: &str| {
+      stage
+        .quads()
+        .into_iter()
+        .filter(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == content))
+        .count()
+    };
+    assert!(
+      stage.cut_text_quad(LONG).is_some(),
+      "mounted {mounted}: the long label is painted, cut"
+    );
+    assert_eq!(
+      said(&stage, LONG),
+      0,
+      "mounted {mounted}: nothing says it whole at rest"
+    );
+
+    stage.own_timers();
+    stage.hover("box-0");
+    stage.tick_timers(Duration::from_secs(2));
+    stage.pass();
+    assert_eq!(
+      said(&stage, "blur.rs"),
+      1,
+      "mounted {mounted}: no tooltip over a label that fits"
+    );
+
+    stage.hover("box-1");
+    stage.tick_timers(Duration::from_secs(4));
+    stage.pass();
+    assert_eq!(
+      said(&stage, LONG),
+      1,
+      "mounted {mounted}: the tooltip says the cut label whole"
+    );
+
+    stage.hover("box-2");
+    stage.tick_timers(Duration::from_secs(6));
+    stage.pass();
+    assert_eq!(
+      said(&stage, "The theme"),
+      1,
+      "mounted {mounted}: a tooltip not told to wait shows as it did"
+    );
+  }
+}

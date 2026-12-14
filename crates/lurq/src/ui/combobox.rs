@@ -192,6 +192,8 @@ pub(crate) trait Choices: Send + Sync {
   fn name(&mut self, name: Option<&str>);
   /// The label of each option, in order.
   fn labels(&self) -> Vec<Arc<str>>;
+  /// The second line of each option, where it has one ([`SelectOption::detail`]).
+  fn details(&self) -> Vec<Option<Arc<str>>>;
   /// What each option says in a tooltip of its own, where it has one ([`SelectOption::tooltip`]).
   fn tooltips(&self) -> Vec<Option<Arc<str>>>;
   /// Where each option is in the groups: the group it is in, by the index of the option that starts it, and its
@@ -214,14 +216,58 @@ pub(crate) trait Choices: Send + Sync {
   fn can_clear(&self) -> bool;
   /// The engine's select of the options `shown`, as a combobox: what `engine` says.
   fn build(self: Arc<Self>, shown: &[usize], engine: Engine) -> Element;
-  /// The engine's select of every option, in `style`, as a plain select.
-  fn build_plain(
-    self: Arc<Self>,
-    style: SelectStyle,
-    placeholder: Option<Arc<str>>,
-    read_only: bool,
-    value_ref: Option<crate::core::ElementRef>,
-  ) -> Element;
+  /// The engine's select of every option, as a plain select: what `plain` says.
+  fn build_plain(self: Arc<Self>, plain: Plain) -> Element;
+}
+
+/// What the engine's select of a plain select is built with, besides its options and its value.
+pub(crate) struct Plain {
+  pub style: SelectStyle,
+  pub placeholder: Option<Arc<str>>,
+  /// Whether the list opens and takes a choice: not where what is chosen is read only.
+  pub read_only: bool,
+  /// What refers to the text the chosen option's label is drawn in.
+  pub value_ref: Option<crate::core::ElementRef>,
+  /// The row over the options of the open list that is typed in, where the select has one.
+  pub search: Option<Element>,
+  /// The options what is typed in that row leaves out of the list: empty where it leaves none out.
+  pub hidden: Vec<bool>,
+  /// The row after the options that cannot be chosen: what it says while what is typed leaves none.
+  pub status: Option<Element>,
+}
+
+/// The engine's select `select` in what `plain` says besides its options.
+fn dress_plain<T>(select: components::Select<T>, plain: Plain) -> components::Select<T>
+where
+  T: Clone + PartialEq + Send + Sync + SignalValue + 'static,
+  Vec<T>: SignalValue,
+{
+  let mut select = select.style(plain.style);
+  if let Some(placeholder) = plain.placeholder {
+    select = select.placeholder(placeholder);
+  }
+  if let Some(value_ref) = plain.value_ref {
+    select = select.value_ref(value_ref);
+  }
+  if let Some(search) = plain.search {
+    select = select.search(search);
+  }
+  if let Some(status) = plain.status {
+    select = select.status(status);
+  }
+  select
+}
+
+/// `options` with those at which `hidden` says so left out of the open list.
+fn left_out<T: Clone>(options: &[SelectOption<T>], hidden: &[bool]) -> Vec<SelectOption<T>> {
+  options
+    .iter()
+    .enumerate()
+    .map(|(index, option)| {
+      let hidden = option.is_hidden() || hidden.get(index).copied().unwrap_or(false);
+      option.clone().hidden(hidden)
+    })
+    .collect()
 }
 
 /// The choices of a single value of type `T`, which hear its change in that type: what a select's and a combobox's
@@ -392,6 +438,14 @@ where
     self.options.iter().map(|option| Arc::from(option.label())).collect()
   }
 
+  fn details(&self) -> Vec<Option<Arc<str>>> {
+    self
+      .options
+      .iter()
+      .map(|option| option.detail_text().cloned())
+      .collect()
+  }
+
   fn tooltips(&self) -> Vec<Option<Arc<str>>> {
     self
       .options
@@ -472,22 +526,10 @@ where
     )
   }
 
-  fn build_plain(
-    self: Arc<Self>,
-    style: SelectStyle,
-    placeholder: Option<Arc<str>>,
-    read_only: bool,
-    value_ref: Option<crate::core::ElementRef>,
-  ) -> Element {
-    let mut select = components::Select::new(self.value.clone())
-      .options(self.options.clone())
-      .style(style);
-    if let Some(placeholder) = placeholder {
-      select = select.placeholder(placeholder);
-    }
-    if let Some(value_ref) = value_ref {
-      select = select.value_ref(value_ref);
-    }
+  fn build_plain(self: Arc<Self>, plain: Plain) -> Element {
+    let read_only = plain.read_only;
+    let options = left_out(&self.options, &plain.hidden);
+    let select = dress_plain(components::Select::new(self.value.clone()).options(options), plain);
     let me = self.clone();
     wired(
       select.into(),
@@ -583,6 +625,14 @@ where
     self.options.iter().map(|option| Arc::from(option.label())).collect()
   }
 
+  fn details(&self) -> Vec<Option<Arc<str>>> {
+    self
+      .options
+      .iter()
+      .map(|option| option.detail_text().cloned())
+      .collect()
+  }
+
   fn tooltips(&self) -> Vec<Option<Arc<str>>> {
     self
       .options
@@ -663,22 +713,10 @@ where
     )
   }
 
-  fn build_plain(
-    self: Arc<Self>,
-    style: SelectStyle,
-    placeholder: Option<Arc<str>>,
-    read_only: bool,
-    value_ref: Option<crate::core::ElementRef>,
-  ) -> Element {
-    let mut select = components::Select::multiple(self.value.clone())
-      .options(self.options.clone())
-      .style(style);
-    if let Some(placeholder) = placeholder {
-      select = select.placeholder(placeholder);
-    }
-    if let Some(value_ref) = value_ref {
-      select = select.value_ref(value_ref);
-    }
+  fn build_plain(self: Arc<Self>, plain: Plain) -> Element {
+    let read_only = plain.read_only;
+    let options = left_out(&self.options, &plain.hidden);
+    let select = dress_plain(components::Select::multiple(self.value.clone()).options(options), plain);
     let me = self.clone();
     wired(
       select.into(),
@@ -720,11 +758,25 @@ struct Typed {
 
 static TYPED: LazyLock<Mutex<HashMap<usize, Typed>>> = LazyLock::new(Default::default);
 
+/// What is typed in the search row of the list of each select that has one, as [`TYPED`] is for a combobox: a
+/// select and a combobox bound to the one signal each keep their own.
+static SEARCHED: LazyLock<Mutex<HashMap<usize, Typed>>> = LazyLock::new(Default::default);
+
 /// What is typed in the combobox bound to the signal `binding`, and what keeps it while the combobox is in the tree.
 /// `shown` is what the box shows of the value: when it is another than the last build's, the app or a choice changed
 /// the value, and what is typed becomes it. `None` keeps what is typed whatever the value is.
 pub(crate) fn typed(binding: usize, shown: Option<&str>) -> (Signal<String>, Arc<()>) {
-  let mut all = TYPED.lock().unwrap();
+  typed_in(&TYPED, binding, shown)
+}
+
+/// What is typed in the search row of the list of the select bound to `binding`, and what keeps it while the
+/// select is in the tree.
+pub(crate) fn searched(binding: usize) -> (Signal<String>, Arc<()>) {
+  typed_in(&SEARCHED, binding, None)
+}
+
+fn typed_in(all: &Mutex<HashMap<usize, Typed>>, binding: usize, shown: Option<&str>) -> (Signal<String>, Arc<()>) {
+  let mut all = all.lock().unwrap();
   all.retain(|_, typed| typed.alive.strong_count() > 0);
   if let Some(typed) = all.get_mut(&binding)
     && let Some(alive) = typed.alive.upgrade()

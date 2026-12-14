@@ -21,7 +21,11 @@ use crate::{
     window::WindowHandle,
   },
   components::{self, ChromeBorderPolicy, ChromeTitleBar, Column, ResizeHandlePolicy, Row, Stack, WindowChromeMode},
-  layout::{Alignment, layout_kind::Justify, text_style::FontWeight},
+  layout::{
+    Alignment,
+    layout_kind::{Justify, ShrinkLimit},
+    text_style::FontWeight,
+  },
   node::{BackgroundColor, Element, border::Border, color::Color, dimension::Dimension},
 };
 
@@ -868,6 +872,8 @@ impl WindowChromeView {
         .spacing(gap)
         .flex_shrink(1.0)
         .min_width(0.0)
+        // No narrower than its icon: the title gives way in it, and then the tabs do.
+        .shrink_limit(ShrinkLimit::Content)
         .padding_end(gap)
         .with_children([icon, title].into_iter().flatten())
         .into(),

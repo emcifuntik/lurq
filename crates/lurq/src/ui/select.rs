@@ -3,7 +3,7 @@
 use std::{panic::Location, sync::Arc};
 
 use super::{
-  combobox::{Choices, One, OneOf},
+  combobox::{self, Choices, One, OneOf, Plain},
   icon::Icon,
   icons, names,
   part_style::{FontFamily, Length, Opacity, PartStyle},
@@ -15,9 +15,12 @@ use crate::{
   app::theme::{
     BorderSize, ControlSize, IconSize, OpacityLevel, PaletteColor, RadiusSize, ShadowStyle, Theme, TypographyStyle,
   },
-  components::SelectOption,
+  components::{self, Row, SelectOption},
   core::{Signal, SignalValue},
-  layout::text_style::{FontWeight, TextStyle},
+  layout::{
+    Alignment,
+    text_style::{FontWeight, TextStyle},
+  },
   node::{
     CursorIcon, Element, NodeUpdate, Outline, SelectCheckmarkPosition, SelectIcon, SelectPartStyle, SelectStyle,
     SpacingValue, TextColor,
@@ -74,6 +77,18 @@ pub enum SelectPart {
   /// The line between two groups: its fill is the line's color, its height the line's, and its padding the room
   /// around it.
   Separator,
+  /// The row at the top of the open list that is typed in to filter it ([`Select::searchable`]): its height, its
+  /// padding and the line under it (`underline`). It stays while the options scroll under it. Its gap is the room
+  /// between the glyph and what is typed.
+  Search,
+  /// The glyph at the start of the search row: its side and its color. A width of 0 shows none.
+  SearchIcon,
+  /// What is typed in the search row: its type and its color.
+  SearchInput,
+  /// What the search row says while nothing is typed, over the type and the color of what is typed.
+  SearchPlaceholder,
+  /// The row after the options that cannot be chosen: what the list says while what is typed leaves no option.
+  Status,
 }
 
 names!(SelectPart {
@@ -92,6 +107,11 @@ names!(SelectPart {
   Hint => "hint",
   Group => "group",
   Separator => "separator",
+  Search => "search",
+  SearchIcon => "search_icon",
+  SearchInput => "search_input",
+  SearchPlaceholder => "search_placeholder",
+  Status => "status",
 });
 
 /// The sizes of a select: the heights of the theme's controls, as an input has them: `Sm` 32 with text of 13, `Md`
@@ -187,6 +207,9 @@ pub struct Select<V = ()> {
   focusable: bool,
   value_ref: Option<crate::core::ElementRef>,
   value_tooltip_when_cut: bool,
+  searchable: bool,
+  search_placeholder: Option<Arc<str>>,
+  empty_text: Option<Arc<str>>,
 }
 
 impl<T> Select<T>
@@ -256,7 +279,54 @@ impl<V: 'static> Select<V> {
       key: None,
       value_ref: None,
       value_tooltip_when_cut: false,
+      searchable: false,
+      search_placeholder: None,
+      empty_text: None,
     }
+  }
+
+  /// Whether the open list has a search row at its top: a text input that is typed in to filter a long list, the
+  /// branches of a repository or the languages of an app. The row has the focus while the list is open and stays
+  /// in place while the options scroll under it. What is typed leaves the options whose label contains it, or
+  /// whose second line does ([`SelectOption::detail`]), without regard to case; a group keeps its label while one
+  /// of its options is left, and the list says "No results" ([`empty_text`](Self::empty_text)) while none is. The
+  /// first option left is highlighted; Down and Up move through those left, Enter chooses, Escape closes, and Tab
+  /// closes and goes on. What was typed is taken away as the list closes. The row says "Search" in the app's
+  /// locale while nothing is typed, or its [`search_placeholder`](Self::search_placeholder).
+  ///
+  /// A select told [`focusable(false)`](Self::focusable) and searchable takes the focus for its search row while
+  /// the list is open, and gives it back to what had it as the list closes.
+  ///
+  /// ```
+  /// use lurq::{core::Signal, ui::Select};
+  ///
+  /// let branch = Signal::new("main");
+  /// let select = Select::new(branch, [("main", "main"), ("develop", "develop")]).searchable(true);
+  /// ```
+  pub fn searchable(mut self, searchable: bool) -> Self {
+    self.searchable = searchable;
+    self
+  }
+
+  /// What the search row of the open list says while nothing is typed, in place of the locale's "Search". A select
+  /// given it is [`searchable`](Self::searchable).
+  ///
+  /// ```
+  /// use lurq::{core::Signal, ui::Select};
+  ///
+  /// let select = Select::new(Signal::new("main"), [("main", "main")]).search_placeholder("Find a branch");
+  /// ```
+  pub fn search_placeholder(mut self, placeholder: &str) -> Self {
+    self.search_placeholder = Some(Arc::from(placeholder));
+    self.searchable = true;
+    self
+  }
+
+  /// What the list of a [`searchable`](Self::searchable) select says while what is typed leaves no option, in
+  /// place of the locale's "No results".
+  pub fn empty_text(mut self, text: &str) -> Self {
+    self.empty_text = Some(Arc::from(text));
+    self
   }
 
   /// Refers to the text the chosen option's label is drawn in, once it is laid out: whether the last layout cut it
@@ -427,7 +497,8 @@ impl<V: 'static> Select<V> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
   /// what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts
-  /// on, as a toolbar's over an editor.
+  /// on, as a toolbar's over an editor. The search row of a [`searchable`](Self::searchable) one is typed in, and
+  /// takes the focus while the list is open all the same: it gives it back to what had it as the list closes.
   pub fn focusable(mut self, focusable: bool) -> Self {
     self.focusable = focusable;
     self
@@ -479,7 +550,40 @@ impl<V: 'static> Select<V> {
       None => says_cut.then(crate::core::ElementRef::new),
     };
     let cut = chosen.filter(|_| says_cut).zip(value_ref.clone());
+    // What is typed in the list's search row, and the options it leaves out. Read here: the select is built again
+    // as it is typed in.
+    let search = self.searchable.then(|| {
+      let (query, alive) = combobox::searched(choices.binding());
+      let typed = query.get();
+      let typed = typed.trim();
+      let hidden = match typed.is_empty() {
+        true => Vec::new(),
+        false => {
+          let details = choices.details();
+          let said = |text: &str| combobox::contains(text, typed);
+          choices
+            .labels()
+            .iter()
+            .enumerate()
+            .map(|(index, label)| {
+              let detail = details.get(index).cloned().flatten();
+              !(said(label) || detail.is_some_and(|detail| said(&detail)))
+            })
+            .collect()
+        }
+      };
+      let locale = super::current_locale();
+      Search {
+        query,
+        alive,
+        none: !hidden.is_empty() && hidden.iter().all(|hidden| *hidden),
+        hidden,
+        placeholder: self.search_placeholder.unwrap_or_else(|| locale.common.search.clone()),
+        empty_text: self.empty_text.unwrap_or_else(|| locale.common.no_results.clone()),
+      }
+    });
     let view = SelectView {
+      search,
       value_ref,
       placeholder: self.placeholder,
       label: self.label,
@@ -587,12 +691,28 @@ pub struct SelectView {
   forced: Option<Interaction>,
   /// Whether the list is as wide as its longest option.
   fit_options: bool,
+  /// The search row of the list, where the select is searchable.
+  search: Option<Search>,
   choices: Arc<dyn Choices>,
   // Read only where the engine has forms.
   #[cfg_attr(not(feature = "form"), allow(dead_code))]
   name: Option<Arc<str>>,
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
+}
+
+/// What a searchable select knows of the search row of its list.
+struct Search {
+  /// What is typed.
+  query: Signal<String>,
+  /// Held by the row's input: what is typed is kept for the select while it is in the tree.
+  alive: Arc<()>,
+  /// The options what is typed leaves out, by their index: empty where it leaves none out.
+  hidden: Vec<bool>,
+  /// Whether what is typed leaves no option.
+  none: bool,
+  placeholder: Arc<str>,
+  empty_text: Arc<str>,
 }
 
 impl SelectView {
@@ -621,18 +741,91 @@ impl SelectView {
     engine_style(&self.recipe, self.forced, &|state| self.in_state(state)).menu_fits_options(self.fit_options)
   }
 
+  /// What is typed in the search row of the list: the signal its input is bound to. `None` of a select that is
+  /// not searchable.
+  pub fn query(&self) -> Option<Signal<String>> {
+    Some(self.search.as_ref()?.query.clone())
+  }
+
+  /// The search row of the open list, where the select is searchable: the glyph and the text input, in the style
+  /// of their parts. The input has no box of its own; it is called by what it says while nothing is typed. The
+  /// engine gives it the focus while the list is open ([`components::Select::search`]).
+  pub fn search(&self) -> Option<Element> {
+    let search = self.search.as_ref()?;
+    let theme = self.theme();
+    let row = self.recipe.part(SelectPart::Search);
+    let value = row.rest().merged(&self.recipe.part(SelectPart::SearchInput).rest());
+    let placeholder = value
+      .clone()
+      .merged(&self.recipe.part(SelectPart::SearchPlaceholder).rest());
+    let alive = search.alive.clone();
+    // It takes the focus in a select that takes none too: it is what is typed in.
+    let mut input = crate::node::focus_scope::app_scope(|| {
+      components::TextInput::new(search.query.clone())
+        .single_line()
+        .text_style(ink(theme, &value))
+        .placeholder_style(ink(theme, &placeholder))
+        .placeholder(&search.placeholder)
+        .describe("a11y_role", "searchbox")
+        .describe("a11y_name", search.placeholder.clone())
+        .min_width(0.0)
+        .flex(1.0)
+        // Held while the input is: what is typed is kept for the select while it is in the tree.
+        .on_input(move |_: crate::app::events::TextInputEvent| {
+          let _ = &alive;
+        })
+    });
+    if let Some(id) = &self.id {
+      input = input.id(format!("{id}-search-input"));
+    }
+    let mut built = Row::new()
+      .width(Dimension::Pct(100.0))
+      .align_items(Alignment::Center)
+      .part(&row);
+    let glyph = self.recipe.part(SelectPart::SearchIcon);
+    let side = glyph.rest().width.unwrap_or(Length::Icon(IconSize::Md));
+    if px(Some(side), theme) != Some(0.0) {
+      built = built.child(
+        Row::new()
+          .part(&glyph)
+          .flex_shrink(0.0)
+          .pointer_events_none()
+          .child(Icon::new(icons::SEARCH).size(side).build(theme)),
+      );
+    }
+    Some(built.child(input).into())
+  }
+
+  /// The row after the options of a searchable select: what the list says while what is typed leaves no option,
+  /// and nothing otherwise.
+  pub fn status(&self) -> Option<Element> {
+    let search = self.search.as_ref()?;
+    combobox::status_row(&self.recipe, false, search.none, "", &search.empty_text)
+  }
+
   /// The engine's select bound to the value and its options, in `style`, with
   /// the trigger's size, opacity and cursor: what is pressed, opened, moved
   /// through with the keys, focused and disabled. It is a stop of Tab
-  /// wherever it is, and a combobox to what reads the tree.
+  /// wherever it is, and a combobox to what reads the tree. A searchable one
+  /// has its search row over the options, and leaves out those what is typed
+  /// does not match.
   pub fn select(self, style: SelectStyle) -> Element {
     let theme = self.theme().clone();
     let trigger = self.part(SelectPart::Trigger).rest();
-    let mut node = self
-      .choices
-      .clone()
-      .build_plain(style, self.placeholder.clone(), self.read_only, self.value_ref.clone())
-      .into_node();
+    let plain = Plain {
+      style,
+      placeholder: self.placeholder.clone(),
+      read_only: self.read_only,
+      value_ref: self.value_ref.clone(),
+      search: self.search(),
+      hidden: self
+        .search
+        .as_ref()
+        .map(|search| search.hidden.clone())
+        .unwrap_or_default(),
+      status: self.status(),
+    };
+    let mut node = self.choices.clone().build_plain(plain).into_node();
     if let Some(width) = trigger.width.and_then(|width| width.resolve(&theme)) {
       NodeUpdate::width(&mut node, width);
     }
@@ -979,7 +1172,10 @@ impl<V: 'static> Themed for Select<V> {
     use PaletteColor::{
       Background, Destructive, Foreground, Highlight, Muted, MutedForeground, Popover, Ring, Success,
     };
-    use SelectPart::{Check, Chevron, Detail, Group, Hint, Item, Panel, Placeholder, Separator, Trigger};
+    use SelectPart::{
+      Check, Chevron, Detail, Group, Hint, Item, Panel, Placeholder, Search, SearchIcon, SearchInput,
+      SearchPlaceholder, Separator, Status, Trigger,
+    };
 
     use crate::{animation::Transition, app::theme::MotionDuration, ui::PartTransition};
     let edge = |color: PaletteColor| Border::inside(BorderSize::Sm, color);
@@ -1050,6 +1246,26 @@ impl<V: 'static> Themed for Select<V> {
           .padding_y(4.0)
           .background(PaletteColor::Border)
       })
+      // The search row is as high as the trigger, its glyph where the items' labels start: 12 from the panel's
+      // edge, which is the panel's 4 and an item's 8. A line of the border's color is under it.
+      .base(Search, |s| {
+        s.height(36.0)
+          .padding_x(12.0)
+          .gap(8.0)
+          .underline(edge(PaletteColor::Border))
+      })
+      .base(SearchIcon, |s| s.square(IconSize::Md).foreground(MutedForeground))
+      .base(SearchInput, |s| s.foreground(Foreground).typography(TypographyStyle::Body))
+      .base(SearchPlaceholder, |s| s.foreground(MutedForeground))
+      // What says that nothing matches is a row of the items' height, muted.
+      .base(Status, |s| {
+        s.height(32.0)
+          .padding_x(8.0)
+          .gap(8.0)
+          .foreground(MutedForeground)
+          .font_size(13.0)
+      })
+      .row_density(Selector::new(), Status, 32.0)
       .hovered(Trigger, |s| s.border(edge(Ring)))
       .focus_visible(Trigger, |s| s.outline(ring(Ring)))
       .state(SelectState::Open, Trigger, |s| s.outline(ring(Ring)))

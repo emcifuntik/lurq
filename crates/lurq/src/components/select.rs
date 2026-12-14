@@ -14,7 +14,7 @@ use crate::{
     dimension::Dimension,
     node_kind::{NodeKind, SelectChangeCallback, SelectState, TextInputState, TextOverflow},
     select_icon::SelectAdornment,
-    select_state::OptionMore,
+    select_state::{OptionMore, Search},
     select_style::OptionType,
   },
   ui::{FontFamily, Name},
@@ -54,6 +54,7 @@ pub struct SelectOption<T> {
   icon: Option<Name>,
   detail_family: Option<FontFamily>,
   disabled: bool,
+  hidden: bool,
 }
 
 impl<T> SelectOption<T> {
@@ -74,6 +75,7 @@ impl<T> SelectOption<T> {
       icon: None,
       detail_family: None,
       disabled: false,
+      hidden: false,
     }
   }
 
@@ -257,7 +259,8 @@ impl<T> SelectOption<T> {
 
   /// Whether its [`tooltip`](Self::tooltip) shows only while the open list cuts its label with an ellipsis: a long
   /// branch's name said whole, and a short one that fits not said again. Off unless told: the tooltip shows whether
-  /// the label is cut or not. Tooling reads the tooltip as what describes the option either way.
+  /// the label is cut or not. Tooling reads the tooltip as what describes the option either way. An option of a
+  /// [`Listbox`](crate::ui::Listbox) is told the same, and its tooltip waits for the listbox to cut its label.
   ///
   /// ```
   /// use lurq::components::SelectOption;
@@ -272,6 +275,23 @@ impl<T> SelectOption<T> {
 
   pub fn disabled(mut self, disabled: bool) -> Self {
     self.disabled = disabled;
+    self
+  }
+
+  /// Whether the open list leaves the option out: what is typed in the list's search row ([`Select::search`])
+  /// does not match it. It is an option still: the field shows its label while it is chosen, and it keeps its
+  /// place among the others, so the highlight and what is chosen stay on the options they were on. The arrow
+  /// keys, Home, End and the letters typed pass over it, and a group none of whose options is shown has no label
+  /// in the list.
+  ///
+  /// ```
+  /// use lurq::components::SelectOption;
+  ///
+  /// let typed = "ma";
+  /// let options = ["main", "develop"].map(|branch| SelectOption::new(branch, branch).hidden(!branch.contains(typed)));
+  /// ```
+  pub fn hidden(mut self, hidden: bool) -> Self {
+    self.hidden = hidden;
     self
   }
 
@@ -293,6 +313,7 @@ impl<T> SelectOption<T> {
       icon: self.icon,
       detail_family: self.detail_family,
       disabled: self.disabled,
+      hidden: self.hidden,
     }
   }
 
@@ -313,6 +334,11 @@ impl<T> SelectOption<T> {
 
   pub fn is_disabled(&self) -> bool {
     self.disabled
+  }
+
+  /// Whether the open list leaves it out ([`hidden`](Self::hidden)).
+  pub fn is_hidden(&self) -> bool {
+    self.hidden
   }
 
   /// The type its label is drawn in over its row's, read from `theme`: `None` where it has none of its own.
@@ -349,6 +375,11 @@ impl<T> SelectOption<T> {
   /// What it says in a tooltip, for a list that draws its options itself.
   pub(crate) fn tooltip_text(&self) -> Option<&Arc<str>> {
     self.tooltip.as_ref()
+  }
+
+  /// Whether its tooltip shows only while its label is cut, for a list that draws its options itself.
+  pub(crate) fn tooltip_only_when_cut(&self) -> bool {
+    self.tooltip_when_cut
   }
 
   /// Its second line, for a list that draws its options itself: a listbox.
@@ -410,6 +441,7 @@ where
   combobox: Option<TextInput>,
   free_text: bool,
   status: Option<SelectAdornment>,
+  search: Option<Element>,
   value_ref: Option<ElementRef>,
 }
 
@@ -453,6 +485,7 @@ where
       combobox: None,
       free_text: false,
       status: None,
+      search: None,
       value_ref: None,
     }
   }
@@ -469,6 +502,7 @@ where
       combobox: None,
       free_text: false,
       status: None,
+      search: None,
       value_ref: None,
     }
   }
@@ -565,6 +599,33 @@ where
     self
   }
 
+  /// A row the open list holds over its options, which does not scroll with them, with a text input in it that is
+  /// typed in to filter the list: the first text input of `row`. The input has the focus while the list is open,
+  /// whatever had it before, and gives it back as the list closes: to the select, or to what had it where the
+  /// select takes none. While the focus is in it, Down and Up move the highlight, Enter chooses the highlighted
+  /// option, Escape closes the list, and Tab closes it and goes on from the select; the other keys are the
+  /// input's. An edit of it highlights the first option that can be chosen once the app has given the options
+  /// what was typed leaves: it reads the input's signal in its render and hides the others
+  /// ([`SelectOption::hidden`]). What was typed is taken away as the list closes. A `row` with no text input in it
+  /// is not drawn.
+  ///
+  /// ```
+  /// use lurq::{
+  ///   components::{Select, SelectOption, TextInput},
+  ///   core::Signal,
+  /// };
+  ///
+  /// let (branch, typed) = (Signal::new("main"), Signal::new(String::new()));
+  /// let shown = |name: &str| name.contains(typed.get().as_str());
+  /// let select = Select::new(branch)
+  ///   .options(["main", "develop"].map(|name| SelectOption::new(name, name).hidden(!shown(name))))
+  ///   .search(TextInput::new(typed.clone()).single_line().placeholder("Find a branch"));
+  /// ```
+  pub fn search(mut self, row: impl Into<Element>) -> Self {
+    self.search = Some(row.into());
+    self
+  }
+
   /// Refers to the text the default trigger draws the chosen label in, once it is laid out: whether the last layout
   /// cut it ([`ElementRef::text_cut`]), for a tooltip that says it whole (`Tooltip::when_cut`). A trigger of the
   /// app's own ([`trigger`](Self::trigger)) and a combobox's input draw no such text, and leave it unset.
@@ -600,6 +661,11 @@ where
     let labels: Vec<Arc<str>> = self.options.iter().map(|option| option.label.clone()).collect();
     let details: Vec<Option<Arc<str>>> = self.options.iter().map(|option| option.detail.clone()).collect();
     let disabled: Vec<bool> = self.options.iter().map(|option| option.disabled).collect();
+    // What the open list leaves out: nothing is kept for a list that shows every option.
+    let hidden: Vec<bool> = match self.options.iter().any(|option| option.hidden) {
+      true => self.options.iter().map(|option| option.hidden).collect(),
+      false => Vec::new(),
+    };
     let hints: Vec<Option<Arc<str>>> = self.options.iter().map(|option| option.hint.clone()).collect();
     let groups: Vec<Option<Arc<str>>> = self.options.iter().map(|option| option.group.clone()).collect();
     let tooltips: Vec<Option<Arc<str>>> = if self.options.iter().any(|option| option.tooltip.is_some()) {
@@ -625,7 +691,11 @@ where
     let more: Vec<Option<OptionMore>> = {
       let theme = self.style.theme.clone().unwrap_or_else(crate::ui::theme::current_theme);
       let more: Vec<_> = self.options.iter().map(|option| option.more(&theme)).collect();
-      if more.iter().any(Option::is_some) { more } else { Vec::new() }
+      if more.iter().any(Option::is_some) {
+        more
+      } else {
+        Vec::new()
+      }
     };
     let mut leading = Vec::with_capacity(self.options.len());
     let mut trailing = Vec::with_capacity(self.options.len());
@@ -745,6 +815,8 @@ where
     }
     if let Some(state) = &state {
       state.set_status(self.status);
+      state.set_hidden(hidden);
+      state.set_search(self.search.and_then(|row| search_row(row.into_node(), state)));
     }
     (*self.node)
       .with_tag_name(Arc::from("Select"))
@@ -867,6 +939,39 @@ fn combobox_input(mut input: Node, select: Option<&SelectState>, options: usize)
     }
   });
   (input, Some(text))
+}
+
+/// The search row of a select's list with what makes it the list's: its first text input is referred to, for the
+/// focus the list gives it, and an edit of it highlights the first option what was typed leaves. `None` for a row
+/// with no text input in it.
+fn search_row(mut row: Node, select: &SelectState) -> Option<Search> {
+  fn text_input(node: &mut Node) -> Option<&mut Node> {
+    if matches!(node.node_kind(), NodeKind::TextInput { .. }) {
+      return Some(node);
+    }
+    node.children.iter_mut().find_map(text_input)
+  }
+  let input = text_input(&mut row)?;
+  let NodeKind::TextInput { state, .. } = input.node_kind() else {
+    return None;
+  };
+  let text = state.clone();
+  let input_ref = input.element_ref.clone().unwrap_or_default();
+  NodeUpdate::ref_element(input, input_ref.clone());
+  // The input holds the select without keeping it: the select holds the input.
+  let typed = select.downgrade();
+  NodeUpdate::on_input(input, move |event: TextInputEvent| {
+    if !event.default_prevented()
+      && let Some(select) = typed.upgrade()
+    {
+      select.typed();
+    }
+  });
+  Some(Search {
+    row: fixed_adornment(Element::from_node(row)),
+    input_ref,
+    input: text,
+  })
 }
 
 /// What a key does in a combobox whose input has the focus; whether it took the key from the input.

@@ -797,6 +797,9 @@ impl GlyphEngine {
   }
 
   pub(crate) fn measure_text(&mut self, text: &str, style: &TextStyle, max_width: f32) -> Size {
+    if is_no_text(style) {
+      return Size::default();
+    }
     // Drawn in the case its style asks for (`TextStyle::case`), at the same byte offsets.
     let cased_text = style.case.apply(text);
     let text: &str = &cased_text;
@@ -827,6 +830,9 @@ impl GlyphEngine {
     max_width: f32,
     wrap: bool,
   ) -> Option<TextVerticalExtents> {
+    if is_no_text(style) {
+      return None;
+    }
     // Drawn in the case its style asks for (`TextStyle::case`), at the same byte offsets.
     let cased_text = style.case.apply(text);
     let text: &str = &cased_text;
@@ -863,6 +869,9 @@ impl GlyphEngine {
     max_width: f32,
     wrap: bool,
   ) -> Option<(f32, f32)> {
+    if is_no_text(style) {
+      return None;
+    }
     // Drawn in the case its style asks for (`TextStyle::case`), at the same byte offsets.
     let cased_text = style.case.apply(text);
     let text: &str = &cased_text;
@@ -1472,6 +1481,9 @@ impl GlyphEngine {
     order: usize,
     out: &mut Vec<GlyphCmd>,
   ) {
+    if is_no_text(style) {
+      return;
+    }
     // Drawn in the case its style asks for (`TextStyle::case`), at the same byte offsets.
     let cased_text = style.case.apply(text);
     let text: &str = &cased_text;
@@ -1588,6 +1600,9 @@ impl GlyphEngine {
     transform_origin: [f32; 2],
     out: &mut Vec<GlyphCmd>,
   ) {
+    if is_no_text(style) {
+      return;
+    }
     // Drawn in the case its style asks for (`TextStyle::case`), at the same byte offsets.
     let cased_text = style.case.apply(text);
     let text: &str = &cased_text;
@@ -1744,6 +1759,9 @@ impl GlyphEngine {
     clip: Option<ClipRect>,
     out: &mut Vec<GlyphCmd>,
   ) {
+    if is_no_text(style) {
+      return;
+    }
     let wrap = effective_text_wrap(max_width, wrap);
     let placement = if snap_to_pixel {
       GlyphPlacement::Snapped
@@ -2368,7 +2386,7 @@ impl GlyphEngine {
   fn shape_and_measure(&mut self, text: &str, style: &TextStyle, max_width: f32, wrap: bool) -> Size {
     #[cfg(feature = "perf_profile")]
     let profile_start = Instant::now();
-    let metrics = Metrics::new(style.font_size, style.font_size * style.line_height);
+    let metrics = text_metrics(style.font_size, style.line_height);
     let buffer = self.full_text_buffer(text, style, max_width, wrap);
 
     let mut width = 0.0_f32;
@@ -2468,7 +2486,7 @@ impl GlyphEngine {
     let wraps = effective_text_wrap(max_width, wrap);
     entry
       .buffer
-      .set_metrics(Metrics::new(style.font_size, style.font_size * style.line_height));
+      .set_metrics(text_metrics(style.font_size, style.line_height));
     entry.buffer.set_size(text_buffer_width(max_width), None);
     entry
       .buffer
@@ -2820,7 +2838,7 @@ impl GlyphEngine {
   }
 
   fn acquire_buffer(&mut self, style: &TextStyle, max_width: f32, wrap: bool) -> Buffer {
-    let metrics = Metrics::new(style.font_size, style.font_size * style.line_height);
+    let metrics = text_metrics(style.font_size, style.line_height);
     let wrap = effective_text_wrap(max_width, wrap);
     let mut buffer = self
       .buffer_pool
@@ -3495,6 +3513,30 @@ fn render_glyph_image(context: &mut ScaleContext, font: &Font, cache_key: GlyphC
   image
 }
 
+/// The size a text of no size is shaped at. cosmic-text refuses a font size or a line height of 0 (it panics), and
+/// a style is data an app writes: a text whose style says either is shaped at this size, which draws nothing and
+/// takes no room a pixel shows.
+const LEAST_TEXT_SIZE: f32 = 1.0 / 1024.0;
+
+/// The metrics of a text of `font_size` whose lines are `line_height` of it high: both more than 0, whatever the
+/// style says (see [`LEAST_TEXT_SIZE`]).
+pub(crate) fn text_metrics(font_size: f32, line_height: f32) -> Metrics {
+  let more_than_none = |size: f32| {
+    if size.is_finite() && size > 0.0 {
+      size
+    } else {
+      LEAST_TEXT_SIZE
+    }
+  };
+  let font_size = more_than_none(font_size);
+  Metrics::new(font_size, more_than_none(font_size * line_height))
+}
+
+/// Whether a text in `style` is nothing: its font size is 0, or no size at all. It is not drawn, and takes no room.
+pub(crate) fn is_no_text(style: &TextStyle) -> bool {
+  !(style.font_size.is_finite() && style.font_size > 0.0)
+}
+
 fn is_bounded_text_width(max_width: f32) -> bool {
   max_width.is_finite() && max_width < f32::MAX
 }
@@ -3523,7 +3565,7 @@ fn span_attrs<'a>(
     return attrs_for_style(style, resolved_family, weight, first.font_size);
   }
   attrs_for_style(style, resolved_family, weight, style.font_size)
-    .metrics(Metrics::new(style.font_size, style.font_size * style.line_height))
+    .metrics(text_metrics(style.font_size, style.line_height))
 }
 
 /// `em_px` is the size the glyphs are drawn at; see [`with_letter_spacing`].
@@ -4743,6 +4785,59 @@ mod tests {
     assert!(glyphs.is_empty());
     assert_eq!(engine.glyph_hits, 0);
     assert_eq!(engine.glyph_misses, 0);
+  }
+
+  /// A style is data an app writes: no size in it brings the window down (issue #366).
+  #[test]
+  fn a_text_of_no_size_is_nothing_and_no_style_panics() {
+    use crate::layout::{quad::RichTextSpan, text_style::TextStyle};
+    let mut engine = GlyphEngine::new();
+    let sized = |font_size: f32, line_height: f32| TextStyle {
+      font_size,
+      line_height,
+      ..TextStyle::default()
+    };
+    // Shaped at its size first, as an icon drawn elsewhere is: the text kept shaped is laid out again at no size.
+    assert!(
+      !engine
+        .rasterize_text("Open", &sized(16.0, 1.2), 400.0, 0.0, 0.0)
+        .is_empty()
+    );
+    for font_size in [0.0, -4.0, f32::NAN, f32::INFINITY] {
+      let style = sized(font_size, 1.2);
+      assert_eq!(
+        engine.measure_text("Open", &style, 400.0),
+        crate::layout::Size::default(),
+        "{font_size}"
+      );
+      assert!(
+        engine.rasterize_text("Open", &style, 400.0, 0.0, 0.0).is_empty(),
+        "{font_size}"
+      );
+      assert!(
+        engine.text_vertical_extents("Open", &style, 400.0, false).is_none(),
+        "{font_size}"
+      );
+      engine.caret_positions("Open", &style, 400.0, false);
+    }
+    // A line of no height holds its glyphs all the same.
+    let flat = sized(16.0, 0.0);
+    assert!(engine.measure_text("Open", &flat, 400.0).width > 0.0);
+    assert!(!engine.rasterize_text("Open", &flat, 400.0, 0.0, 0.0).is_empty());
+    // A span of no size among others, and all of them scaled to nothing.
+    let spans = [
+      RichTextSpan {
+        text: "Open ".to_owned(),
+        style: sized(16.0, 1.2),
+      },
+      RichTextSpan {
+        text: "the folder".to_owned(),
+        style: sized(0.0, 0.0),
+      },
+    ];
+    assert!(engine.measure_rich_text(&spans, 1.0, 400.0).width > 0.0);
+    engine.measure_rich_text(&spans, 0.0, 400.0);
+    engine.measure_rich_text(&spans[1..], 1.0, 400.0);
   }
 
   #[test]

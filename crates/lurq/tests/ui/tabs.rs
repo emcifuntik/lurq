@@ -1104,3 +1104,52 @@ fn the_line_of_mounted_tabs_slides_to_the_tab_chosen_next() {
   stage.pass();
   assert_eq!(mark(&stage), Some((to, to_width)), "under the tab chosen");
 }
+
+#[test]
+fn the_line_of_tabs_in_the_overflowing_form_is_under_the_selected_tab() {
+  // The indicator: a fill of 2 in the foreground.
+  let mark = |stage: &Stage| {
+    stage
+      .quads()
+      .into_iter()
+      .find(|quad| {
+        matches!(&quad.content, QuadContent::Rect { color, .. } if *color == light(PaletteColor::Foreground))
+          && (quad.height - 2.0).abs() < 0.01
+      })
+      .map(|mark| (mark.x, mark.y, mark.width))
+  };
+  // The first tab and the last, which the list is scrolled to show: away from the window's corner, where a place
+  // in the window is not a place in the list.
+  for selected in [0usize, 7] {
+    let section = Signal::new(selected);
+    let held = section.clone();
+    let mut stage = Stage::first_frame(600.0, 300.0, move |ctx| {
+      let tabs = MANY
+        .iter()
+        .enumerate()
+        .map(|(index, name)| Tab::new(index, name).id(name.to_lowercase()));
+      Column::new()
+        .size(600.0, 300.0)
+        .padding_left(60.0)
+        .padding_top(90.0)
+        .child(
+          Column::new().width(320.0).child(
+            Tabs::new(held.clone(), tabs)
+              .variant(TabsVariant::Line)
+              .id("tabs")
+              .mount(ctx),
+          ),
+        )
+        .into()
+    });
+    assert!(laid_out(&mut stage, "tabs-more"), "the overflowing form");
+    let (x, y, width, height) = stage.bounds(&MANY[selected].to_lowercase());
+    assert_eq!(
+      mark(&stage),
+      Some((x, y + height - 2.0, width)),
+      "under the tab at {selected}, in the first frame"
+    );
+    stage.frame();
+    assert_eq!(mark(&stage), Some((x, y + height - 2.0, width)), "and still");
+  }
+}

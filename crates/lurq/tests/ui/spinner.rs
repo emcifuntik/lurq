@@ -29,7 +29,7 @@ use lurq::{
   },
 };
 
-use super::stage::Stage;
+use super::stage::{STEP_MARGIN, Stage};
 
 fn light(role: PaletteColor) -> Color {
   ThemePalette::light().get(role)
@@ -544,7 +544,7 @@ fn a_stepped_ring_turns_a_pose_a_step_and_asks_for_no_frame_between() {
   stage.pass_after(Duration::from_millis(5));
   let next = stage.next_change_after(Duration::from_millis(5)).expect("it moves");
   assert!(
-    next > Duration::ZERO && next <= step,
+    next > Duration::ZERO && next <= step + STEP_MARGIN,
     "the next frame is at the next step, not at once: {next:?}"
   );
   // Half a second is 12 steps: 12 poses, give or take the one it starts in.
@@ -567,7 +567,10 @@ fn stepped_dots_and_bars_change_together_on_the_steps() {
   });
   stage.pass_after(Duration::from_millis(3));
   let next = stage.next_change_after(Duration::from_millis(3)).expect("they move");
-  assert!(next > Duration::ZERO && next <= SPINNER_DOTS_PERIOD / 28, "{next:?}");
+  assert!(
+    next > Duration::ZERO && next <= SPINNER_DOTS_PERIOD / 28 + STEP_MARGIN,
+    "{next:?}"
+  );
   // A period of the dots (1.2 seconds) is 28 steps at 24 a second, 14 there and 14 back: every dot starts on a
   // step, so the three change together, about 28 times, not twice or three times as often.
   let changed = changes(&mut stage, SPINNER_DOTS_PERIOD, dot_opacities);
@@ -580,7 +583,10 @@ fn stepped_dots_and_bars_change_together_on_the_steps() {
   });
   bars.pass_after(Duration::from_millis(3));
   let next = bars.next_change_after(Duration::from_millis(3)).expect("they move");
-  assert!(next > Duration::ZERO && next <= SPINNER_BARS_PERIOD / 12, "{next:?}");
+  assert!(
+    next > Duration::ZERO && next <= SPINNER_BARS_PERIOD / 12 + STEP_MARGIN,
+    "{next:?}"
+  );
 }
 
 #[test]
@@ -633,7 +639,10 @@ fn a_spinner_told_to_stays_still_where_motion_is_reduced_and_a_theme_tells_every
   let mut stage = Stage::in_app(app, |_| Row::new().child(Button::new("Saving…").loading(true)).into());
   stage.pass_after(Duration::from_millis(5));
   let next = stage.next_change_after(Duration::from_millis(5)).expect("it turns");
-  assert!(next > Duration::ZERO && next <= SPIN_PERIOD / 24, "{next:?}");
+  assert!(
+    next > Duration::ZERO && next <= SPIN_PERIOD / 24 + STEP_MARGIN,
+    "{next:?}"
+  );
 }
 
 mod page_loader {

@@ -54,6 +54,9 @@ pub(super) struct OverlayLayers {
   pub(super) focus_modals: Vec<NodeId>,
   /// The open selects with an option whose tooltip waits to show, and when it shows.
   pub(super) option_tips: Vec<(crate::node::select_state::WeakSelectState, crate::time::Instant)>,
+  /// The open selects whose list is drawn with a search row: the select's node and what refers to the row's text
+  /// input.
+  pub(super) select_searches: Vec<(NodeId, OwnedElementRef)>,
 }
 
 impl OverlayLayers {

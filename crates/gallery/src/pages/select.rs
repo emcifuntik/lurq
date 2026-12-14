@@ -1,6 +1,7 @@
 //! The page of the select: its playground, a select bound to a signal, its
-//! states and sizes, options that are disabled or have a detail, and a select
-//! beside an input in a form, and a list that fades in and out.
+//! states and sizes, options that are disabled or have a detail, a long list
+//! that is searched, a select beside an input in a form, and a list that fades
+//! in and out.
 
 use std::sync::Arc;
 
@@ -28,6 +29,22 @@ use crate::{
 
 /// The themes the selects of the page choose from: the value, and its label.
 const THEMES: [(&str, &str); 3] = [("system", "System"), ("light", "Light"), ("dark", "Dark")];
+
+/// The branches of the select that is searched: the group each is in, its name, and who pushed to it last.
+const BRANCHES: [(&str, &str, &str); 12] = [
+  ("Local", "main", "Ivan Zaida · 2 hours ago"),
+  ("Local", "develop", "Marta Kovalenko · yesterday"),
+  ("Local", "feat/design-system", "Ivan Zaida · 3 days ago"),
+  ("Local", "feat/gallery-web", "Oleh Bondar · last week"),
+  ("Local", "fix/select-search", "Marta Kovalenko · 5 minutes ago"),
+  ("Local", "fix/table-hidden-title", "Oleh Bondar · 2 weeks ago"),
+  ("Remote", "origin/main", "Ivan Zaida · 2 hours ago"),
+  ("Remote", "origin/develop", "Marta Kovalenko · yesterday"),
+  ("Remote", "origin/release/0.81", "Ivan Zaida · last week"),
+  ("Remote", "origin/release/0.80", "Ivan Zaida · last month"),
+  ("Remote", "origin/hotfix/crash-on-resize", "Oleh Bondar · 3 weeks ago"),
+  ("Remote", "origin/chore/ignore-caches", "Marta Kovalenko · last month"),
+];
 
 /// What the playground's value can be: no option's, which shows the placeholder, or one of the themes.
 const VALUES: [(&str, &str); 4] = [("none", ""), ("system", "system"), ("light", "light"), ("dark", "dark")];
@@ -82,6 +99,7 @@ pub struct SelectPage {
   read_only: Signal<bool>,
   full_width: Signal<bool>,
   value_tooltip_when_cut: Signal<bool>,
+  searchable: Signal<bool>,
   theme: Signal<String>,
   zone: Signal<String>,
   platform: Signal<String>,
@@ -89,6 +107,7 @@ pub struct SelectPage {
   channel: Signal<String>,
   status: Signal<String>,
   flow: Signal<String>,
+  branch: Signal<String>,
 }
 
 impl SelectPage {
@@ -104,6 +123,7 @@ impl SelectPage {
       ("disabled", self.disabled.get()),
       ("full_width", self.full_width.get()),
       ("value_tooltip_when_cut", self.value_tooltip_when_cut.get()),
+      ("searchable", self.searchable.get()),
     ];
     let on = |name: &str| flags.iter().any(|(flag, set)| *flag == name && *set);
     let make = {
@@ -120,6 +140,7 @@ impl SelectPage {
           .disabled(set[4])
           .full_width(set[5])
           .value_tooltip_when_cut(set[6])
+          .searchable(set[7])
       }
     };
     let record = self.playground.recorder();
@@ -170,6 +191,7 @@ impl SelectPage {
         self.read_only.clone(),
         self.full_width.clone(),
         self.value_tooltip_when_cut.clone(),
+        self.searchable.clone(),
       ];
       move || {
         value.set(String::new());
@@ -221,6 +243,7 @@ impl SelectPage {
           flag("disabled", &self.disabled),
           flag("full_width", &self.full_width),
           flag("value_tooltip_when_cut", &self.value_tooltip_when_cut),
+          flag("searchable", &self.searchable),
         ],
         changed,
         reset: Arc::new(reset),
@@ -248,6 +271,7 @@ impl Component for SelectPage {
       read_only: ctx.signal(false),
       full_width: ctx.signal(false),
       value_tooltip_when_cut: ctx.signal(false),
+      searchable: ctx.signal(false),
       theme: ctx.signal("system".to_owned()),
       zone: ctx.signal(String::new()),
       platform: ctx.signal("windows".to_owned()),
@@ -255,6 +279,7 @@ impl Component for SelectPage {
       channel: ctx.signal("stable".to_owned()),
       status: ctx.signal("progress".to_owned()),
       flow: ctx.signal("release".to_owned()),
+      branch: ctx.signal("main".to_owned()),
     }
   }
 
@@ -353,7 +378,12 @@ impl Component for SelectPage {
       Select::new(
         self.flow.clone(),
         [
-          flow("release", "Change the release branch of the desktop app", "· 5 steps", "flows/release.toml"),
+          flow(
+            "release",
+            "Change the release branch of the desktop app",
+            "· 5 steps",
+            "flows/release.toml",
+          ),
           flow("hotfix", "Hotfix", "· 2 steps", "flows/hotfix.toml"),
           SelectOption::new("file".to_owned(), "Choose a file…")
             .icon(icons::FOLDER_OPEN)
@@ -373,6 +403,23 @@ impl Component for SelectPage {
           .justify(Justify::Center)
       }),
       &says(&self.flow),
+    ));
+    // A list too long to walk: the search row at its top filters it by a branch's name and by who pushed to it.
+    let mut group = "";
+    let branches = BRANCHES.map(|(of, name, pushed)| {
+      let option = SelectOption::new(name.to_owned(), name).detail(pushed);
+      let starts = std::mem::replace(&mut group, of) != of;
+      if starts { option.group(of) } else { option }
+    });
+    let searched = items().child(item(
+      Select::new(self.branch.clone(), branches)
+        .search_placeholder("Find a branch")
+        .empty_text("No such branch")
+        .id("select-branches")
+        .style(SelectPart::Trigger, |s| s.width(280.0))
+        .style(SelectPart::Item, |s| s.height(44.0))
+        .style(SelectPart::Detail, |s| s.gap(2.0)),
+      &says(&self.branch),
     ));
     let form = Column::new()
       .width(420.0)
@@ -475,6 +522,26 @@ impl Component for SelectPage {
         "false",
         "The chosen option said whole in a tooltip while the field cuts its label with an ellipsis: the option's \
          own tooltip words where it has them, else its label.",
+      ),
+      (
+        "searchable",
+        "bool",
+        "false",
+        "A search row at the top of the open list, which has the focus while the list is open: what is typed \
+         leaves the options whose label or second line contains it. The arrows, Enter and Escape work on those left.",
+      ),
+      (
+        "search_placeholder",
+        "&str",
+        "\"Search\"",
+        "What the search row says while nothing is typed, in place of the locale's word. A select given it is \
+         searchable.",
+      ),
+      (
+        "empty_text",
+        "&str",
+        "\"No results\"",
+        "What the list says while what is typed leaves no option.",
       ),
       (
         "value_ref",
@@ -693,6 +760,33 @@ impl Component for SelectPage {
               ".style(SelectPart::Suffix, |s| s.foreground(PaletteColor::MutedForeground))",
               "// Every option's icon: 14, muted, in the middle of the row. `ValueIcon` is the field's; a width of 0 shows none.",
               ".style(SelectPart::Icon, |s| s.width(14.0).foreground(PaletteColor::MutedForeground).justify(Justify::Center))",
+            ],
+          ),
+        ),
+        Section::new(
+          "A list that is searched",
+          "A long list has a search row at its top. It has the focus while the list is open and stays in place while \
+           the options scroll under it. What is typed leaves the options whose name or second line contains it; a \
+           group keeps its label while one of its options is left, and the list says when none is. Down and Up move \
+           through those left, Enter chooses, Escape closes, and what was typed goes as the list closes.",
+          self.frame.demo(
+            9,
+            searched,
+            "Select::new(branch, branches).searchable(true)",
+            &[
+              "// branch: Signal<String>",
+              "Select::new(branch.clone(), [",
+              "    SelectOption::new(\"main\".to_owned(), \"main\").detail(\"Ivan Zaida · 2 hours ago\").group(\"Local\"),",
+              "    SelectOption::new(\"develop\".to_owned(), \"develop\").detail(\"Marta Kovalenko · yesterday\"),",
+              "    // ...",
+              "    SelectOption::new(\"origin/main\".to_owned(), \"origin/main\").detail(\"Ivan Zaida · 2 hours ago\").group(\"Remote\"),",
+              "])",
+              "// A search row that says this while nothing is typed: `.searchable(true)` says the locale's \"Search\".",
+              ".search_placeholder(\"Find a branch\")",
+              ".empty_text(\"No such branch\")",
+              "// The row and what is typed in it are parts: SelectPart::Search, SearchIcon, SearchInput,",
+              "// SearchPlaceholder, and Status for what says that nothing matches.",
+              ".style(SelectPart::Item, |s| s.height(44.0))",
             ],
           ),
         ),

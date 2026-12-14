@@ -1,5 +1,6 @@
 //! The page of the listbox: its playground, the board's renderers, many chosen, a choice that waits for Space, a
-//! long list the page keys move through, thousands of options in a virtual list, and the states of an option.
+//! long list the page keys move through, thousands of options in a virtual list, options that say a cut label
+//! whole in a tooltip, and the states of an option.
 
 use std::sync::Arc;
 
@@ -75,7 +76,17 @@ pub struct ListboxPage {
   columns: Signal<Vec<Id>>,
   waiting: Signal<Id>,
   zone: Signal<usize>,
+  path: Signal<usize>,
 }
+
+/// The files of the list whose long labels say themselves whole.
+const PATHS: [&str; 5] = [
+  "src/main.rs",
+  "packages/renderer/src/passes/shadow_cascade.rs",
+  "src/theme.rs",
+  "packages/renderer/src/passes/ambient_occlusion.rs",
+  "docs/design-system.md",
+];
 
 /// The time zones of the long list.
 const ZONES: [&str; 24] = [
@@ -338,6 +349,7 @@ impl Component for ListboxPage {
       columns: ctx.signal(vec!["name", "size"]),
       waiting: ctx.signal("dx12"),
       zone: ctx.signal(13),
+      path: ctx.signal(0),
     }
   }
 
@@ -382,6 +394,18 @@ impl Component for ListboxPage {
     .style(ListboxPart::Root, |s| s.width(260.0).max_height(240.0));
 
     let thousands = ctx.mount::<BigListbox>(());
+
+    // Paths, some longer than the box: each says itself whole in a tooltip only while its label is cut.
+    let paths = Listbox::new(
+      self.path.clone(),
+      PATHS
+        .iter()
+        .enumerate()
+        .map(|(index, path)| SelectOption::new(index, *path).tooltip(*path).tooltip_when_cut(true)),
+    )
+    .label("File")
+    .style(ListboxPart::Root, |s| s.width(220.0))
+    .id("listbox-paths");
 
     let state = |forced: Option<Interaction>, disabled: bool| {
       Listbox::new(
@@ -429,7 +453,8 @@ impl Component for ListboxPage {
         "impl IntoIterator<Item = impl Into<SelectOption<T>>>",
         "",
         "What a select takes: `(value, label)`, a `Choice`, or a `SelectOption` with `group`, `detail`, `hint`, \
-         `leading`, `trailing`, `disabled`.",
+         `leading`, `trailing`, `disabled`, and `tooltip`, shown beside the option on every hover, or with \
+         `tooltip_when_cut(true)` only while the listbox cuts the option's label.",
       ),
       (
         "follow_focus",
@@ -591,6 +616,27 @@ impl Component for ListboxPage {
               ".label(\"Items\")",
               ".style(ListboxPart::Root, |s| s.width(260.0).height(320.0))",
               ".mount(ctx)",
+            ],
+          ),
+        ),
+        Section::new(
+          "A cut label said whole",
+          "An option given a tooltip shows it beside itself on every hover. Told `tooltip_when_cut(true)`, as an \
+           option of a select's list is, it shows the tooltip only while the listbox cuts its label with an \
+           ellipsis: the long paths say themselves whole, and the short ones, which fit, say nothing again.",
+          self.frame.demo(
+            6,
+            paths,
+            "SelectOption::tooltip_when_cut(true)",
+            &[
+              "// path: Signal<usize>",
+              "Listbox::new(",
+              "    path,",
+              "    PATHS.iter().enumerate().map(|(index, path)| {",
+              "        SelectOption::new(index, *path).tooltip(*path).tooltip_when_cut(true)",
+              "    }),",
+              ")",
+              ".label(\"File\")",
             ],
           ),
         ),

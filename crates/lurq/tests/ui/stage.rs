@@ -52,6 +52,12 @@ fn still_caret(app: &App) {
   app.theme().set_caret_mode(lurq::app::theme::CaretMode::Persistent);
 }
 
+/// How much later than a step the frame that draws it is due, at most: the engine asks for it a hair after the step
+/// (`STEP_MARGIN` in `animation.rs`, with room to spare), so that it samples the new pose. A pass that falls within
+/// that hair after a step is told the next one is a whole step and what is left of the hair away.
+#[allow(dead_code)]
+pub const STEP_MARGIN: Duration = Duration::from_millis(1);
+
 pub struct Stage {
   pub app: App,
   pub tree: Tree,

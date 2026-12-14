@@ -19,7 +19,7 @@ use lurq::{
   },
 };
 
-use super::stage::Stage;
+use super::stage::{STEP_MARGIN, Stage};
 
 fn light(role: PaletteColor) -> Color {
   ThemePalette::light().get(role)
@@ -270,7 +270,7 @@ fn stepped_skeletons_pulse_together_a_pose_a_step_and_ask_for_no_frame_between()
     .next_change_after(std::time::Duration::from_millis(3))
     .expect("it pulses");
   assert!(
-    next > std::time::Duration::ZERO && next <= std::time::Duration::from_millis(50),
+    next > std::time::Duration::ZERO && next <= std::time::Duration::from_millis(50) + STEP_MARGIN,
     "the next frame is at the next step: {next:?}"
   );
   // Half a pulse (0.8 s) is 16 steps at 20 a second, and the two bones change together, in one phase.
@@ -295,13 +295,19 @@ fn a_theme_gives_every_skeleton_its_motion() {
   app.theme().set_skeleton_motion(SkeletonMotion::stepped(10));
   assert_eq!(app.theme().skeleton_motion().steps_per_second(), Some(10));
   let mut stage = Stage::in_app(app, |_| Column::new().width(200.0).child(Skeleton::line()).into());
-  stage.pass_after(std::time::Duration::from_millis(3));
-  let next = stage
-    .next_change_after(std::time::Duration::from_millis(3))
-    .expect("it pulses");
+  // The steps are on the process's animation clock (`lurq::animation::clock_origin`), which the stage's clock is in
+  // no phase with: the first step after a pass is anything up to a whole step away, so a whole step is read from
+  // one step to the next.
+  let mut at = std::time::Duration::from_millis(3);
+  stage.pass_after(at);
+  let first = stage.next_change_after(at).expect("it pulses");
+  assert!(first > std::time::Duration::ZERO, "at its next step, not at once");
+  at += first;
+  stage.pass_after(at);
+  let step = stage.next_change_after(at).expect("it pulses on");
   assert!(
-    next > std::time::Duration::from_millis(10),
-    "in steps of a tenth of a second: {next:?}"
+    step.abs_diff(std::time::Duration::from_millis(100)) < std::time::Duration::from_millis(1),
+    "in steps of a tenth of a second: {step:?}"
   );
 
   // A skeleton's own motion wins.
