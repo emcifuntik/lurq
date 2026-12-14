@@ -34,6 +34,27 @@ impl Arg {
     &self.name
   }
 
+  /// The value as it was given.
+  pub fn value(&self) -> &DynValue {
+    &self.value
+  }
+
+  /// `count` values given as a list, each named by its place (`offset[0]`): what a modifier of more than one
+  /// parameter reads.
+  pub fn parts(self, count: usize) -> Result<Vec<Arg>, DynError> {
+    let error = self.error(&format!("a list of {count}"));
+    match self.value {
+      DynValue::Array(items) if items.len() == count => Ok(
+        items
+          .into_iter()
+          .enumerate()
+          .map(|(index, item)| Arg::new(format!("{}[{index}]", self.name), item))
+          .collect(),
+      ),
+      _ => Err(error),
+    }
+  }
+
   pub fn into_value(self) -> DynValue {
     self.value
   }

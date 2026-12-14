@@ -12,14 +12,17 @@
 mod clock;
 mod controls;
 mod events;
+mod from_dyn;
+pub mod handlers;
 mod intrinsics;
 mod media;
-mod modifiers;
+pub(crate) mod modifiers;
 mod value;
 
 use std::{fmt, sync::Arc};
 
 pub use clock::{arm, thread_frame, thread_timeout, timer_now};
+pub use from_dyn::FromDyn;
 pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
 pub use modifiers::modifiers;
 pub use value::{Arg, Bound};
@@ -229,6 +232,10 @@ pub enum DynType {
   Ref,
   /// The options of a choice: a list of strings, or of maps of `value` and `label`.
   Options,
+  /// A list of values of these types, in order: what a modifier of more than one parameter takes.
+  Args(&'static [DynType]),
+  /// A map of these keys, each of its type, any of them left out.
+  Struct(&'static [(&'static str, DynType)]),
   /// What a picture, a video or a sound is read from: an address (`http://`, `https://`), a path of a file, or a
   /// source the binding made ([`DynValue::Source`]: bytes, a path it resolved, an address with headers).
   Source,
@@ -248,6 +255,8 @@ pub enum EventKind {
   Void,
   /// Called with the control's new value.
   Value(ValueKind),
+  /// Called with a map of these keys, each with its type in TypeScript (`"number"`, `"string | null"`).
+  Fields(&'static [(&'static str, &'static str)]),
   /// A video or a sound opened: `duration` (seconds, or nothing for what has no end), `width` and `height` of its
   /// picture (or nothing), `sound`.
   Media,

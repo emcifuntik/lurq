@@ -357,3 +357,77 @@ fn a_threads_own_timeout_and_frame_run_in_a_tree_without_a_component_of_theirs()
   tree.tick_timers_at(now + std::time::Duration::from_millis(30));
   assert_eq!(fired.load(Ordering::SeqCst), 1, "a dropped timeout is gone");
 }
+
+#[test]
+fn every_modifier_of_lurqs_nodes_is_in_the_table_generated_from_them() {
+  let names: HashSet<&str> = dynamic::modifiers().iter().map(|modifier| modifier.name).collect();
+  assert!(
+    names.len() > 200,
+    "the table is generated from NodeUpdate: {} modifiers",
+    names.len()
+  );
+  for name in [
+    "transition",
+    "box_shadow",
+    "background_gradient",
+    "transform",
+    "on_scroll",
+    "on_pinch",
+    "text_shadow",
+    "focus_group",
+    "glass",
+    "scrollbar",
+    "outline",
+    "sticky",
+  ] {
+    assert!(names.contains(name), "{name} is in the table");
+  }
+  for skipped in ["child", "grid_cell", "with_scroll_state"] {
+    assert!(!names.contains(skipped), "{skipped} is the engine's own");
+  }
+  let element = build(
+    "Column",
+    vec![
+      (
+        "transition",
+        DynValue::map([("duration", number(150.0)), ("easing", text("ease_out"))]),
+      ),
+      (
+        "box_shadow",
+        DynValue::map([
+          ("offset_y", number(2.0)),
+          ("blur", number(8.0)),
+          ("color", text("#00000040")),
+        ]),
+      ),
+      (
+        "background_gradient",
+        DynValue::map([
+          ("angle", number(90.0)),
+          (
+            "stops",
+            DynValue::Array(vec![
+              text("#ff0000"),
+              DynValue::Array(vec![text("#0000ff"), number(1.0)]),
+            ]),
+          ),
+        ]),
+      ),
+      (
+        "transform",
+        DynValue::map([("rotate", number(45.0)), ("scale", number(2.0))]),
+      ),
+      ("on_scroll", DynValue::Callback(DynCallback::new(|_| DynValue::Null))),
+      ("offset", DynValue::Array(vec![number(4.0), number(8.0)])),
+    ],
+    vec![],
+  );
+  assert!(element.is_ok(), "{:?}", element.err());
+  let wrong = build(
+    "Column",
+    vec![("transition", DynValue::map([("speed", number(1.0))]))],
+    vec![],
+  )
+  .fails();
+  assert!(wrong.to_string().contains("speed"), "{wrong}");
+}

@@ -569,15 +569,21 @@ type VoidCallback = VoidEventHandler;
 type ScrollbarStyleCallback = Arc<dyn Fn(ScrollBarStyle) -> ScrollBarStyle + Send + Sync>;
 
 #[allow(private_bounds)]
+#[lurq_macros::dynamic_table]
 pub(crate) trait NodeUpdate {
   /// Attach a semantic annotation surfaced to tooling (the devtools tree and
   /// the MCP `lurq_read_tree`). A no-op unless a tooling feature is enabled.
+  #[dynamic(skip = "what tooling is told, not a binding's")]
   fn describe(&mut self, name: Arc<str>, value: Arc<str>);
   /// Takes back what the node said of itself to tooling under `name`. A no-op unless a tooling feature is enabled.
+  #[dynamic(skip = "what tooling is told, not a binding's")]
   fn undescribe(&mut self, name: &str);
+  #[dynamic(skip = "children are the binding's elements")]
   fn child(&mut self, child: Node);
   fn id(&mut self, id: impl Into<Arc<str>>);
+  #[dynamic(apply = crate::dynamic::modifiers::class, ty = crate::dynamic::DynType::Strings)]
   fn class(&mut self, class: impl Into<Arc<str>>);
+  #[dynamic(skip = "class takes a list")]
   fn classes(&mut self, classes: impl IntoIterator<Item: Into<Arc<str>>>);
   fn spacing(&mut self, spacing: impl Into<SpacingValue>);
   fn align_items(&mut self, align: Alignment);
@@ -611,9 +617,12 @@ pub(crate) trait NodeUpdate {
   fn absolute(&mut self, x: f32, y: f32, width: impl Into<Dimension>, height: impl Into<Dimension>);
   fn absolute_position(&mut self, x: f32, y: f32);
   fn sticky(&mut self, sticky: crate::layout::layout_kind::Sticky);
+  #[dynamic(skip = "a drop zone's own bounds, given by its builder")]
   fn drop_outside(&mut self, bounds: crate::layout::layout_kind::SizeBounds);
   fn image_anchor(&mut self, x: f32, y: f32);
+  #[dynamic(skip = "a table's own columns, given by its builder")]
   fn column_tracks(&mut self, tracks: crate::layout::column_tracks::ColumnTracks);
+  #[dynamic(skip = "a table's own columns, given by its builder")]
   fn measures_column_tracks(&mut self, tracks: crate::layout::column_tracks::ColumnTracks);
   fn fills_viewport_width(&mut self, fills: bool);
   fn fits_viewport_width(&mut self, fits: bool);
@@ -623,6 +632,7 @@ pub(crate) trait NodeUpdate {
   fn track_span(&mut self, span: usize);
   fn align(&mut self, alignment: Alignment);
   fn flex(&mut self, factor: f32);
+  #[dynamic(skip = "a grid's own, set by its builder")]
   fn grid_cell(&mut self, update: impl FnOnce(&mut crate::layout::grid::GridCell));
   fn flex_shrink(&mut self, factor: f32);
   fn flex_full(&mut self, grow: f32, shrink: f32, basis: Option<f32>);
@@ -638,6 +648,7 @@ pub(crate) trait NodeUpdate {
   fn caret_color(&mut self, color: impl Into<TextColor>);
   fn selection_color(&mut self, color: impl Into<TextColor>);
   fn text_input_caret_mode(&mut self, mode: CaretMode);
+  #[dynamic(apply = crate::dynamic::modifiers::corner_radius, ty = crate::dynamic::DynType::Corners)]
   fn corner_radius(&mut self, radius: impl Into<RadiusValue>);
   fn corner_radius_custom(&mut self, radius: BorderRadius);
   fn corner_radius_top_left(&mut self, radius: impl Into<RadiusValue>);
@@ -657,6 +668,7 @@ pub(crate) trait NodeUpdate {
   fn box_shadow(&mut self, shadow: impl Into<BoxShadowValue>);
   fn cursor(&mut self, cursor: CursorIcon);
   #[cfg(feature = "raster")]
+  #[dynamic(skip = "a background picture by its source: Picture is the element for it")]
   fn background_image(&mut self, data: impl Into<crate::images::ImageKind>);
   #[cfg(feature = "raster")]
   fn background_size(&mut self, size: BackgroundSize);
@@ -823,6 +835,7 @@ pub(crate) trait NodeUpdate {
   fn backdrop_blur(&mut self, radius: f32);
   fn glass(&mut self, glass: crate::layout::glass::Glass);
   fn glass_container(&mut self, merge: f32);
+  #[dynamic(skip = "the engine's glass handler")]
   fn on_glass_look(&mut self, heard: crate::layout::glass::GlassLookHandler);
   fn backdrop_group(&mut self, key: u64);
   fn transform(&mut self, t: Transform2D);
@@ -837,6 +850,7 @@ pub(crate) trait NodeUpdate {
   fn hit_test(&mut self, behavior: HitTestBehavior);
   fn pointer_events_none(&mut self);
   fn ref_element(&mut self, element_ref: impl Into<CoreElementRef>);
+  #[dynamic(skip = "the engine's interaction state")]
   fn interactive(&mut self, state: InteractionState);
   fn focusable(&mut self, focusable: bool);
   fn tab_index(&mut self, tab_index: i32);
@@ -846,9 +860,11 @@ pub(crate) trait NodeUpdate {
   fn autofocus(&mut self, autofocus: bool);
   fn focus_label(&mut self, label: Arc<str>);
   fn focus_level(&mut self, level: u32);
+  #[dynamic(skip = "a tree's own, given by its builder")]
   fn focus_expanded(&mut self, open: bool, toggle: Arc<dyn Fn(bool) + Send + Sync>);
   fn focus_row(&mut self, row: usize);
   fn focus_column(&mut self, column: usize);
+  #[dynamic(skip = "a table's own rows, given by its builder")]
   fn focus_rows(&mut self, rows: Arc<dyn crate::node::FocusRows>);
   fn button_kind(&mut self, kind: ButtonKind);
   #[cfg(feature = "form")]
@@ -902,6 +918,7 @@ pub(crate) trait NodeUpdate {
   fn clip(&mut self);
   fn overflow_visible(&mut self);
   fn intrinsic(&mut self, width: f32, height: f32);
+  #[dynamic(skip = "the engine's own state")]
   fn with_scroll_state(&mut self, existing: crate::layout::layout_kind::ScrollState);
 }
 #[cfg(feature = "form")]

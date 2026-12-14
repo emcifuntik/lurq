@@ -1,10 +1,11 @@
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{
-  AngleBracketedGenericArguments, Data, DeriveInput, Fields, GenericArgument, PathArguments, Type, parse_macro_input,
-  parse_quote,
+  parse_macro_input, parse_quote, AngleBracketedGenericArguments, Data, DeriveInput, Fields, GenericArgument,
+  PathArguments, Type,
 };
 
+mod dynamic;
 mod mutation;
 mod query;
 
@@ -21,6 +22,22 @@ pub fn query(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn mutation(args: TokenStream, input: TokenStream) -> TokenStream {
   mutation::expand(args.into(), input.into())
+    .unwrap_or_else(syn::Error::into_compile_error)
+    .into()
+}
+
+/// The modifiers of lurq's `NodeUpdate` a binding sets by name (`lurq::dynamic`), generated from the trait: see
+/// `dynamic.rs`. For lurq itself.
+#[doc(hidden)]
+#[proc_macro_attribute]
+pub fn dynamic_table(args: TokenStream, input: TokenStream) -> TokenStream {
+  if !args.is_empty() {
+    return syn::Error::new(proc_macro2::Span::call_site(), "#[dynamic_table] takes nothing")
+      .into_compile_error()
+      .into();
+  }
+  let item = parse_macro_input!(input as syn::ItemTrait);
+  dynamic::expand(item)
     .unwrap_or_else(syn::Error::into_compile_error)
     .into()
 }

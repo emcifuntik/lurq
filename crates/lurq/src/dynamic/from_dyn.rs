@@ -1,0 +1,652 @@
+//! What a value from another language is read as, by the type a modifier takes: what the generated table
+//! (`#[lurq_macros::dynamic_table]` on `NodeUpdate`) reads each parameter with.
+
+use std::sync::Arc;
+
+use super::{Arg, DynError, DynType, DynValue};
+use crate::{
+  core::ElementRef,
+  layout::alignment::Alignment,
+  node::{
+    BackgroundColor, CursorIcon, Style, TextColor,
+    border::{Border, BorderRadius},
+    border_size_value::BorderSizeValue,
+    color::Color,
+    dimension::Dimension,
+    padding::Padding,
+    radius_value::RadiusValue,
+    spacing_value::SpacingValue,
+  },
+};
+
+/// A Rust value a binding's value is read as: what a modifier's parameter of this type takes.
+pub trait FromDyn: Sized {
+  /// What it takes, for a binding's types.
+  const TY: DynType;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError>;
+}
+
+macro_rules! from_arg {
+  ($($ty:ty => $dyn_ty:expr, |$arg:ident| $read:expr;)*) => {$(
+    impl FromDyn for $ty {
+      const TY: DynType = $dyn_ty;
+
+      fn from_dyn($arg: Arg) -> Result<Self, DynError> {
+        $read
+      }
+    }
+  )*};
+}
+
+from_arg! {
+  bool => DynType::Bool, |arg| arg.bool();
+  f32 => DynType::Number, |arg| arg.f32();
+  f64 => DynType::Number, |arg| arg.number();
+  i32 => DynType::Number, |arg| arg.whole().map(|value| value as i32);
+  u32 => DynType::Number, |arg| arg.whole().map(|value| value.max(0) as u32);
+  u64 => DynType::Number, |arg| arg.whole().map(|value| value.max(0) as u64);
+  usize => DynType::Number, |arg| arg.whole().map(|value| value.max(0) as usize);
+  Arc<str> => DynType::String, |arg| arg.string();
+  String => DynType::String, |arg| arg.string().map(|text| text.to_string());
+  char => DynType::String, |arg| {
+    let error = arg.error("one character");
+    let text = arg.string()?;
+    let mut characters = text.chars();
+    match (characters.next(), characters.next()) {
+      (Some(character), None) => Ok(character),
+      _ => Err(error),
+    }
+  };
+  Vec<Arc<str>> => DynType::Strings, |arg| arg.strings();
+  Color => DynType::Color, |arg| arg.color();
+  BackgroundColor => DynType::Color, |arg| arg.color().map(BackgroundColor::from);
+  TextColor => DynType::Color, |arg| arg.color().map(TextColor::from);
+  Dimension => DynType::Length, |arg| arg.length();
+  SpacingValue => DynType::Length, |arg| arg.length().map(SpacingValue::from);
+  RadiusValue => DynType::Number, |arg| arg.f32().map(RadiusValue::from);
+  BorderSizeValue => DynType::Number, |arg| arg.f32().map(BorderSizeValue::from);
+  Padding => DynType::Edges, |arg| arg.edges();
+  BorderRadius => DynType::Corners, |arg| arg.corners();
+  Border => DynType::Border, |arg| arg.border();
+  Style => DynType::Style, |arg| arg.style();
+  CursorIcon => DynType::Enum(&super::modifiers::CURSOR_NAMES), |arg| arg.cursor();
+  Alignment => DynType::Enum(&super::modifiers::ALIGNMENT_NAMES), |arg| arg.one_of(&super::modifiers::ALIGNMENTS);
+  ElementRef => DynType::Ref, |arg| arg.element_ref();
+}
+
+impl<T: FromDyn> FromDyn for Option<T> {
+  const TY: DynType = T::TY;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    if matches!(arg.value(), DynValue::Null) {
+      return Ok(None);
+    }
+    T::from_dyn(arg).map(Some)
+  }
+}
+
+/// An enum read by its names, in snake case.
+macro_rules! enum_from_dyn {
+  ($($ty:ty { $($name:literal => $variant:expr),* $(,)? })*) => {$(
+    impl FromDyn for $ty {
+      const TY: DynType = DynType::Enum(&[$($name),*]);
+
+      fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+        arg.one_of(&[$(($name, $variant)),*])
+      }
+    }
+  )*};
+}
+
+/// The entries of a map a binding gave for a struct, taken by key; a key nothing takes is an error.
+pub(crate) struct Fields {
+  name: String,
+  entries: Vec<(Arc<str>, DynValue)>,
+}
+
+impl Fields {
+  pub(crate) fn of(arg: Arg, expected: &str) -> Result<Self, DynError> {
+    let error = arg.error(expected);
+    let name = arg.name().to_owned();
+    match arg.into_value() {
+      DynValue::Map(entries) => Ok(Self { name, entries }),
+      _ => Err(error),
+    }
+  }
+
+  /// The value at `key`, if it was given.
+  pub(crate) fn take<T: FromDyn>(&mut self, key: &'static str) -> Result<Option<T>, DynError> {
+    let Some(at) = self.entries.iter().position(|(given, _)| &**given == key) else {
+      return Ok(None);
+    };
+    let (_, value) = self.entries.remove(at);
+    if matches!(value, DynValue::Null) {
+      return Ok(None);
+    }
+    T::from_dyn(Arg::new(format!("{}.{key}", self.name), value)).map(Some)
+  }
+
+  /// Every key was taken.
+  pub(crate) fn done(self) -> Result<(), DynError> {
+    match self.entries.first() {
+      None => Ok(()),
+      Some((key, _)) => Err(DynError::UnknownModifier {
+        element: self.name,
+        modifier: key.to_string(),
+      }),
+    }
+  }
+}
+
+/// A struct read from a map of its fields: `$ty { key: Type => |value, x| update }`.
+macro_rules! struct_from_dyn {
+  ($ty:ty, $expected:literal, $start:expr, { $($key:literal : $field:ty => |$value:ident, $x:ident| $update:expr),* $(,)? }) => {
+    impl FromDyn for $ty {
+      const TY: DynType = DynType::Struct(&[$(($key, <$field as FromDyn>::TY)),*]);
+
+      fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+        let mut fields = Fields::of(arg, $expected)?;
+        #[allow(unused_mut)]
+        let mut current: $ty = $start;
+        $(
+          if let Some($x) = fields.take::<$field>($key)? {
+            let $value = current;
+            current = $update;
+          }
+        )*
+        fields.done()?;
+        Ok(current)
+      }
+    }
+  };
+}
+
+mod enums {
+  use super::*;
+  use crate::{
+    animation::{AnimationDirection, AnimationFillMode, StepPosition},
+    app::{events::MouseButton, theme::TypographyStyle},
+    layout::{
+      glass::GlassFollows,
+      layout_kind::Justify,
+      scrollbar::ScrollBarVisibility,
+      stack_alignment::StackAlignment,
+      text_style::{FontStyle, TextAlign, TextCase, VerticalAlign},
+    },
+    node::{
+      BackgroundSize, FocusAxis, HitTestBehavior, TextTransformMode, WindowControl,
+      node_kind::{
+        ContentKind, KeyboardKind, ReturnKey, RevealOnFocus, TextInputOverflow, TextInputOverflowAnchor, TextOverflow,
+      },
+      slider_style::SliderOrientation,
+    },
+  };
+
+  enum_from_dyn! {
+    Justify { "start" => Justify::Start, "end" => Justify::End, "center" => Justify::Center,
+      "space_between" => Justify::SpaceBetween, "space_around" => Justify::SpaceAround, "space_evenly" => Justify::SpaceEvenly }
+    StackAlignment { "top_start" => StackAlignment::TopStart, "top_center" => StackAlignment::TopCenter,
+      "top_end" => StackAlignment::TopEnd, "center_start" => StackAlignment::CenterStart, "center" => StackAlignment::Center,
+      "center_end" => StackAlignment::CenterEnd, "bottom_start" => StackAlignment::BottomStart,
+      "bottom_center" => StackAlignment::BottomCenter, "bottom_end" => StackAlignment::BottomEnd }
+    crate::app::theme::CaretMode { "persistent" => crate::app::theme::CaretMode::Persistent,
+      "blinking" => crate::app::theme::CaretMode::Blinking }
+    BackgroundSize { "stretch" => BackgroundSize::Stretch, "cover" => BackgroundSize::Cover,
+      "contain" => BackgroundSize::Contain, "natural" => BackgroundSize::Natural }
+    WindowControl { "minimize" => WindowControl::Minimize, "maximize" => WindowControl::Maximize, "close" => WindowControl::Close }
+    MouseButton { "left" => MouseButton::Left, "right" => MouseButton::Right, "middle" => MouseButton::Middle,
+      "back" => MouseButton::Back, "forward" => MouseButton::Forward }
+    HitTestBehavior { "auto" => HitTestBehavior::Auto, "none" => HitTestBehavior::None, "content_only" => HitTestBehavior::ContentOnly }
+    TextOverflow { "clip" => TextOverflow::Clip, "ellipsis" => TextOverflow::Elipsis }
+    TextTransformMode { "bitmap" => TextTransformMode::Bitmap, "rasterized" => TextTransformMode::Rasterized }
+    TextInputOverflow { "multiline" => TextInputOverflow::Multiline, "scroll" => TextInputOverflow::Scroll }
+    TextInputOverflowAnchor { "start" => TextInputOverflowAnchor::Start, "end" => TextInputOverflowAnchor::End }
+    KeyboardKind { "text" => KeyboardKind::Text, "email" => KeyboardKind::Email, "url" => KeyboardKind::Url,
+      "number" => KeyboardKind::Number, "decimal" => KeyboardKind::Decimal, "phone" => KeyboardKind::Phone,
+      "search" => KeyboardKind::Search, "none" => KeyboardKind::None }
+    ReturnKey { "default" => ReturnKey::Default, "done" => ReturnKey::Done, "go" => ReturnKey::Go, "next" => ReturnKey::Next,
+      "search" => ReturnKey::Search, "send" => ReturnKey::Send }
+    RevealOnFocus { "with_keyboard" => RevealOnFocus::WithKeyboard, "always" => RevealOnFocus::Always, "never" => RevealOnFocus::Never }
+    ContentKind { "auto" => ContentKind::Auto, "none" => ContentKind::None, "name" => ContentKind::Name,
+      "email" => ContentKind::Email, "username" => ContentKind::Username, "password" => ContentKind::Password,
+      "new_password" => ContentKind::NewPassword, "one_time_code" => ContentKind::OneTimeCode,
+      "phone" => ContentKind::Phone, "url" => ContentKind::Url }
+    SliderOrientation { "horizontal" => SliderOrientation::Horizontal, "vertical" => SliderOrientation::Vertical }
+    TypographyStyle { "heading" => TypographyStyle::Heading, "title" => TypographyStyle::Title, "body" => TypographyStyle::Body,
+      "description" => TypographyStyle::Description, "caption" => TypographyStyle::Caption, "label" => TypographyStyle::Label,
+      "field_label" => TypographyStyle::FieldLabel, "button" => TypographyStyle::Button, "link" => TypographyStyle::Link,
+      "mono" => TypographyStyle::Mono, "heading1" => TypographyStyle::Heading1, "heading2" => TypographyStyle::Heading2,
+      "heading3" => TypographyStyle::Heading3, "heading4" => TypographyStyle::Heading4, "heading5" => TypographyStyle::Heading5,
+      "heading6" => TypographyStyle::Heading6, "prose" => TypographyStyle::Prose, "article" => TypographyStyle::Article }
+    TextAlign { "start" => TextAlign::Start, "left" => TextAlign::Left, "center" => TextAlign::Center,
+      "right" => TextAlign::Right, "justified" => TextAlign::Justified, "end" => TextAlign::End }
+    FocusAxis { "horizontal" => FocusAxis::Horizontal, "vertical" => FocusAxis::Vertical, "both" => FocusAxis::Both, "none" => FocusAxis::None }
+    ScrollBarVisibility { "auto" => ScrollBarVisibility::Auto, "always" => ScrollBarVisibility::Always,
+      "never" => ScrollBarVisibility::Never, "on_hover" => ScrollBarVisibility::OnHover,
+      "while_scrolling" => ScrollBarVisibility::WhileScrolling }
+    AnimationDirection { "normal" => AnimationDirection::Normal, "reverse" => AnimationDirection::Reverse,
+      "alternate" => AnimationDirection::Alternate, "alternate_reverse" => AnimationDirection::AlternateReverse }
+    AnimationFillMode { "none" => AnimationFillMode::None, "forwards" => AnimationFillMode::Forwards,
+      "backwards" => AnimationFillMode::Backwards, "both" => AnimationFillMode::Both }
+    StepPosition { "jump_start" => StepPosition::JumpStart, "jump_end" => StepPosition::JumpEnd,
+      "jump_none" => StepPosition::JumpNone, "jump_both" => StepPosition::JumpBoth }
+    GlassFollows { "backdrop" => GlassFollows::Backdrop, "appearance" => GlassFollows::Appearance }
+    TextCase { "as_written" => TextCase::AsWritten, "upper" => TextCase::Upper, "lower" => TextCase::Lower }
+    VerticalAlign { "top" => VerticalAlign::Top, "center" => VerticalAlign::Center, "bottom" => VerticalAlign::Bottom,
+      "line_box" => VerticalAlign::LineBox }
+    FontStyle { "normal" => FontStyle::Normal, "italic" => FontStyle::Italic }
+  }
+}
+
+impl FromDyn for crate::node::ButtonKind {
+  const TY: DynType = DynType::Enum(&["button", "submit"]);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    use crate::node::ButtonKind;
+    arg.one_of(&[
+      ("button", ButtonKind::Button),
+      #[cfg(feature = "form")]
+      ("submit", ButtonKind::Submit),
+    ])
+  }
+}
+
+mod structs {
+  use std::time::Duration;
+
+  use super::*;
+  use crate::{
+    animation::{Animation, AnimationIterationCount, Easing, Transition, TransitionProperty},
+    app::theme::ShadowStyle,
+    layout::{
+      glass::{Glass, GlassFollows},
+      layout_kind::{FrameConstraints, ShrinkLimit, Sticky},
+      repeat::Repeat,
+      scrollbar::{ScrollBarStyle, ScrollBarVisibility},
+      text_style::{
+        FontStyle, FontWeight, TextAlign, TextCase, TextShadow, TextStrikethrough, TextStyle, TextUnderline,
+      },
+    },
+    node::{
+      FocusAxis, FocusGroup,
+      border::Borders,
+      box_shadow::{BoxShadow, BoxShadowValue},
+      checkbox_style::CheckboxStyle,
+      outline::Outline,
+      slider_style::SliderPartStyle,
+      transform::Transform2D,
+    },
+  };
+
+  /// Milliseconds, as a binding says a time.
+  pub(crate) struct Millis(pub(crate) Duration);
+
+  from_arg! {
+    Millis => DynType::Number, |arg| arg.number().map(|ms| Millis(Duration::from_secs_f64(ms.max(0.0) / 1000.0)));
+    crate::app::events::MouseButtonMask => DynType::Strings, |arg| {
+      use crate::app::events::MouseButtonMask;
+      let error = arg.error("a list of left, right, middle, other, any");
+      let mut mask = MouseButtonMask::NONE;
+      for name in arg.strings()? {
+        mask |= match &*name {
+          "left" => MouseButtonMask::LEFT,
+          "right" => MouseButtonMask::RIGHT,
+          "middle" => MouseButtonMask::MIDDLE,
+          "other" => MouseButtonMask::OTHER,
+          "any" => MouseButtonMask::ANY,
+          _ => return Err(error),
+        };
+      }
+      Ok(mask)
+    };
+    ShrinkLimit => DynType::Enum(&["min_size", "content", "content_first", "drop"]), |arg| {
+      if let DynValue::Number(at) = arg.value() {
+        return Ok(ShrinkLimit::ContentOr(*at as f32));
+      }
+      arg.one_of(&[
+        ("min_size", ShrinkLimit::MinSize),
+        ("content", ShrinkLimit::Content),
+        ("content_first", ShrinkLimit::ContentFirst),
+        ("drop", ShrinkLimit::Drop),
+      ])
+    };
+    FontWeight => DynType::Number, |arg| {
+      if let DynValue::Number(weight) = arg.value() {
+        return Ok(FontWeight::Numeric(*weight as u16));
+      }
+      arg.one_of(&[
+        ("thin", FontWeight::Thin), ("extra_light", FontWeight::ExtraLight), ("light", FontWeight::Light),
+        ("normal", FontWeight::Normal), ("medium", FontWeight::Medium), ("semi_bold", FontWeight::SemiBold),
+        ("bold", FontWeight::Bold), ("extra_bold", FontWeight::ExtraBold), ("black", FontWeight::Black),
+      ])
+    };
+    Easing => DynType::Enum(&["linear", "ease", "ease_in", "ease_out", "ease_in_out"]), |arg| {
+      if let DynValue::Array(points) = arg.value()
+        && points.len() == 4
+      {
+        let point = |index: usize| match points[index] {
+          DynValue::Number(value) => value,
+          _ => 0.0,
+        };
+        return Ok(Easing::CubicBezier { x1: point(0), y1: point(1), x2: point(2), y2: point(3) });
+      }
+      arg.one_of(&[
+        ("linear", Easing::Linear), ("ease", Easing::EASE), ("ease_in", Easing::EASE_IN),
+        ("ease_out", Easing::EASE_OUT), ("ease_in_out", Easing::EASE_IN_OUT),
+      ])
+    };
+    AnimationIterationCount => DynType::Number, |arg| match arg.value() {
+      DynValue::String(text) if &**text == "infinite" => Ok(AnimationIterationCount::Infinite),
+      _ => arg.number().map(AnimationIterationCount::Count),
+    };
+    ShadowStyle => DynType::Enum(&["sm", "md", "lg"]), |arg| arg.one_of(&[
+      ("sm", ShadowStyle::Sm), ("md", ShadowStyle::Md), ("lg", ShadowStyle::Lg),
+    ]);
+    BoxShadowValue => DynType::Struct(&[
+      ("offset_x", DynType::Number), ("offset_y", DynType::Number), ("blur", DynType::Number),
+      ("spread", DynType::Number), ("color", DynType::Color), ("inset", DynType::Bool),
+    ]), |arg| match arg.value() {
+      DynValue::String(_) => ShadowStyle::from_dyn(arg).map(BoxShadowValue::from),
+      DynValue::Array(_) => {
+        let name = arg.name().to_owned();
+        let DynValue::Array(items) = arg.into_value() else { unreachable!() };
+        items
+          .into_iter()
+          .enumerate()
+          .map(|(index, item)| BoxShadow::from_dyn(Arg::new(format!("{name}[{index}]"), item)))
+          .collect::<Result<Vec<_>, _>>()
+          .map(|shadows| BoxShadowValue::Shadows(shadows.into()))
+      }
+      _ => BoxShadow::from_dyn(arg).map(|shadow| BoxShadowValue::Shadows(vec![shadow].into())),
+    };
+    Transform2D => DynType::Struct(&[
+      ("translate", DynType::Point), ("scale", DynType::Number), ("rotate", DynType::Number), ("skew", DynType::Point),
+    ]), |arg| {
+      let mut fields = Fields::of(arg, "a map of translate, scale, rotate (degrees), skew")?;
+      let mut transform = Transform2D::IDENTITY;
+      if let Some(by) = fields.take::<Vec<f32>>("scale")? {
+        let (x, y) = match by.as_slice() { [both] => (*both, *both), [x, y] => (*x, *y), _ => (1.0, 1.0) };
+        transform = transform.then(&Transform2D::scale(x, y));
+      }
+      if let Some(degrees) = fields.take::<f32>("rotate")? {
+        transform = transform.then(&Transform2D::rotate_deg(degrees));
+      }
+      if let Some(skew) = fields.take::<Vec<f32>>("skew")? {
+        transform = transform.then(&Transform2D::skew(skew.first().copied().unwrap_or(0.0), skew.get(1).copied().unwrap_or(0.0)));
+      }
+      if let Some(by) = fields.take::<Vec<f32>>("translate")? {
+        transform = transform.then(&Transform2D::translate(by.first().copied().unwrap_or(0.0), by.get(1).copied().unwrap_or(0.0)));
+      }
+      fields.done()?;
+      Ok(transform)
+    };
+  }
+
+  impl FromDyn for Vec<f32> {
+    const TY: DynType = DynType::Point;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      let error = arg.error("a number or a list of numbers");
+      match arg.into_value() {
+        DynValue::Number(value) => Ok(vec![value as f32]),
+        DynValue::Array(items) => items
+          .into_iter()
+          .map(|item| match item {
+            DynValue::Number(value) => Ok(value as f32),
+            _ => Err(error.clone()),
+          })
+          .collect(),
+        _ => Err(error),
+      }
+    }
+  }
+
+  struct_from_dyn!(Sticky, "a map of top, right, bottom, left", Sticky::default(), {
+    "top": f32 => |sticky, at| Sticky { top: Some(at), ..sticky },
+    "right": f32 => |sticky, at| Sticky { right: Some(at), ..sticky },
+    "bottom": f32 => |sticky, at| Sticky { bottom: Some(at), ..sticky },
+    "left": f32 => |sticky, at| Sticky { left: Some(at), ..sticky },
+  });
+
+  struct_from_dyn!(FrameConstraints, "a map of width, height and their bounds", FrameConstraints::default(), {
+    "width": Dimension => |frame, at| FrameConstraints { width: Some(at), ..frame },
+    "height": Dimension => |frame, at| FrameConstraints { height: Some(at), ..frame },
+    "min_width": Dimension => |frame, at| FrameConstraints { min_width: Some(at), ..frame },
+    "max_width": Dimension => |frame, at| FrameConstraints { max_width: Some(at), ..frame },
+    "min_height": Dimension => |frame, at| FrameConstraints { min_height: Some(at), ..frame },
+    "max_height": Dimension => |frame, at| FrameConstraints { max_height: Some(at), ..frame },
+    "aspect_ratio": f32 => |frame, at| FrameConstraints { aspect_ratio: Some(at), ..frame },
+  });
+
+  struct_from_dyn!(Outline, "a map of width, color, offset", Outline { width: BorderSizeValue::Px(1.0), color: BackgroundColor::from(Color::new(0, 0, 0, 255)), offset: 0.0 }, {
+    "width": BorderSizeValue => |outline, at| Outline { width: at, ..outline },
+    "color": BackgroundColor => |outline, at| Outline { color: at, ..outline },
+    "offset": f32 => |outline, at| Outline { offset: at, ..outline },
+  });
+
+  struct_from_dyn!(Borders, "a map of top, right, bottom, left borders", Borders::default(), {
+    "top": Border => |borders, at| Borders { top: Some(at), ..borders },
+    "right": Border => |borders, at| Borders { right: Some(at), ..borders },
+    "bottom": Border => |borders, at| Borders { bottom: Some(at), ..borders },
+    "left": Border => |borders, at| Borders { left: Some(at), ..borders },
+  });
+
+  struct_from_dyn!(BoxShadow, "a map of offset_x, offset_y, blur, spread, color, inset", BoxShadow { offset_x: 0.0, offset_y: 0.0, blur: 0.0, spread: 0.0, color: BackgroundColor::from(Color::new(0, 0, 0, 255)), inset: false }, {
+    "offset_x": f32 => |shadow, at| BoxShadow { offset_x: at, ..shadow },
+    "offset_y": f32 => |shadow, at| BoxShadow { offset_y: at, ..shadow },
+    "blur": f32 => |shadow, at| BoxShadow { blur: at, ..shadow },
+    "spread": f32 => |shadow, at| BoxShadow { spread: at, ..shadow },
+    "color": BackgroundColor => |shadow, at| BoxShadow { color: at, ..shadow },
+    "inset": bool => |shadow, at| BoxShadow { inset: at, ..shadow },
+  });
+
+  struct_from_dyn!(Repeat, "a map of gap_x, gap_y, stagger", Repeat { gap_x: 0.0, gap_y: 0.0, stagger: 0.0 }, {
+    "gap_x": f32 => |repeat, at| Repeat { gap_x: at, ..repeat },
+    "gap_y": f32 => |repeat, at| Repeat { gap_y: at, ..repeat },
+    "stagger": f32 => |repeat, at| Repeat { stagger: at, ..repeat },
+  });
+
+  struct_from_dyn!(Glass, "a map of the glass's look", Glass::regular(), {
+    "blur": f32 => |glass, at| glass.blur(at),
+    "bend": f32 => |glass, at| glass.bend(at),
+    "bezel": f32 => |glass, at| glass.bezel(at),
+    "dispersion": f32 => |glass, at| glass.dispersion(at),
+    "saturation": f32 => |glass, at| glass.saturation(at),
+    "brightness": f32 => |glass, at| glass.brightness(at),
+    "tint": Color => |glass, at| glass.tint(at),
+    "rim": f32 => |glass, at| glass.rim(at),
+    "glow": f32 => |glass, at| glass.glow(at),
+    "amount": f32 => |glass, at| glass.amount(at),
+    "ink": Color => |glass, at| glass.ink(Some(at)),
+    "interactive": bool => |glass, at| glass.interactive(at),
+    "follows": GlassFollows => |glass, at| glass.follows(at),
+  });
+
+  struct_from_dyn!(Transition, "a map of property, duration, delay, easing", Transition::all().duration_ms(200), {
+    "duration": Millis => |transition, at| transition.duration(at.0),
+    "delay": Millis => |transition, at| transition.delay(at.0),
+    "easing": Easing => |transition, at| transition.easing(at),
+    "property": crate::animation::AnimatableProperty => |transition, at| Transition { property: TransitionProperty::Single(at), ..transition },
+  });
+
+  struct_from_dyn!(Animation, "a map of keyframes, duration, delay, easing, direction, fill_mode, iterations", Animation::new(0u16), {
+    "keyframes": u32 => |animation, at| Animation { keyframes: (at as u16).into(), ..animation },
+    "duration": Millis => |animation, at| animation.duration(at.0),
+    "delay": Millis => |animation, at| animation.delay(at.0),
+    "easing": Easing => |animation, at| animation.easing(at),
+    "direction": crate::animation::AnimationDirection => |animation, at| animation.direction(at),
+    "fill_mode": crate::animation::AnimationFillMode => |animation, at| animation.fill_mode(at),
+    "iterations": AnimationIterationCount => |animation, at| Animation { iteration_count: at, ..animation },
+    "plays_with_parent": bool => |animation, at| animation.plays_with_parent(at),
+  });
+
+  struct_from_dyn!(ScrollBarStyle, "a map of the scroll bar's look", ScrollBarStyle::default(), {
+    "width": f32 => |bar, at| ScrollBarStyle { width: at, ..bar },
+    "min_thumb_length": f32 => |bar, at| ScrollBarStyle { min_thumb_length: at, ..bar },
+    "track_color": Color => |bar, at| ScrollBarStyle { track_color: at, ..bar },
+    "thumb_color": Color => |bar, at| ScrollBarStyle { thumb_color: at, ..bar },
+    "thumb_hovered_color": BackgroundColor => |bar, at| ScrollBarStyle { thumb_hovered_color: Some(at), ..bar },
+    "thumb_pressed_color": BackgroundColor => |bar, at| ScrollBarStyle { thumb_pressed_color: Some(at), ..bar },
+    "thumb_inset": f32 => |bar, at| ScrollBarStyle { thumb_inset: at, ..bar },
+    "thumb_radius": f32 => |bar, at| ScrollBarStyle { thumb_radius: at, ..bar },
+    "track_radius": f32 => |bar, at| ScrollBarStyle { track_radius: at, ..bar },
+    "padding": f32 => |bar, at| ScrollBarStyle { padding: at, ..bar },
+    "visible": ScrollBarVisibility => |bar, at| ScrollBarStyle { visible: at, ..bar },
+    "fade_delay": Millis => |bar, at| ScrollBarStyle { fade_delay: at.0, ..bar },
+    "fade_duration": Millis => |bar, at| ScrollBarStyle { fade_duration: at.0, ..bar },
+  });
+
+  struct_from_dyn!(FocusGroup, "a map of axis and the focus group's ways", FocusGroup::both(), {
+    "axis": FocusAxis => |group, at| FocusGroup { axis: at, ..group },
+    "wrap": bool => |group, at| group.wrap(at),
+    "activate": bool => |group, at| group.activate(at),
+    "follow_pointer": bool => |group, at| group.follow_pointer(at),
+    "typeahead": bool => |group, at| group.typeahead(at),
+    "nested": bool => |group, at| group.nested(at),
+    "menu_row": bool => |group, at| group.menu_row(at),
+    "pages": bool => |group, at| group.pages(at),
+    "shift_extends": bool => |group, at| group.shift_extends(at),
+    "panel_row": bool => |group, at| group.panel_row(at),
+    "one_stop": bool => |group, at| group.one_stop(at),
+  });
+
+  struct_from_dyn!(TextShadow, "a map of offset_x, offset_y, blur_radius, color", TextShadow { offset_x: 0.0, offset_y: 0.0, blur_radius: 0.0, color: Color::new(0, 0, 0, 255) }, {
+    "offset_x": f32 => |shadow, at| TextShadow { offset_x: at, ..shadow },
+    "offset_y": f32 => |shadow, at| TextShadow { offset_y: at, ..shadow },
+    "blur_radius": f32 => |shadow, at| TextShadow { blur_radius: at, ..shadow },
+    "color": Color => |shadow, at| TextShadow { color: at, ..shadow },
+  });
+
+  struct_from_dyn!(TextUnderline, "a map of color, thickness, offset", TextUnderline { color: None, thickness: None, offset: None }, {
+    "color": Color => |line, at| TextUnderline { color: Some(at), ..line },
+    "thickness": f32 => |line, at| TextUnderline { thickness: Some(at), ..line },
+    "offset": f32 => |line, at| TextUnderline { offset: Some(at), ..line },
+  });
+
+  struct_from_dyn!(TextStrikethrough, "a map of color, thickness", TextStrikethrough { color: None, thickness: None }, {
+    "color": Color => |line, at| TextStrikethrough { color: Some(at), ..line },
+    "thickness": f32 => |line, at| TextStrikethrough { thickness: Some(at), ..line },
+  });
+
+  struct_from_dyn!(TextStyle, "a map of the text's look", TextStyle::default(), {
+    "font_family": Arc<str> => |text, at| TextStyle { font_family: at, ..text },
+    "font_size": f32 => |text, at| TextStyle { font_size: at, ..text },
+    "line_height": f32 => |text, at| TextStyle { line_height: at, ..text },
+    "weight": FontWeight => |text, at| TextStyle { weight: at, ..text },
+    "style": FontStyle => |text, at| TextStyle { style: at, ..text },
+    "text_align": TextAlign => |text, at| TextStyle { text_align: at, ..text },
+    "letter_spacing": f32 => |text, at| TextStyle { letter_spacing: at, ..text },
+    "color": Color => |text, at| TextStyle { color: at, ..text },
+    "shadow": TextShadow => |text, at| TextStyle { shadow: Some(at), ..text },
+    "underline": TextUnderline => |text, at| TextStyle { underline: Some(at), ..text },
+    "strikethrough": TextStrikethrough => |text, at| TextStyle { strikethrough: Some(at), ..text },
+    "case": TextCase => |text, at| TextStyle { case: at, ..text },
+  });
+
+  struct_from_dyn!(SliderPartStyle, "a map of width, height, background, corner_radius, border, outline", SliderPartStyle::new(), {
+    "width": f32 => |part, at| part.width(at),
+    "height": f32 => |part, at| part.height(at),
+    "background": Color => |part, at| part.background(at),
+    "corner_radius": BorderRadius => |part, at| part.corner_radius_custom(at),
+    "border": Border => |part, at| part.border(at),
+    "outline": Outline => |part, at| part.outline(at),
+  });
+
+  struct_from_dyn!(CheckboxStyle, "a map of width, height, background, corner_radius, border, indicator_width, indicator_height", CheckboxStyle::new(), {
+    "width": f32 => |part, at| part.width(at),
+    "height": f32 => |part, at| part.height(at),
+    "background": Color => |part, at| part.background(at),
+    "corner_radius": BorderRadius => |part, at| part.corner_radius_custom(at),
+    "border": Border => |part, at| part.border(at),
+    "indicator_width": f32 => |part, at| part.indicator_width(at),
+    "indicator_height": f32 => |part, at| part.indicator_height(at),
+  });
+
+  enum_from_dyn! {
+    crate::animation::AnimatableProperty {
+      "background_color" => crate::animation::AnimatableProperty::BackgroundColor,
+      "border_color" => crate::animation::AnimatableProperty::BorderColor,
+      "width" => crate::animation::AnimatableProperty::Width,
+      "height" => crate::animation::AnimatableProperty::Height,
+      "opacity" => crate::animation::AnimatableProperty::Opacity,
+      "blur" => crate::animation::AnimatableProperty::Blur,
+      "backdrop_blur" => crate::animation::AnimatableProperty::BackdropBlur,
+      "offset_x" => crate::animation::AnimatableProperty::OffsetX,
+      "offset_y" => crate::animation::AnimatableProperty::OffsetY,
+      "transform" => crate::animation::AnimatableProperty::Transform,
+      "foreground" => crate::animation::AnimatableProperty::Foreground,
+      "outline" => crate::animation::AnimatableProperty::Outline,
+      "box_shadow" => crate::animation::AnimatableProperty::BoxShadow,
+      "glass" => crate::animation::AnimatableProperty::Glass,
+    }
+  }
+}
+
+mod gradients {
+  use super::*;
+  use crate::node::gradient::{Gradient, GradientStop};
+
+  impl FromDyn for GradientStop {
+    const TY: DynType = DynType::Color;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      if let DynValue::Array(parts) = arg.value()
+        && parts.len() == 2
+      {
+        let mut parts = arg.parts(2)?.into_iter();
+        let color = BackgroundColor::from_dyn(parts.next().expect("two parts"))?;
+        let position = f32::from_dyn(parts.next().expect("two parts"))?;
+        return Ok(GradientStop::at(color, position));
+      }
+      BackgroundColor::from_dyn(arg).map(GradientStop::new)
+    }
+  }
+
+  impl FromDyn for Vec<GradientStop> {
+    const TY: DynType = DynType::Strings;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      let error = arg.error("a list of colors, or of [color, position]");
+      let name = arg.name().to_owned();
+      match arg.into_value() {
+        DynValue::Array(items) => items
+          .into_iter()
+          .enumerate()
+          .map(|(index, item)| GradientStop::from_dyn(Arg::new(format!("{name}[{index}]"), item)))
+          .collect(),
+        _ => Err(error),
+      }
+    }
+  }
+
+  impl FromDyn for Gradient {
+    const TY: DynType = DynType::Struct(&[
+      ("kind", DynType::Enum(&["linear", "radial", "conic"])),
+      ("angle", DynType::Number),
+      ("stops", DynType::Strings),
+      ("center", DynType::Point),
+    ]);
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      let mut fields = Fields::of(arg, "a map of kind (linear, radial, conic), angle, stops, center")?;
+      let kind: Arc<str> = fields.take("kind")?.unwrap_or_else(|| "linear".into());
+      let angle: f32 = fields.take("angle")?.unwrap_or(180.0);
+      let stops: Vec<GradientStop> = fields.take("stops")?.unwrap_or_default();
+      let center: Option<Vec<f32>> = fields.take("center")?;
+      fields.done()?;
+      let mut gradient = match &*kind {
+        "radial" => Gradient::radial(stops),
+        "conic" => Gradient::conic(angle, stops),
+        _ => Gradient::linear(angle, stops),
+      };
+      if let Some(center) = center {
+        gradient = gradient.center(
+          center.first().copied().unwrap_or(0.5),
+          center.get(1).copied().unwrap_or(0.5),
+        );
+      }
+      Ok(gradient)
+    }
+  }
+}
