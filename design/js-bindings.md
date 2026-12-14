@@ -614,6 +614,7 @@ works.
    `Runtime::function`, `object` and `class` with their derives and macros and `app.d.ts` (§4.5), `lurq_js::App`
    (§4.4). Two examples in `crates/lurq_js/examples`: a Rust app with a JS panel sharing a signal and a `Db` object
    with its Rust side, and a todo list with a fetch in JS alone, written in both forms. First release.
+   Then, in the same branch (decisions.md, 2026-12-14): **pictures, videos and sounds** (done on 2026-12-14, §15).
 6. **Registry and plugins.** `JsRuntimeHandle` and registering from any thread, the reactive registry, `Dynamic`,
    `registry.component` / `list`, `Js::named`, JS `register`, owners and extension points, `load`, `load_source`,
    `unload` with everything a module left freed, plugins in their own runtimes with grants, memory and time limits
@@ -913,3 +914,33 @@ suite is 72 tests and 6 doctests with `fetch` and `tokio`; lurq's `dynamic_tests
 
 Not done in this stage: the first release. It waits for Ivan's merge of `feat/js` into `master`; `lurq_js` and
 `lurq_js_macros` are `publish = false` until then.
+
+## 15. Pictures, videos and sounds
+
+Built on `feat/js`, 2026-12-14, before stage 6 and in the same branch: a feature is not shipped half done
+(decisions.md). `crates/lurq_js/tests/media.rs` has 8 tests (2 of them with `media`, 1 with `fetch`).
+
+- **In lurq's dynamic API.** `DynValue::Source(resources::Source)`, `DynType::Source` and `Arg::source` (a source
+  the binding made, an address, or a path as it is); `EventKind::Media` (`duration`, `width`, `height`, `sound`)
+  and `EventKind::Failure` (`kind` in snake case, `message` in English, `status` for a server's answer). Four
+  intrinsics (`dynamic/media.rs`): `Picture` (`src`, `id`, `label`, `decorative`, `width`, `height`,
+  `aspect_ratio`, `fit`, `shape`, `bare`, `caption`, `lightbox`, `on_load`, `on_error`), `VideoPlayer` and `Video`
+  (the same player, its controls off unless said), and `AudioPlayer` (`variant`). A player takes `src`, `playing`
+  and `muted` (a boolean held with `on_playing_change` / `on_muted_change`, or a signal it sets), `looped`, `title`,
+  `description`, `on_load`, `on_started`, `on_ended`, `on_error`; a video `controls` and `aspect`. Without the
+  feature `media`, a player given `src` is an error that says so.
+- **What JS names a source by** (`convert.rs`, for a property of type `Source`): an address; `{ url, headers }`; a
+  path, from the module folder, or from the app's resources with none; a `Uint8Array` (its view alone) or an
+  `ArrayBuffer`; a file imported as a module. Anything else is an error naming what a source is.
+- **Files as modules** (`modules.rs`). A module whose extension is a picture's, a video's or a sound's (24 of them)
+  is `export default` of an object marked `Symbol.for("lurq.asset")` with its name; it is found as any module is,
+  so a missing file fails the import with the error box naming it. `Runtime::asset(name, bytes)` gives a file built
+  into the app (`include_bytes!`) under a name, for an import or a path.
+- **Features of `lurq_js`:** `image` (on by default, lurq's `image`), `svg` (lurq's `canvas`), `media` (lurq's
+  `media`).
+- The `notes` example shows a picture imported from its module folder (`accent.png`).
+
+Found while building it: lurq's key of an address does not take its headers, so two pictures of one address with
+other headers share their pixels; the test names two addresses. A sound or a video at an address opens once the
+loader read it; a test drives one given as bytes.
+

@@ -11,6 +11,16 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-14
 
+### JavaScript: pictures, video and sound
+
+- **Question.** JS had no picture, video or sound: `lurq::dynamic` built none of `ui::Picture`, `ui::VideoPlayer`,
+  `ui::AudioPlayer`, and nothing said how JS names what they show.
+- **Decision (Ivan: "У PR 378", on the proposal).** They come before stage 6, in the same PR. `<Picture src>`,
+  `<VideoPlayer>`, `<Video>` (no controls) and `<AudioPlayer>`; a source is an address, `{ url, headers }`, a path
+  in the module folder, bytes (`Uint8Array`, `ArrayBuffer`), or a file imported as a module (`import cat from
+  "./cat.png"`). lurq's loader reads it, as for a Rust app. Features `image`, `svg`, `media` of `lurq_js`.
+- **State.** Building on `feat/js`: [js-bindings.md](js-bindings.md) §15.
+
 ### JavaScript: the fifth stage keeps no deviation
 
 - **Question.** The fifth stage of the JavaScript bindings left five things short of the plan: the timer globals ran
