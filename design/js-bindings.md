@@ -593,10 +593,10 @@ works.
    QuickJS built for iOS; the size a release binary gains with and without oxc; what a second runtime costs in
    memory, and a memory limit and an interrupt handler stopping a runaway loop (§4.6). Decide §3.1 and the
    `rquickjs` features.
-1. **Crate and runtime.** `crates/lurq_js` in the workspace (`default-members` leaves it out so other runs do not build
-   QuickJS), `Runtime` and `install`, the runtime on the UI thread started by the first JS component, the handle
-   table, the module loader, oxc on load, `console`, and `Js::new(..)` in a Rust tree. A Rust app with a `.tsx`
-   returning `<Text>Hello</Text>` among its components draws it.
+1. **Crate and runtime** (done on 2026-12-14, §10). `crates/lurq_js` in the workspace (`default-members` leaves it out
+   so other runs do not build QuickJS), `Runtime` and `install`, the runtime on the UI thread started by the first JS
+   component, the handle table, the module loader, oxc on load, `console`, and `Js::new(..)` in a Rust tree. A Rust app
+   with a `.tsx` returning `<Text>Hello</Text>` among its components draws it.
 2. **Dynamic builder API in lurq.** `DynValue`, `set_dynamic`, the intrinsic registry, written by hand for the core:
    `Row`, `Column`, `Stack`, `Text`, `Rect`, `Spacer`, the scroll views, some 40 modifiers (size, padding, spacing,
    background, border, corner radius, flex, align, opacity, cursor, hover/active/focus styles) and the pointer and key
@@ -687,3 +687,35 @@ warnings.
 
 **Not done here.** iOS: to build on a Mac, `cargo build -p lurq_js_spike --target aarch64-apple-ios --features
 rquickjs/bindgen` on `spike/js`, and see that the bundled `aarch64-apple-darwin` bindings would do as well.
+
+## 10. Stage 1: the crate and the runtime
+
+Built on `feat/js`, 2026-12-14: `crates/lurq_js`, with `cargo test -p lurq_js` (11 tests with the compiler, 8 without
+it) and `cargo run -p lurq_js --example hello`, a window with a Rust line and a TSX component under it.
+
+- `Runtime::new().modules(dir).module(name, source).console(sink).install(&mut app)`. QuickJS starts with the first
+  JS component (`lurq_js::started()`); installing again replaces the runtime.
+- `Js::new(module, export).key(..)` is an `IntoComponent`, placed with `.child(..)`; its component is `JsComponent`.
+  The closure form and a function that returns a tree both work; `ctx` and props are empty objects until stage 3.
+- Modules: lurq's two (`"lurq"`, `"lurq/jsx-runtime"`), the app's embedded ones, and files from its folder; relative
+  imports, names from the folder, extensions and `index` found, nothing out of the folder. `.ts`, `.tsx`, `.jsx`
+  compiled by oxc; without the `compiler` feature they say they need it.
+- `console.log/info/warn/error/debug` to the app's sink, or to `tracing` under `lurq_js`.
+- What goes wrong (a module that does not load, a syntax error with its `file:line:column`, an export that is not a
+  function, a throw with its stack, no runtime installed) is drawn in the component's place in red, and logged; the
+  rest of the app goes on. Stage 5 makes it the error box of §3.8.
+- `JSX` knows `<Text>` alone until stage 2 brings the dynamic builder API.
+- Handles are freed when components unmount (`lurq_js::live_handles()` back to 0).
+
+Found while building it:
+
+- A component an element declares (`Element::component`, so `Js` too) is mounted by the render of the component it
+  is found in. A tree set with `Tree::set_root` has none, and shows nothing there: lurq says so in its log, and `Js`'s
+  documentation now does too.
+- The workspace has `default-members` without `lurq_js`, so `cargo build` and `cargo test` at the root, on the
+  nightly the main checkout uses (1.92), do not build QuickJS or oxc. `lurq_js` is built with a toolchain of 1.98 or
+  later (`cargo +stable`, 1.99 here).
+- `publish = false` and version 0.1.0 until its first release (stage 5), when it is versioned with lurq and added to
+  `publish-crates.yml`.
+- `install` takes the `App` it serves and does not use it yet: waking the event loop for timers and promises (stage
+  5) is what it is for.
