@@ -1,0 +1,260 @@
+//! Elements built from values known only at run time: what a binding to another language builds with (`lurq_js`,
+//! design/js-bindings.md §3.2). Not for an app; its shape follows what the bindings need.
+//!
+//! A [`DynValue`] is what such a language hands over: numbers, strings, lists, maps, callbacks, elements. An element
+//! is built by the name of an intrinsic ([`build`]) and given its modifiers by name ([`Element::set_dynamic`]); each
+//! value is checked against what the modifier takes, and a wrong one is a [`DynError`] that names the modifier, what
+//! it takes and what it was given. [`modifiers`] and [`intrinsics`] describe all of it, for a binding to write the
+//! types of its language from.
+//!
+//! Names are lurq's own, in snake case (`corner_radius`, `on_click`); a binding renames as its language writes them.
+
+mod events;
+mod intrinsics;
+mod modifiers;
+mod value;
+
+use std::{fmt, sync::Arc};
+
+pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
+pub use modifiers::modifiers;
+pub use value::Arg;
+
+use crate::node::Element;
+
+/// A value from another language.
+pub enum DynValue {
+  Null,
+  Bool(bool),
+  Number(f64),
+  String(Arc<str>),
+  Array(Vec<DynValue>),
+  /// Keys in the order they were given.
+  Map(Vec<(Arc<str>, DynValue)>),
+  Callback(DynCallback),
+  Element(Box<Element>),
+}
+
+impl DynValue {
+  pub fn string(text: impl Into<Arc<str>>) -> Self {
+    Self::String(text.into())
+  }
+
+  pub fn map<K: Into<Arc<str>>>(entries: impl IntoIterator<Item = (K, DynValue)>) -> Self {
+    Self::Map(entries.into_iter().map(|(key, value)| (key.into(), value)).collect())
+  }
+
+  /// The value's entry under `key`, if it is a map that has one.
+  pub fn get(&self, key: &str) -> Option<&DynValue> {
+    match self {
+      Self::Map(entries) => entries.iter().find(|(name, _)| &**name == key).map(|(_, value)| value),
+      _ => None,
+    }
+  }
+
+  /// What the value is, for a message: `a number`, `"left"`, `a map`.
+  pub fn describe(&self) -> String {
+    match self {
+      Self::Null => "nothing".into(),
+      Self::Bool(value) => value.to_string(),
+      Self::Number(value) => value.to_string(),
+      Self::String(text) => format!("{text:?}"),
+      Self::Array(items) => format!("a list of {}", items.len()),
+      Self::Map(_) => "a map".into(),
+      Self::Callback(_) => "a function".into(),
+      Self::Element(_) => "an element".into(),
+    }
+  }
+}
+
+impl fmt::Debug for DynValue {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::Null => f.write_str("Null"),
+      Self::Bool(value) => write!(f, "Bool({value})"),
+      Self::Number(value) => write!(f, "Number({value})"),
+      Self::String(text) => write!(f, "String({text:?})"),
+      Self::Array(items) => f.debug_list().entries(items).finish(),
+      Self::Map(entries) => f
+        .debug_map()
+        .entries(entries.iter().map(|(key, value)| (key, value)))
+        .finish(),
+      Self::Callback(_) => f.write_str("Callback"),
+      Self::Element(_) => f.write_str("Element"),
+    }
+  }
+}
+
+impl PartialEq for DynValue {
+  fn eq(&self, other: &Self) -> bool {
+    match (self, other) {
+      (Self::Null, Self::Null) => true,
+      (Self::Bool(a), Self::Bool(b)) => a == b,
+      (Self::Number(a), Self::Number(b)) => a == b,
+      (Self::String(a), Self::String(b)) => a == b,
+      (Self::Array(a), Self::Array(b)) => a == b,
+      (Self::Map(a), Self::Map(b)) => a == b,
+      (Self::Callback(a), Self::Callback(b)) => Arc::ptr_eq(&a.0, &b.0),
+      _ => false,
+    }
+  }
+}
+
+/// A function of another language, called with a value and answering one.
+///
+/// What an event handler answers tells lurq what to do with the event: a map with `prevent_default: true` prevents
+/// its default, with `stop_propagation: true` stops it; anything else does neither.
+#[derive(Clone)]
+pub struct DynCallback(Arc<dyn Fn(DynValue) -> DynValue + Send + Sync>);
+
+impl DynCallback {
+  pub fn new(f: impl Fn(DynValue) -> DynValue + Send + Sync + 'static) -> Self {
+    Self(Arc::new(f))
+  }
+
+  pub fn call(&self, value: DynValue) -> DynValue {
+    (self.0)(value)
+  }
+}
+
+impl fmt::Debug for DynCallback {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("DynCallback")
+  }
+}
+
+/// What went wrong building an element from values.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DynError {
+  /// No intrinsic of that name.
+  UnknownElement(String),
+  /// No modifier of that name, on that element.
+  UnknownModifier { element: String, modifier: String },
+  /// A modifier given a value it does not take.
+  Value {
+    modifier: String,
+    expected: String,
+    got: String,
+  },
+}
+
+impl fmt::Display for DynError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::UnknownElement(name) => write!(f, "there is no element named {name}"),
+      Self::UnknownModifier { element, modifier } => write!(f, "{element} has no property {modifier}"),
+      Self::Value {
+        modifier,
+        expected,
+        got,
+      } => write!(f, "{modifier} takes {expected}, not {got}"),
+    }
+  }
+}
+
+impl std::error::Error for DynError {}
+
+/// What a modifier or an intrinsic's own property takes, for a binding to write its language's types from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DynType {
+  Bool,
+  Number,
+  String,
+  /// A list of strings or one string.
+  Strings,
+  /// `"#rrggbb"`, `"#rrggbbaa"`, `"rgb(..)"` and the other forms `Color::parse` reads.
+  Color,
+  /// A number of logical pixels, `"50%"` of the parent, or `"auto"`.
+  Length,
+  /// `[x, y]`.
+  Point,
+  /// `[width, height]` of lengths.
+  Size,
+  /// A number for every side, `[vertical, horizontal]`, `[top, right, bottom, left]`, or a map of `top`, `right`,
+  /// `bottom`, `left`, `horizontal`, `vertical`, `start`, `end`.
+  Edges,
+  /// A number for every corner, or `[top_left, top_right, bottom_right, bottom_left]`.
+  Corners,
+  /// `[width, color]`, or a map of `width`, `color` and `placement` (`inside`, `outside`, `center`).
+  Border,
+  /// A map of `background`, `foreground`, `opacity`, `corner_radius`, `border`, `padding`, `width`, `height`,
+  /// `cursor`: the look of a state (hovered, pressed, focused).
+  Style,
+  /// One of the names.
+  Enum(&'static [&'static str]),
+  /// A function called with the event, given as a map of the event's kind.
+  Handler(EventKind),
+}
+
+/// The kinds of event a handler is called with, and the maps they are given as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EventKind {
+  /// `x`, `y`, `button` (`left`, `right`, `middle`, `back`, `forward`), `shift`, `ctrl`, `alt`, `meta`,
+  /// `from_keyboard`, `pointer` (`mouse`, `touch`, `pen`).
+  Mouse,
+  /// `key`, `code`, `shift`, `ctrl`, `alt`, `meta`, `repeat`, `text_input_focused`.
+  Key,
+  /// Called with nothing.
+  Void,
+}
+
+/// The names of a table of names and values, for its [`DynType::Enum`].
+pub(crate) const fn names<T, const N: usize>(table: &[(&'static str, T); N]) -> [&'static str; N] {
+  let mut names = [""; N];
+  let mut index = 0;
+  while index < N {
+    names[index] = table[index].0;
+    index += 1;
+  }
+  names
+}
+
+/// A modifier, or an intrinsic's own property.
+#[derive(Clone, Copy, Debug)]
+pub struct Property {
+  pub name: &'static str,
+  pub ty: DynType,
+  pub doc: &'static str,
+}
+
+/// The properties a binding gives an intrinsic, by name, taken one by one.
+#[derive(Debug, Default)]
+pub struct DynProps {
+  entries: Vec<(Arc<str>, DynValue)>,
+}
+
+impl DynProps {
+  pub fn new<K: Into<Arc<str>>>(entries: impl IntoIterator<Item = (K, DynValue)>) -> Self {
+    Self {
+      entries: entries.into_iter().map(|(key, value)| (key.into(), value)).collect(),
+    }
+  }
+
+  /// Takes the property `name`, if it was given and is not null.
+  pub fn take(&mut self, name: &'static str) -> Option<Arg> {
+    let index = self.entries.iter().position(|(key, _)| &**key == name)?;
+    let (_, value) = self.entries.remove(index);
+    (!matches!(value, DynValue::Null)).then(|| Arg::new(name, value))
+  }
+
+  fn into_rest(self) -> Vec<(Arc<str>, DynValue)> {
+    self.entries
+  }
+}
+
+impl Element {
+  /// Gives the element the modifier `name` with `value`, as its builder's method of that name would: `padding`,
+  /// `background`, `on_click`. Null takes nothing away and changes nothing. See [`modifiers`] for every name.
+  pub fn set_dynamic(&mut self, name: &str, value: DynValue) -> Result<(), DynError> {
+    if matches!(value, DynValue::Null) {
+      return Ok(());
+    }
+    modifiers::apply(&mut self.node, name, value).map_err(|error| match error {
+      DynError::UnknownModifier { modifier, .. } => DynError::UnknownModifier {
+        element: self.node.tag_name().to_string(),
+        modifier,
+      },
+      error => error,
+    })
+  }
+}

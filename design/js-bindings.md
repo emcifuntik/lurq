@@ -597,10 +597,10 @@ works.
    so other runs do not build QuickJS), `Runtime` and `install`, the runtime on the UI thread started by the first JS
    component, the handle table, the module loader, oxc on load, `console`, and `Js::new(..)` in a Rust tree. A Rust app
    with a `.tsx` returning `<Text>Hello</Text>` among its components draws it.
-2. **Dynamic builder API in lurq.** `DynValue`, `set_dynamic`, the intrinsic registry, written by hand for the core:
-   `Row`, `Column`, `Stack`, `Text`, `Rect`, `Spacer`, the scroll views, some 40 modifiers (size, padding, spacing,
-   background, border, corner radius, flex, align, opacity, cursor, hover/active/focus styles) and the pointer and key
-   events.
+2. **Dynamic builder API in lurq** (done on 2026-12-14, §11). `DynValue`, `set_dynamic`, the intrinsic registry, written
+   by hand for the core: `Row`, `Column`, `Stack`, `Text`, `Rect`, `Spacer`, the scroll views, some 40 modifiers (size,
+   padding, spacing, background, border, corner radius, flex, align, opacity, cursor, hover/active/focus styles) and the
+   pointer and key events.
 3. **Components and `ctx`.** `JsComponent` with both forms, `JsProps` and its comparison, keys, fragments, children;
    `signal` (the four kinds), `memo`, `onEffect` with cleanup, `watch`, `createRef`, `elementRef`, lifecycle, context;
    state methods throwing outside `create`; handles freed on unmount. From Rust: `Js::prop`, `Js::signal` (one
@@ -719,3 +719,46 @@ Found while building it:
   `publish-crates.yml`.
 - `install` takes the `App` it serves and does not use it yet: waking the event loop for timers and promises (stage
   5) is what it is for.
+
+## 11. Stage 2: lurq's dynamic builder API
+
+Built on `feat/js`, 2026-12-14. In `lurq`, behind the feature `dynamic` and `#[doc(hidden)]`, the module
+`lurq::dynamic` (`crates/lurq/tests/dynamic_tests.rs`, 9 tests); `lurq_js` builds every element through it
+(`crates/lurq_js/tests/elements.rs`, 7 tests, with the 11 of stage 1 and the example, which now has a square with a
+hover look and a click handler).
+
+- `DynValue` (null, bool, number, string, list, map, callback, element), `DynCallback`, `DynError`, `DynProps`, `Arg`
+  (a value with its property's name, read as what the property takes).
+- `Element::set_dynamic(name, value)`: 50 modifiers, each written once as its name, its `DynType`, a line of
+  documentation and what applies it; the table `modifiers()` and the match that applies come from the same lines.
+  Size and flex, padding (a number, `[vertical, horizontal]`, `[top, right, bottom, left]`, a map of sides), offset,
+  background, foreground, opacity, corner radius, border, blur, clip, cursor, the looks of hovered, pressed,
+  focused, focus-visible and disabled, disabled, focusable, tab index, id and classes, and the handlers of click,
+  double click, mouse down, up, move, enter and leave, key down and up, focus and blur.
+- `build(name, props, children)` and `intrinsics()`: `Row`, `Column` (spacing, align items, justify, wrap), `Stack`
+  (stack align), `Text` (text, variant, text align, color, nowrap, max lines, selectable), `Rect`, `Spacer` and the
+  three scroll views, each with its own properties and what children it takes.
+- An error names the property, what it takes and what it was given: `padding takes a number, [vertical, horizontal],
+  [top, right, bottom, left] or a map of sides, not "wide"`; `Row has no property colour`.
+- An event is given to a callback as a map (`x`, `y`, `button`, the modifier keys, `from_keyboard`, `pointer`; `key`,
+  `code` for keys); the callback's answer prevents or stops it (`prevent_default`, `stop_propagation`).
+
+In `lurq_js`:
+
+- Names are lurq's in snake case in `lurq::dynamic`, and the bridge renames: props and map keys from camel case
+  (`cornerRadius`, `hoveredStyle={{ cornerRadius: 4 }}`), the values of a property that takes one of some names
+  (`justify="spaceBetween"`, `cursor="notAllowed"`, found from the property's `DynType`), and the event's fields back
+  (`event.fromKeyboard`). An event has `preventDefault()` and `stopPropagation()` as a browser's.
+- The module `"lurq"` is written from `intrinsics()`, so a new intrinsic is importable with no change in `lurq_js`.
+- Fragments, lists (`items.map(..)`), `null`, `false` and `{cond && <X />}` children, `key` on an intrinsic.
+- A handler that throws is logged and the app goes on.
+
+Found while building it:
+
+- `Element` has no modifiers but `id`, `class` and `key`, as the spike found; `set_dynamic` reaches them through
+  the crate-private `NodeUpdate` on the element's node, which is why the dynamic API lives in `lurq`.
+- In a tree, the key down of Tab reaches the element the focus moves to (its `on_key_down` hears `Tab`). A browser
+  gives it to the element the focus leaves. Noted, not changed: it is lurq's focus, not the binding's.
+
+Not in this stage, as planned: the table generated from the builders' macro and the `ui` components (stage 6),
+signals as `DynValue` (stage 3), a theme's palette colors by name, gradients, shadows, transitions.

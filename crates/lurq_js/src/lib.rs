@@ -24,12 +24,15 @@
 //! ```
 //!
 //! What this crate is to become, and in what stages, is in the repository's `design/js-bindings.md`. This is its
-//! first stage: the runtime, modules, `console`, and components that draw `Text`.
+//! second stage: the runtime, modules, `console`, and components that draw lurq's intrinsics (`Row`, `Column`,
+//! `Stack`, `Text`, `Rect`, `Spacer`, the scroll views) with their properties and event handlers.
 
 #[cfg(feature = "compiler")]
 mod compile;
 mod component;
 mod console;
+mod convert;
+mod elements;
 mod handles;
 mod modules;
 mod runtime;

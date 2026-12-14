@@ -10,9 +10,25 @@ use std::{
 };
 
 use lurq::app::App;
-use rquickjs::{Context, Ctx};
+use rquickjs::{Context, Ctx, Function, Value};
 
-use crate::{console, handles::Handles, modules};
+use crate::{
+  console,
+  handles::{Handles, JsRef},
+  modules,
+};
+
+const EVENT_MAKER: &str = r#"
+(() => {
+  const proto = {
+    defaultPrevented: false,
+    propagationStopped: false,
+    preventDefault() { this.defaultPrevented = true },
+    stopPropagation() { this.propagationStopped = true },
+  }
+  return (fields) => Object.assign(Object.create(proto), fields)
+})()
+"#;
 
 /// What `console.log` and its siblings were called as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -132,6 +148,8 @@ thread_local! {
 /// QuickJS, started. Field order is drop order: the handles' values go before the context and the runtime.
 pub(crate) struct Engine {
   pub(crate) handles: Handles,
+  /// `(fields) => event`: an event object with `preventDefault()` and `stopPropagation()`.
+  event_maker: Option<JsRef>,
   busy: Cell<bool>,
   context: Context,
   runtime: rquickjs::Runtime,
@@ -148,12 +166,23 @@ impl Engine {
     let context = Context::full(&runtime)?;
     let sink = config.console.clone().unwrap_or_else(|| Arc::new(console::to_tracing));
     context.with(|ctx| console::install(&ctx, sink))?;
+    let handles = Handles::default();
+    let event_maker = context.with(|ctx| ctx.eval::<Value, _>(EVENT_MAKER).map(|maker| handles.save(maker)))?;
     Ok(Self {
-      handles: Handles::default(),
+      handles,
+      event_maker: Some(event_maker),
       busy: Cell::new(false),
       context,
       runtime,
     })
+  }
+
+  /// The function that makes an event object for a handler.
+  pub(crate) fn make_event<'js>(&self, ctx: &Ctx<'js>) -> Function<'js> {
+    let maker = self.event_maker.as_ref().map(|maker| self.handles.get(ctx, maker));
+    maker
+      .and_then(|maker| maker.into_function())
+      .expect("the event maker is made at start")
   }
 
   fn shut_down(&self) {
@@ -181,6 +210,8 @@ impl Engine {
 
 impl Drop for Engine {
   fn drop(&mut self) {
+    self.event_maker = None;
+    self.handles.collect();
     self.handles.clear();
     self.runtime.run_gc();
   }
@@ -215,7 +246,8 @@ pub fn started() -> bool {
   })
 }
 
-/// How many JS values Rust holds on this thread, after freeing what was dropped: what a test of unmounting reads.
+/// How many JS values the app's components and elements hold on this thread (the runtime's own not counted), after
+/// freeing what was dropped: what a test of unmounting reads.
 pub fn live_handles() -> usize {
   let running = INSTALLED.with(|installed| {
     installed
@@ -223,5 +255,7 @@ pub fn live_handles() -> usize {
       .as_ref()
       .and_then(|installed| installed.engine.clone())
   });
-  running.map_or(0, |engine| engine.enter(|engine, _| engine.handles.live()))
+  running.map_or(0, |engine| {
+    engine.enter(|engine, _| engine.handles.live() - usize::from(engine.event_maker.is_some()))
+  })
 }

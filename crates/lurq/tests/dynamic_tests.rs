@@ -1,0 +1,323 @@
+#![cfg(feature = "dynamic")]
+//! Elements built by name from run-time values (`lurq::dynamic`), as a binding to another language builds them.
+
+use std::{
+  collections::HashSet,
+  sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+  },
+};
+
+use lurq::{
+  app::{App, Tree, events::MouseButton},
+  dynamic::{self, DynCallback, DynError, DynProps, DynType, DynValue},
+  layout::quad::QuadContent,
+  node::{Element, color::Color},
+};
+
+fn number(value: f64) -> DynValue {
+  DynValue::Number(value)
+}
+
+fn text(value: &str) -> DynValue {
+  DynValue::string(value)
+}
+
+fn build(name: &str, props: Vec<(&str, DynValue)>, children: Vec<Element>) -> Result<Element, DynError> {
+  dynamic::build(name, DynProps::new(props), children)
+}
+
+/// `Element` has no `Debug`, so `unwrap_err` is not there.
+trait Fails {
+  fn fails(self) -> DynError;
+}
+
+impl Fails for Result<Element, DynError> {
+  fn fails(self) -> DynError {
+    match self {
+      Ok(_) => panic!("it was built"),
+      Err(error) => error,
+    }
+  }
+}
+
+fn label(content: &str) -> Element {
+  build("Text", vec![("text", text(content))], vec![]).unwrap()
+}
+
+fn show(element: Element) -> (App, Tree) {
+  let mut app = App::new();
+  let mut tree = Tree::new();
+  tree.set_root(element);
+  tree.pass_headless(&mut app);
+  (app, tree)
+}
+
+fn fills(tree: &Tree) -> Vec<(f32, f32, f32, f32, Color)> {
+  tree
+    .painted_quads()
+    .into_iter()
+    .filter_map(|quad| match quad.content {
+      QuadContent::Rect { color, .. } => Some((quad.x, quad.y, quad.width, quad.height, color)),
+      _ => None,
+    })
+    .collect()
+}
+
+fn texts(tree: &Tree) -> Vec<(f32, f32, String)> {
+  tree
+    .painted_quads()
+    .into_iter()
+    .filter_map(|quad| match quad.content {
+      QuadContent::Text { text, .. } => Some((quad.x, quad.y, text)),
+      _ => None,
+    })
+    .collect()
+}
+
+#[test]
+fn a_column_with_its_properties_and_modifiers_lays_out_and_paints() {
+  let column = build(
+    "Column",
+    vec![
+      ("spacing", number(10.0)),
+      ("padding", DynValue::Array(vec![number(8.0), number(16.0)])),
+      ("background", text("#336699")),
+      ("width", number(200.0)),
+      ("id", text("panel")),
+    ],
+    vec![label("one"), label("two")],
+  )
+  .unwrap();
+  let (_app, mut tree) = show(column);
+
+  assert_eq!(
+    fills(&tree),
+    [(0.0, 0.0, 200.0, fills(&tree)[0].3, Color::from_hex("#336699"))]
+  );
+  let texts = texts(&tree);
+  assert_eq!(
+    texts.iter().map(|(_, _, text)| text.as_str()).collect::<Vec<_>>(),
+    ["one", "two"]
+  );
+  let (x, y, _) = texts[0];
+  assert_eq!((x, y), (16.0, 8.0), "padding [vertical, horizontal]");
+  assert!(texts[1].1 > y + 10.0, "spacing between the lines");
+  assert!(tree.get_element_by_id("panel").is_some());
+}
+
+#[test]
+fn lengths_take_pixels_percents_and_auto() {
+  let rect = |width: DynValue| {
+    build(
+      "Row",
+      vec![("width", number(400.0))],
+      vec![
+        build(
+          "Rect",
+          vec![("width", width), ("height", number(10.0)), ("background", text("#000"))],
+          vec![],
+        )
+        .unwrap(),
+      ],
+    )
+    .unwrap()
+  };
+  let (_app, tree) = show(rect(text("25%")));
+  assert_eq!(fills(&tree)[0].2, 100.0);
+  let (_app, tree) = show(rect(number(30.0)));
+  assert_eq!(fills(&tree)[0].2, 30.0);
+}
+
+#[test]
+fn a_wrong_value_names_the_property_what_it_takes_and_what_it_got() {
+  let error = build("Column", vec![("padding", text("wide"))], vec![]).fails();
+  assert_eq!(
+    error.to_string(),
+    "padding takes a number, [vertical, horizontal], [top, right, bottom, left] or a map of sides, not \"wide\""
+  );
+
+  let error = build("Row", vec![("justify", text("middle"))], vec![]).fails();
+  assert!(
+    error
+      .to_string()
+      .starts_with("justify takes one of \"start\", \"end\", \"center\""),
+    "{error}"
+  );
+
+  let error = build("Text", vec![("background", text("not a color"))], vec![]).fails();
+  assert!(error.to_string().starts_with("background takes a color"), "{error}");
+
+  let error = build(
+    "Row",
+    vec![("hovered_style", DynValue::map([("glow", number(1.0))]))],
+    vec![],
+  )
+  .fails();
+  assert_eq!(
+    error.to_string(),
+    "hovered_style takes a map of background, foreground, opacity, corner_radius, border, padding, width, height, \
+     cursor, not a map with glow"
+  );
+
+  let error = build(
+    "Row",
+    vec![(
+      "border",
+      DynValue::map([("width", number(1.0)), ("color", number(3.0))]),
+    )],
+    vec![],
+  )
+  .fails();
+  assert!(error.to_string().starts_with("border.color takes a color"), "{error}");
+}
+
+#[test]
+fn unknown_names_say_which_element_and_property() {
+  assert_eq!(
+    build("Grid9", vec![], vec![]).fails().to_string(),
+    "there is no element named Grid9"
+  );
+  assert_eq!(
+    build("Row", vec![("colour", text("#fff"))], vec![]).fails().to_string(),
+    "Row has no property colour"
+  );
+  let error = build("Text", vec![], vec![label("x")]).fails();
+  assert_eq!(error.to_string(), "Text's children takes text, not 1 elements");
+}
+
+#[test]
+fn null_changes_nothing() {
+  let row = build(
+    "Row",
+    vec![("background", DynValue::Null), ("spacing", DynValue::Null)],
+    vec![],
+  );
+  assert!(row.is_ok());
+}
+
+#[test]
+fn a_click_calls_the_callback_with_the_event() {
+  let calls = Arc::new(Mutex::new(Vec::new()));
+  let seen = calls.clone();
+  let handler = DynCallback::new(move |event| {
+    seen.lock().unwrap().push(event);
+    DynValue::map([("stop_propagation", DynValue::Bool(true))])
+  });
+  let outer_clicks = Arc::new(AtomicUsize::new(0));
+  let outer = outer_clicks.clone();
+  let outer_handler = DynCallback::new(move |_| {
+    outer.fetch_add(1, Ordering::SeqCst);
+    DynValue::Null
+  });
+  let button = build(
+    "Rect",
+    vec![
+      ("width", number(50.0)),
+      ("height", number(20.0)),
+      ("on_click", DynValue::Callback(handler)),
+    ],
+    vec![],
+  )
+  .unwrap();
+  let root = build(
+    "Column",
+    vec![("on_click", DynValue::Callback(outer_handler))],
+    vec![button],
+  )
+  .unwrap();
+  let (mut app, mut tree) = show(root);
+
+  tree.mouse_down(10.0, 5.0, MouseButton::Left);
+  tree.mouse_up(10.0, 5.0, MouseButton::Left);
+  tree.pass_headless(&mut app);
+
+  let calls = calls.lock().unwrap();
+  assert_eq!(calls.len(), 1);
+  let event = &calls[0];
+  assert_eq!(event.get("button"), Some(&text("left")));
+  assert_eq!(event.get("x"), Some(&number(10.0)));
+  assert_eq!(event.get("pointer"), Some(&text("mouse")));
+  assert_eq!(outer_clicks.load(Ordering::SeqCst), 0, "the answer stopped the event");
+}
+
+#[test]
+fn a_key_handler_gets_the_key() {
+  let keys = Arc::new(Mutex::new(Vec::new()));
+  let seen = keys.clone();
+  let handler = DynCallback::new(move |event| {
+    if let Some(DynValue::String(key)) = event.get("key") {
+      seen.lock().unwrap().push(key.to_string());
+    }
+    DynValue::Null
+  });
+  let field = build(
+    "Rect",
+    vec![
+      ("width", number(50.0)),
+      ("height", number(20.0)),
+      ("focusable", DynValue::Bool(true)),
+      ("tab_index", number(0.0)),
+      ("on_key_down", DynValue::Callback(handler)),
+    ],
+    vec![],
+  )
+  .unwrap();
+  let (mut app, mut tree) = show(field);
+  tree.key_down("Tab".into(), "Tab".into(), false, false, false);
+  tree.key_down("a".into(), "KeyA".into(), false, false, false);
+  tree.pass_headless(&mut app);
+  // Tab, which brought the focus, reaches it too: that is lurq's focus, not the binding's.
+  assert_eq!(keys.lock().unwrap().last().map(String::as_str), Some("a"));
+}
+
+#[test]
+fn a_hovered_style_paints_while_the_pointer_is_over() {
+  let rect = build(
+    "Rect",
+    vec![
+      ("width", number(40.0)),
+      ("height", number(40.0)),
+      ("background", text("#111111")),
+      ("hovered_style", DynValue::map([("background", text("#eeeeee"))])),
+    ],
+    vec![],
+  )
+  .unwrap();
+  let (mut app, mut tree) = show(rect);
+  assert_eq!(fills(&tree)[0].4, Color::from_hex("#111111"));
+  tree.mouse_move(20.0, 20.0);
+  tree.pass_headless(&mut app);
+  assert_eq!(fills(&tree)[0].4, Color::from_hex("#eeeeee"));
+}
+
+#[test]
+fn the_tables_describe_what_applies() {
+  let modifiers = dynamic::modifiers();
+  let names: HashSet<_> = modifiers.iter().map(|modifier| modifier.name).collect();
+  assert_eq!(names.len(), modifiers.len(), "no modifier twice");
+  for modifier in modifiers {
+    // Every modifier in the table is applied by name: a wrong value is its own error, not an unknown name.
+    let mut element = label("x");
+    let wrong = if matches!(modifier.ty, DynType::Bool) {
+      number(1.0)
+    } else {
+      DynValue::Bool(true)
+    };
+    match element.set_dynamic(modifier.name, wrong) {
+      Err(DynError::Value { modifier: name, .. }) => assert!(name.starts_with(modifier.name), "{name}"),
+      other => panic!("{}: {other:?}", modifier.name),
+    }
+  }
+  for intrinsic in dynamic::intrinsics() {
+    let own: HashSet<_> = intrinsic.props.iter().map(|prop| prop.name).collect();
+    assert_eq!(
+      own.len(),
+      intrinsic.props.len(),
+      "{}: no property twice",
+      intrinsic.name
+    );
+    assert!(dynamic::intrinsic(intrinsic.name).is_some());
+  }
+}

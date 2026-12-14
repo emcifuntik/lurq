@@ -18,10 +18,27 @@ use rquickjs::{
   module::Declared,
 };
 
-const BUILTIN: [(&str, &str); 2] = [
-  ("lurq", include_str!("../js/lurq.js")),
-  ("lurq/jsx-runtime", include_str!("../js/jsx-runtime.js")),
-];
+const JSX_RUNTIME: &str = include_str!("../js/jsx-runtime.js");
+
+/// The module `"lurq"`: every intrinsic lurq builds by name, as the name JSX gives it (`<Column>` is `"Column"`).
+fn lurq_module() -> &'static str {
+  static SOURCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+  SOURCE.get_or_init(|| {
+    let mut source = String::from("export { Fragment } from \"lurq/jsx-runtime\"\n");
+    for intrinsic in lurq::dynamic::intrinsics() {
+      source.push_str(&format!("export const {0} = \"{0}\"\n", intrinsic.name));
+    }
+    source
+  })
+}
+
+fn builtin(name: &str) -> Option<&'static str> {
+  match name {
+    "lurq" => Some(lurq_module()),
+    "lurq/jsx-runtime" => Some(JSX_RUNTIME),
+    _ => None,
+  }
+}
 
 const EXTENSIONS: [&str; 4] = ["tsx", "ts", "jsx", "js"];
 
@@ -99,7 +116,7 @@ fn join(base: &str, name: &str) -> Option<String> {
 }
 
 fn is_builtin(name: &str) -> bool {
-  BUILTIN.iter().any(|(builtin, _)| *builtin == name)
+  builtin(name).is_some()
 }
 
 pub(crate) struct ModuleResolver {
@@ -150,8 +167,8 @@ impl Loader for ModuleLoader {
     name: &str,
     _attributes: Option<ImportAttributes<'js>>,
   ) -> rquickjs::Result<Module<'js, Declared>> {
-    if let Some((_, source)) = BUILTIN.iter().find(|(builtin, _)| *builtin == name) {
-      return Module::declare(ctx.clone(), name, *source);
+    if let Some(source) = builtin(name) {
+      return Module::declare(ctx.clone(), name, source);
     }
     let source = self
       .sources

@@ -7,7 +7,7 @@ use lurq::{
     component::{Component, DevtoolsFormatter, DevtoolsInspectable, IntoComponent},
     ctx::Ctx as LurqCtx,
   },
-  components::{Column, Text},
+  components::Text,
   node::Element,
 };
 use rquickjs::{Ctx, Function, Module, Object, Value};
@@ -121,7 +121,7 @@ impl Component for JsComponent {
       Render::Closure(render) => runtime::with(|engine, ctx| {
         let render = engine.handles.get(&ctx, render);
         let tree = call(&ctx, &render, (props(&ctx)?,))?;
-        to_element(&tree)
+        crate::elements::element(engine, &ctx, &tree)
       }),
       Render::Stateless { export, first } => runtime::with(|engine, ctx| {
         let first = first.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
@@ -133,7 +133,7 @@ impl Component for JsComponent {
             (component_ctx(&ctx)?, props(&ctx)?),
           )?,
         };
-        to_element(&tree)
+        crate::elements::element(engine, &ctx, &tree)
       }),
     };
     match outcome {
@@ -192,7 +192,7 @@ fn call<'js>(
 }
 
 /// A JS error as a line to show: its message and where it was thrown.
-fn describe(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
+pub(crate) fn describe(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
   if !error.is_exception() {
     return error.to_string();
   }
@@ -221,58 +221,4 @@ fn show(value: &Value<'_>) -> String {
 /// takes its place in stage 5.
 fn failure(why: &str) -> Element {
   Text::new(why).foreground("#b91c1c").into()
-}
-
-/// A tree from JSX as lurq elements. Stage 1 knows `Text` alone; the intrinsics come from lurq's dynamic builder API
-/// in stage 2, and components inside components in stage 3.
-fn to_element(tree: &Value<'_>) -> Result<Element, String> {
-  if tree.is_null() || tree.is_undefined() || tree.as_bool().is_some() {
-    return Ok(Column::new().into());
-  }
-  if tree.as_string().is_some() || tree.as_number().is_some() {
-    return Ok(Text::new(&scalar_text(tree)).into());
-  }
-  let Some(object) = tree.as_object() else {
-    return Err(format!("a component returned {}, not an element", show(tree)));
-  };
-  let kind: Value = object.get("type").map_err(|error| error.to_string())?;
-  let props: Option<Object> = object.get("props").map_err(|error| error.to_string())?;
-  if kind.is_function() {
-    return Err("a component inside a JS component is not supported yet (stage 3)".into());
-  }
-  let Some(name) = kind.as_string().and_then(|name| name.to_string().ok()) else {
-    return Err("a component returned an object that is not an element (no `type`)".into());
-  };
-  match name.as_str() {
-    "Text" => Ok(Text::new(&props.map(|props| text_of(&props)).unwrap_or_default()).into()),
-    other => Err(format!("<{other}> is not an element lurq_js knows yet")),
-  }
-}
-
-fn text_of(props: &Object<'_>) -> String {
-  let Ok(children) = props.get::<_, Value>("children") else {
-    return String::new();
-  };
-  match children.as_array() {
-    Some(array) => array
-      .iter::<Value>()
-      .filter_map(Result::ok)
-      .map(|child| scalar_text(&child))
-      .collect(),
-    None => scalar_text(&children),
-  }
-}
-
-fn scalar_text(value: &Value<'_>) -> String {
-  if let Some(text) = value.as_string() {
-    text.to_string().unwrap_or_default()
-  } else if let Some(number) = value.as_number() {
-    if number.fract() == 0.0 && number.abs() < 1e15 {
-      format!("{}", number as i64)
-    } else {
-      number.to_string()
-    }
-  } else {
-    String::new()
-  }
 }
