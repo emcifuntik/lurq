@@ -56,8 +56,19 @@ fn builtin(name: &str) -> Option<&'static str> {
   }
 }
 
-/// The module of what the app gives JS.
+/// The module of what the app gives JS: `app@<version>` once resolved, made anew when what is given changed.
 const APP: &str = "app";
+
+fn is_app(name: &str) -> bool {
+  name.starts_with("app@")
+}
+
+/// Which names of what the app gives an engine sees: every one (`None`), or what a plugin was granted.
+pub(crate) type Visible = Option<Rc<std::collections::HashSet<String>>>;
+
+pub(crate) fn sees(visible: &Visible, name: &str) -> bool {
+  visible.as_ref().is_none_or(|names| names.contains(name))
+}
 
 const EXTENSIONS: [&str; 4] = ["tsx", "ts", "jsx", "js"];
 
@@ -82,11 +93,12 @@ fn asset_module(name: &str) -> String {
 
 pub(crate) struct Sources {
   dir: Option<PathBuf>,
-  embedded: HashMap<String, String>,
+  embedded: RefCell<HashMap<String, String>>,
   /// Pictures, videos and sounds the app gave as bytes (`Runtime::asset`), by name.
   assets: HashMap<String, Arc<[u8]>>,
-  /// The module `"app"`, when the app gives JS something.
-  app: Option<String>,
+  /// What the app gives JS, of which the engine sees `visible`.
+  gifts: Rc<crate::given::Gifts>,
+  visible: Visible,
   /// The line maps of the modules compiled, by name: what an error's stack is put back at the source's lines by.
   maps: RefCell<HashMap<String, crate::errors::LineMap>>,
 }
@@ -96,13 +108,15 @@ impl Sources {
     dir: Option<PathBuf>,
     embedded: HashMap<String, String>,
     assets: HashMap<String, Arc<[u8]>>,
-    app: Option<String>,
+    gifts: Rc<crate::given::Gifts>,
+    visible: Visible,
   ) -> Self {
     Self {
       dir,
-      embedded,
+      embedded: RefCell::new(embedded),
       assets,
-      app,
+      gifts,
+      visible,
       maps: RefCell::default(),
     }
   }
@@ -113,7 +127,7 @@ impl Sources {
   }
 
   fn exists(&self, name: &str) -> bool {
-    self.embedded.contains_key(name)
+    self.embedded.borrow().contains_key(name)
       || self.assets.contains_key(name)
       || self.dir.as_ref().is_some_and(|dir| dir.join(name).is_file())
   }
@@ -144,13 +158,18 @@ impl Sources {
   }
 
   fn read(&self, name: &str) -> Result<String, String> {
-    if let Some(source) = self.embedded.get(name) {
+    if let Some(source) = self.embedded.borrow().get(name) {
       return Ok(source.clone());
     }
     let Some(dir) = &self.dir else {
       return Err("there is no module folder (Runtime::modules) and no module of that name (Runtime::module)".into());
     };
     std::fs::read_to_string(dir.join(name)).map_err(|error| format!("{}: {error}", dir.join(name).display()))
+  }
+
+  /// A module given as its source while the app runs (`load_source`).
+  pub(crate) fn add_source(&self, name: &str, source: String) {
+    self.embedded.borrow_mut().insert(name.to_owned(), source);
   }
 
   /// The module a name stands for, its extension found.
@@ -202,6 +221,11 @@ fn join(base: &str, name: &str) -> Option<String> {
   Some(parts.join("/"))
 }
 
+/// A module's name without what `load` gave it to be loaded anew.
+fn strip_load(name: &str) -> &str {
+  name.split_once("?load=").map_or(name, |(path, _)| path)
+}
+
 fn is_builtin(name: &str) -> bool {
   builtin(name).is_some()
 }
@@ -224,16 +248,29 @@ impl Resolver for ModuleResolver {
     name: &str,
     _attributes: Option<ImportAttributes<'js>>,
   ) -> rquickjs::Result<String> {
-    if is_builtin(name) || (name == APP && self.sources.app.is_some()) {
+    if is_builtin(name) {
       return Ok(name.to_owned());
     }
-    let base = if is_builtin(base) || base == APP { "" } else { base };
+    if name == APP {
+      return Ok(format!("{APP}@{}", self.sources.gifts.version()));
+    }
+    let base = if is_builtin(base) || is_app(base) { "" } else { base };
+    let base = strip_load(base);
+    // `notes.tsx?load=3`: the module loaded anew, under a name of its own (`load`).
+    let (path, load) = match name.split_once("?load=") {
+      Some((path, load)) => (path, Some(load)),
+      None => (name, None),
+    };
     let joined =
-      join(base, name).ok_or_else(|| Error::new_resolving_message(base, name, "it leaves the module folder"))?;
-    self
+      join(base, path).ok_or_else(|| Error::new_resolving_message(base, name, "it leaves the module folder"))?;
+    let found = self
       .sources
       .find(&joined)
-      .ok_or_else(|| Error::new_resolving_message(base, name, "no such module"))
+      .ok_or_else(|| Error::new_resolving_message(base, name, "no such module"))?;
+    Ok(match load {
+      Some(load) => format!("{found}?load={load}"),
+      None => found,
+    })
   }
 }
 
@@ -257,17 +294,18 @@ impl Loader for ModuleLoader {
     if let Some(source) = builtin(name) {
       return Module::declare(ctx.clone(), name, source);
     }
-    if let Some(source) = self.sources.app.as_ref().filter(|_| name == APP) {
-      return Module::declare(ctx.clone(), name, source.clone());
+    if is_app(name) {
+      let visible = self.sources.gifts.visible(|given| sees(&self.sources.visible, given));
+      return Module::declare(ctx.clone(), name, crate::given::module_source(&visible));
     }
     if is_asset(name) {
       return Module::declare(ctx.clone(), name, asset_module(name));
     }
     let source = self
       .sources
-      .read(name)
+      .read(strip_load(name))
       .map_err(|why| Error::new_loading_message(name, why))?;
-    let code = match compile(name, source).map_err(|why| Error::new_loading_message(name, why))? {
+    let code = match compile(strip_load(name), source).map_err(|why| Error::new_loading_message(name, why))? {
       #[cfg(feature = "compiler")]
       Loaded::Compiled(compiled) => {
         self.sources.maps.borrow_mut().insert(name.to_owned(), compiled.map);

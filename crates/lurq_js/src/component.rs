@@ -68,6 +68,12 @@ impl Js {
     }
   }
 
+  /// The component registered under `name` (`register("notes.panel", Panel)` in JS, or a plugin's), whatever module
+  /// or plugin it is in: it renders what is there now, and its fallback while nothing is.
+  pub fn named(name: &str) -> crate::named::JsNamed {
+    crate::named::JsNamed::new(name)
+  }
+
   /// What tells it from its siblings when they reorder, as a Rust component's key does.
   pub fn key(mut self, key: impl Into<Arc<str>>) -> Self {
     self.key = Some(key.into());
@@ -156,6 +162,14 @@ impl JsProps {
       given: Given::Js(props),
     }
   }
+
+  /// A component registered by name, given props copied from wherever they come.
+  pub(crate) fn named(component: Handle, props: Vec<(Arc<str>, Prop)>) -> Self {
+    Self {
+      source: Source::Function(component),
+      given: Given::Rust(props),
+    }
+  }
 }
 
 impl PartialEq for JsProps {
@@ -219,6 +233,8 @@ pub struct JsComponent {
   boundary: Option<native::Boundary>,
   /// What its handlers, effects and timers hold: where what they throw is shown.
   owner: Owner,
+  /// The engine it runs in.
+  engine: u32,
 }
 
 struct Instance {
@@ -233,7 +249,9 @@ impl Component for JsComponent {
     let props = ctx.props::<JsProps>().clone();
     let mut name = place(&props.source, None);
     let boundary = ctx.use_context::<native::Boundary>();
-    let owner = Owner::new(name.clone(), ctx.signal(None), boundary.clone());
+    let engine = props.source.engine();
+    runtime::component_made(engine);
+    let owner = Owner::new(name.clone(), ctx.signal(None), boundary.clone(), engine);
     let instance = owner::within(Some(&owner), || {
       native::creating(ctx, || {
         runtime::with_engine(props.source.engine(), |engine, js| {
@@ -260,6 +278,7 @@ impl Component for JsComponent {
       instance,
       boundary,
       owner,
+      engine,
     };
     if let Err(why) = &component.instance {
       component.report(why);
@@ -313,6 +332,7 @@ impl Component for JsComponent {
 impl JsComponent {
   /// Tells what went wrong: to the `ErrorBoundary` above, or the log.
   fn report(&self, why: &str) {
+    runtime::tell_plugin_error(self.engine, &format!("{}: {why}", self.name));
     match &self.boundary {
       Some(boundary) if boundary.catch(&self.name, why) => {}
       _ => tracing::error!(target: "lurq_js", "{}: {why}", self.name),
@@ -335,6 +355,7 @@ impl JsComponent {
 impl Drop for JsComponent {
   fn drop(&mut self) {
     self.owner.unmounted();
+    runtime::component_dropped(self.engine);
   }
 }
 

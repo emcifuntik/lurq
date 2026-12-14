@@ -309,7 +309,15 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
       |js: Ctx<'js>, context: Value<'js>| -> rquickjs::Result<Value<'js>> {
         if let Some(name) = context.as_string() {
           let name = name.to_string()?;
-          let reader = runtime::running().and_then(|engine| engine.config.contexts.get(&name).cloned());
+          // A plugin reads the contexts it was granted.
+          let reader = runtime::running()
+            .filter(|engine| {
+              engine
+                .plugin
+                .as_ref()
+                .is_none_or(|plugin| plugin.plugin.contexts.contains(&name))
+            })
+            .and_then(|engine| engine.config.contexts.get(&name).cloned());
           let Some(reader) = reader else {
             return Err(Exception::throw_reference(
               &js,
@@ -419,6 +427,88 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
   )?;
 
   Ok(natives)
+}
+
+/// What JS finds at a name: `{ name, seq }`, and `component` where it is a JS component of the engine that asks.
+fn found<'js>(
+  js: &Ctx<'js>,
+  engine: u32,
+  name: &str,
+  seq: u64,
+  entry: &crate::registry::Entry,
+) -> rquickjs::Result<Value<'js>> {
+  let found = Object::new(js.clone())?;
+  found.set("name", name)?;
+  found.set("seq", seq as f64)?;
+  if let crate::registry::Entry::Js(component) = entry
+    && component.engine() == engine
+    && let Some(running) = runtime::running()
+  {
+    found.set("component", running.handles.get(js, component))?;
+  }
+  Ok(found.into_value())
+}
+
+/// The registry, as `"lurq"`'s `register`, `unregister` and `registry` reach it: `globalThis[Symbol.for("lurq.registry")]`.
+pub(crate) fn install_registry<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
+  fn registry(
+    js: &Ctx<'_>,
+  ) -> rquickjs::Result<(std::rc::Rc<crate::registry::Registry>, std::rc::Rc<runtime::Engine>)> {
+    let registry = runtime::registry().ok_or_else(|| Exception::throw_internal(js, "lurq_js is not installed"))?;
+    let engine = runtime::running().ok_or_else(|| Exception::throw_internal(js, "lurq_js is not running"))?;
+    Ok((registry, engine))
+  }
+  let natives = Object::new(ctx.clone())?;
+  natives.set(
+    "register",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, name: String, component: Function<'js>| -> rquickjs::Result<f64> {
+        let (registry, engine) = registry(&js)?;
+        let handle = engine.handles.save(component.into_value());
+        registry
+          .register(&name, runtime::owner_of(engine.id), crate::registry::Entry::Js(handle))
+          .map(|seq| seq as f64)
+          .map_err(|why| Exception::throw_message(&js, &why))
+      },
+    )?,
+  )?;
+  natives.set(
+    "unregister",
+    Function::new(ctx.clone(), |js: Ctx<'js>, name: String| -> rquickjs::Result<bool> {
+      let (registry, engine) = registry(&js)?;
+      Ok(registry.unregister(&name, &runtime::owner_of(engine.id)))
+    })?,
+  )?;
+  natives.set(
+    "lookup",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, name: String| -> rquickjs::Result<Value<'js>> {
+        let (_, engine) = registry(&js)?;
+        match runtime::lookup(engine.id, &name) {
+          Some((seq, entry)) => found(&js, engine.id, &name, seq, &entry),
+          None => Ok(Value::new_undefined(js.clone())),
+        }
+      },
+    )?,
+  )?;
+  natives.set(
+    "list",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, point: String| -> rquickjs::Result<Value<'js>> {
+        let (registry, engine) = registry(&js)?;
+        let list = rquickjs::Array::new(js.clone())?;
+        for (index, (seq, entry)) in registry.list(engine.id, &point).iter().enumerate() {
+          list.set(index, found(&js, engine.id, &point, *seq, entry)?)?;
+        }
+        Ok(list.into_value())
+      },
+    )?,
+  )?;
+  let symbol: rquickjs::Symbol = ctx.eval("Symbol.for(\"lurq.registry\")")?;
+  ctx.globals().set(symbol, natives)
 }
 
 fn save(js: &Ctx<'_>, value: Value<'_>) -> rquickjs::Result<Handle> {

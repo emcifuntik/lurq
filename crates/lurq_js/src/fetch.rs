@@ -164,10 +164,30 @@ fn body_bytes(js: &Ctx<'_>, body: &Value<'_>) -> rquickjs::Result<Option<Vec<u8>
   }
 }
 
-pub(crate) fn install<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
+/// The host of an address: `api.acme.com` of `https://api.acme.com:8443/a`.
+fn host_of(url: &str) -> Option<&str> {
+  let rest = url.split_once("://")?.1;
+  let authority = rest.split(['/', '?', '#']).next()?;
+  let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+  Some(authority.split(':').next().unwrap_or(authority))
+}
+
+/// `fetch`, to every host, or to `hosts` alone (a plugin's).
+pub(crate) fn install<'js>(ctx: &Ctx<'js>, hosts: Option<Vec<String>>) -> rquickjs::Result<()> {
   let request = Function::new(
     ctx.clone(),
-    |js: Ctx<'js>, url: String, method: String, headers: Vec<Vec<String>>, body: Value<'js>| {
+    move |js: Ctx<'js>, url: String, method: String, headers: Vec<Vec<String>>, body: Value<'js>| {
+      if let Some(hosts) = &hosts
+        && !host_of(&url).is_some_and(|host| hosts.iter().any(|allowed| allowed.eq_ignore_ascii_case(host)))
+      {
+        return Err(Exception::throw_type(
+          &js,
+          &format!(
+            "fetch: {url} is not on a host this plugin may fetch from ({})",
+            hosts.join(", ")
+          ),
+        ));
+      }
       let body = body_bytes(&js, &body)?;
       let engine = runtime::running().ok_or_else(|| Exception::throw_internal(&js, "lurq_js is not running"))?;
       let (promise, resolve, reject) = js.promise()?;

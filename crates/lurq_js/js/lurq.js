@@ -68,3 +68,47 @@ export const ErrorBoundary = component({
     return typeof fallback === "function" ? fallback(thrown, () => error.set(null)) : (fallback ?? null)
   },
 })
+
+// The registry (design/js-bindings.md §4.6): components by name, from any module, plugin or the Rust side.
+const registryNatives = globalThis[Symbol.for("lurq.registry")]
+
+// `<Dynamic name="notes.panel" fallback={..} {...props} />`: what is registered at the name now.
+export const Dynamic = "Dynamic"
+
+// Registers `component` at `name` (dotted: `notes.panel`), or adds it to the extension point of that name.
+export function register(name, component) {
+  if (typeof component !== "function") throw new TypeError(`register(${JSON.stringify(name)}, ..) takes a component`)
+  registryNatives.register(String(name), component)
+}
+
+// Removes what this code registered at `name`: whether there was something.
+export function unregister(name) {
+  return registryNatives.unregister(String(name))
+}
+
+// One component function for each registering, so that a render that asks again gets the same one.
+const named = new Map()
+const asComponent = (found) => {
+  if (!found) return undefined
+  if (typeof found.component === "function") return found.component
+  const key = found.seq > 0 ? `#${found.seq}` : found.name
+  let made = named.get(key)
+  if (!made) {
+    made = (ctx, props) =>
+      found.seq > 0 ? jsx("Dynamic", { ...props, $$entry: found.seq }) : jsx("Dynamic", { ...props, name: found.name })
+    Object.defineProperty(made, "name", { value: found.name })
+    named.set(key, made)
+  }
+  return made
+}
+
+export const registry = {
+  // The component at `name`, or `undefined` while nothing is there; a render that asks renders again when it changes.
+  component(name) {
+    return asComponent(registryNatives.lookup(String(name)))
+  },
+  // Every component added to the extension point, in the order they came.
+  list(point) {
+    return registryNatives.list(String(point)).map(asComponent)
+  },
+}

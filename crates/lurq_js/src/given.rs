@@ -3,11 +3,10 @@
 
 use std::{
   any::{Any, TypeId},
-  cell::RefCell,
+  cell::{Cell, RefCell},
   collections::HashMap,
   panic::{AssertUnwindSafe, catch_unwind},
   rc::Rc,
-  sync::Arc,
 };
 
 use lurq::{app::component::Component, node::Element};
@@ -21,27 +20,38 @@ use crate::{
 };
 
 pub(crate) type Call = Rc<dyn Fn(Vec<Prop>) -> Result<Reply, Thrown>>;
+/// Whether what the app gave is still given: once it is removed, what JS holds of it throws.
+pub(crate) type Alive = Rc<Cell<bool>>;
+
 /// Makes what JS gets, and for a Rust type's value the function that makes an instance of it (`wrap`).
-type Make = Rc<dyn for<'js> Fn(&Ctx<'js>, &str) -> rquickjs::Result<(Value<'js>, Option<Function<'js>>)>>;
+type Make = Rc<dyn for<'js> Fn(&Ctx<'js>, &str, &Alive) -> rquickjs::Result<(Value<'js>, Option<Function<'js>>)>>;
 type Types = Rc<dyn Fn(&mut Declarations, &str) -> String>;
 pub(crate) type Build = Rc<dyn Fn(Prop, Option<String>) -> Result<Element, String>>;
 
 /// One thing the app gives, under its name.
+#[derive(Clone)]
 pub(crate) struct Given {
   pub(crate) name: String,
   make: Make,
   types: Types,
   /// The Rust type of an object or a class, and whether it is a class.
   native: Option<(TypeId, bool)>,
+  /// What builds a Rust component JS places.
+  pub(crate) build: Option<Build>,
+  pub(crate) alive: Alive,
 }
 
 impl Given {
   pub(crate) fn function(name: String, call: Call, types: Types) -> Self {
     Self {
       name,
-      make: Rc::new(move |ctx, name| function_to_js(ctx, name, call.clone()).map(|f| (f.into_value(), None))),
+      make: Rc::new(move |ctx, name, alive| {
+        function_to_js(ctx, name, call.clone(), alive.clone()).map(|f| (f.into_value(), None))
+      }),
       types,
       native: None,
+      build: None,
+      alive: Alive::new(Cell::new(true)),
     }
   }
 
@@ -49,8 +59,8 @@ impl Given {
     let value: Rc<RefCell<T>> = Rc::new(RefCell::new(value));
     Self {
       name,
-      make: Rc::new(move |ctx, name| {
-        let glue = glue::<T>(ctx, name, false)?;
+      make: Rc::new(move |ctx, name, alive| {
+        let glue = glue::<T>(ctx, name, false, alive)?;
         let wrap: Function = glue.get("wrap")?;
         let boxed = Class::instance(ctx.clone(), NativeBox::new(value.clone()))?;
         Ok((wrap.call((boxed,))?, Some(wrap)))
@@ -64,14 +74,16 @@ impl Given {
         format!("  export const {name}: {{\n{members}  }}\n")
       }),
       native: Some((TypeId::of::<T>(), false)),
+      build: None,
+      alive: Alive::new(Cell::new(true)),
     }
   }
 
   pub(crate) fn class<T: JsClass>(name: String) -> Self {
     Self {
       name,
-      make: Rc::new(|ctx, name| {
-        let glue = glue::<T>(ctx, name, true)?;
+      make: Rc::new(|ctx, name, alive| {
+        let glue = glue::<T>(ctx, name, true, alive)?;
         Ok((glue.get("C")?, Some(glue.get("wrap")?)))
       }),
       types: Rc::new(|declarations, name| {
@@ -82,12 +94,14 @@ impl Given {
         format!("  export class {name} {{\n{members}  }}\n")
       }),
       native: Some((TypeId::of::<T>(), true)),
+      build: None,
+      alive: Alive::new(Cell::new(true)),
     }
   }
 
   /// A Rust component JS places as `<Name ..props />`: the name is what the module `"app"` exports, and its props
   /// are taken by `C::Props`'s [`FromJs`].
-  pub(crate) fn component<C>(name: String) -> (Self, Build)
+  pub(crate) fn component<C>(name: String) -> Self
   where
     C: Component,
     C::Props: FromJs + Clone,
@@ -99,20 +113,21 @@ impl Given {
         None => Element::component::<C>(props),
       })
     });
-    let given = Self {
+    Self {
       name,
-      make: Rc::new(|ctx, name| rquickjs::String::from_str(ctx.clone(), name).map(|name| (name.into_value(), None))),
+      make: Rc::new(|ctx, name, _| rquickjs::String::from_str(ctx.clone(), name).map(|name| (name.into_value(), None))),
       types: Rc::new(|declarations, name| {
         let props = C::Props::ts(declarations);
         format!("  export const {name}: (props: {props}) => unknown\n")
       }),
       native: None,
-    };
-    (given, build)
+      build: Some(build),
+      alive: Alive::new(Cell::new(true)),
+    }
   }
 
   pub(crate) fn to_js<'js>(&self, ctx: &Ctx<'js>) -> rquickjs::Result<(Value<'js>, Option<Function<'js>>)> {
-    (self.make)(ctx, &self.name)
+    (self.make)(ctx, &self.name, &self.alive)
   }
 
   pub(crate) fn ts(&self, declarations: &mut Declarations) -> String {
@@ -173,13 +188,30 @@ const GLUE: &str = r#"
 }
 "#;
 
-fn glue<'js, T: JsMethods>(ctx: &Ctx<'js>, name: &str, constructs: bool) -> rquickjs::Result<Object<'js>> {
+/// Throws `<name> was removed` once what the app gave is removed.
+fn check_alive(js: &Ctx<'_>, name: &str, alive: &Alive) -> rquickjs::Result<()> {
+  if alive.get() {
+    Ok(())
+  } else {
+    Err(Exception::throw_message(js, &format!("{name} was removed")))
+  }
+}
+
+fn glue<'js, T: JsMethods>(
+  ctx: &Ctx<'js>,
+  name: &str,
+  constructs: bool,
+  alive: &Alive,
+) -> rquickjs::Result<Object<'js>> {
+  let given = name.to_owned();
   let construct = match T::constructor().filter(|_| constructs) {
     Some(constructor) => {
       let what = format!("new {name}");
+      let (given, alive) = (given.clone(), alive.clone());
       Function::new(
         ctx.clone(),
         move |js: Ctx<'js>, args: Vec<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+          check_alive(&js, &given, &alive)?;
           let arguments = arguments(&js, &what, &args)?;
           match catch_unwind(AssertUnwindSafe(|| constructor(arguments))) {
             Ok(Ok(value)) => {
@@ -212,11 +244,13 @@ fn glue<'js, T: JsMethods>(ctx: &Ctx<'js>, name: &str, constructs: bool) -> rqui
     )?;
     let what = format!("{name}.{}", member.name);
     let call = member.call;
+    let (given, alive) = (given.clone(), alive.clone());
     entry.set(
       "call",
       Function::new(
         ctx.clone(),
         move |js: Ctx<'js>, this: Value<'js>, args: Vec<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+          check_alive(&js, &given, &alive)?;
           let cell: Option<Rc<RefCell<T>>> = if this.is_undefined() {
             None
           } else {
@@ -256,11 +290,12 @@ fn throw(js: &Ctx<'_>, what: &str, thrown: Thrown) -> rquickjs::Error {
   }
 }
 
-fn function_to_js<'js>(ctx: &Ctx<'js>, name: &str, call: Call) -> rquickjs::Result<Function<'js>> {
+fn function_to_js<'js>(ctx: &Ctx<'js>, name: &str, call: Call, alive: Alive) -> rquickjs::Result<Function<'js>> {
   let what = name.to_owned();
   Function::new(
     ctx.clone(),
     move |js: Ctx<'js>, args: Rest<Value<'js>>| -> rquickjs::Result<Value<'js>> {
+      check_alive(&js, &what, &alive)?;
       let arguments = arguments(&js, &what, &args.0)?;
       let outcome = catch_unwind(AssertUnwindSafe(|| call(arguments)));
       reply_to_js(&js, &what, outcome)
@@ -321,7 +356,7 @@ fn settle(what: &str, resolve: &Handle, reject: &Handle, outcome: Result<Prop, S
 
 /// The module `"app"`: what the app gives, each under its name.
 pub(crate) fn module_source(given: &[Given]) -> String {
-  let mut source = String::from("const app = globalThis[Symbol.for(\"lurq.app\")]\n");
+  let mut source = String::from("const app = globalThis[Symbol.for(\"lurq.app\")] ?? {}\n");
   for item in given {
     source.push_str(&format!("export const {0} = app[{0:?}]\n", item.name));
   }
@@ -333,23 +368,11 @@ pub(crate) type Wraps = HashMap<TypeId, Handle>;
 
 /// Puts what the app gives where the module `"app"` reads it; answers what makes instances of its Rust types.
 pub(crate) fn install(ctx: &Ctx<'_>, given: &[Given], handles: &Handles) -> rquickjs::Result<Wraps> {
-  let mut wraps = Wraps::new();
-  if given.is_empty() {
-    return Ok(wraps);
-  }
-  let app = Object::new(ctx.clone())?;
+  let wraps = RefCell::new(Wraps::new());
   for item in given {
-    let (value, wrap) = item.to_js(ctx)?;
-    app.set(item.name.as_str(), value)?;
-    if let (Some((type_id, class)), Some(wrap)) = (item.native, wrap)
-      && (class || !wraps.contains_key(&type_id))
-    {
-      wraps.insert(type_id, handles.save(wrap.into_value()));
-    }
+    install_one(ctx, item, handles, &wraps)?;
   }
-  let symbol: rquickjs::Symbol = ctx.eval("Symbol.for(\"lurq.app\")")?;
-  ctx.globals().set(symbol, app)?;
-  Ok(wraps)
+  Ok(wraps.into_inner())
 }
 
 /// The Rust value a JS value holds, if it is an instance of a class or an object the app gave.
@@ -372,11 +395,13 @@ pub(crate) fn new_instance<T: 'static>(value: T) -> Result<JsInstance, JsRefErro
   runtime::with(|engine, ctx| {
     let wrap = engine
       .wraps
+      .borrow()
       .get(&TypeId::of::<T>())
+      .cloned()
       .ok_or(JsRefError::NotGiven(std::any::type_name::<T>()))?;
     let wrap: Function = engine
       .handles
-      .get(&ctx, wrap)
+      .get(&ctx, &wrap)
       .into_function()
       .ok_or(JsRefError::NotGiven(std::any::type_name::<T>()))?;
     let made = Class::instance(ctx.clone(), NativeBox::new(Rc::new(RefCell::new(value))))
@@ -434,5 +459,92 @@ pub(crate) fn types(given: &[Given]) -> String {
   text
 }
 
-/// The Rust components JS places, by the name JSX gives them: what `elements.rs` builds with.
-pub(crate) type Components = std::collections::HashMap<Arc<str>, Build>;
+/// What the app gives JS as it is now: what its `Runtime` gave, and what it gives and takes away while it runs. The
+/// module `"app"` is made from it each time a module imports it after it changed (its name is `app@<version>`), so a
+/// module sees what was given when it loaded.
+pub(crate) struct Gifts {
+  list: RefCell<Vec<Given>>,
+  version: Cell<u64>,
+}
+
+impl Gifts {
+  pub(crate) fn new(list: Vec<Given>) -> Self {
+    Self {
+      list: RefCell::new(list),
+      version: Cell::new(0),
+    }
+  }
+
+  pub(crate) fn version(&self) -> u64 {
+    self.version.get()
+  }
+
+  /// What is given now, as `visible` lets one engine see it.
+  pub(crate) fn visible(&self, visible: impl Fn(&str) -> bool) -> Vec<Given> {
+    self
+      .list
+      .borrow()
+      .iter()
+      .filter(|given| visible(&given.name))
+      .cloned()
+      .collect()
+  }
+
+  pub(crate) fn get(&self, name: &str) -> Option<Given> {
+    self.list.borrow().iter().find(|given| given.name == name).cloned()
+  }
+
+  /// Gives `given`, in place of what had its name (which is then dead).
+  pub(crate) fn add(&self, given: Given) {
+    let old = self.remove(&given.name);
+    drop(old);
+    self.list.borrow_mut().push(given);
+    self.version.set(self.version.get() + 1);
+  }
+
+  /// Takes away what has `name`: what JS holds of it throws from now on.
+  pub(crate) fn remove(&self, name: &str) -> Option<Given> {
+    let mut list = self.list.borrow_mut();
+    let at = list.iter().position(|given| given.name == name)?;
+    let gone = list.remove(at);
+    gone.alive.set(false);
+    self.version.set(self.version.get() + 1);
+    Some(gone)
+  }
+}
+
+/// Puts one thing the app gives into a started engine, where the module `"app"` reads it.
+pub(crate) fn install_one(
+  ctx: &Ctx<'_>,
+  given: &Given,
+  handles: &Handles,
+  wraps: &RefCell<Wraps>,
+) -> rquickjs::Result<()> {
+  let symbol: rquickjs::Symbol = ctx.eval("Symbol.for(\"lurq.app\")")?;
+  let app: Object = match ctx.globals().get::<_, Option<Object>>(symbol.clone())? {
+    Some(app) => app,
+    None => {
+      let app = Object::new(ctx.clone())?;
+      ctx.globals().set(symbol, app.clone())?;
+      app
+    }
+  };
+  let (value, wrap) = given.to_js(ctx)?;
+  app.set(given.name.as_str(), value)?;
+  if let (Some((type_id, class)), Some(wrap)) = (given.native, wrap) {
+    let mut wraps = wraps.borrow_mut();
+    if class || !wraps.contains_key(&type_id) {
+      wraps.insert(type_id, handles.save(wrap.into_value()));
+    }
+  }
+  Ok(())
+}
+
+/// Takes what has `name` out of a started engine's `"app"`: a module that imports it from now on fails to load.
+pub(crate) fn uninstall_one(ctx: &Ctx<'_>, name: &str) -> rquickjs::Result<()> {
+  let symbol: rquickjs::Symbol = ctx.eval("Symbol.for(\"lurq.app\")")?;
+  if let Some(app) = ctx.globals().get::<_, Option<Object>>(symbol)? {
+    app.remove(name)?;
+  }
+  Ok(())
+}

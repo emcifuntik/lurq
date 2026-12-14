@@ -37,7 +37,8 @@ fn timer<'js>(
   Ok(engine.scheduler.set_timer(callback, delay(ms), every, arguments) as f64)
 }
 
-pub(crate) fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
+/// The globals; `fetch` to every host (`hosts` `None`), to the hosts a plugin was granted, or none.
+pub(crate) fn install(ctx: &Ctx<'_>, hosts: Option<Option<Vec<String>>>) -> rquickjs::Result<()> {
   let globals = ctx.globals();
   globals.set(
     "setTimeout",
@@ -82,7 +83,13 @@ pub(crate) fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
     .with_name("cancelAnimationFrame")?,
   )?;
   #[cfg(feature = "fetch")]
-  crate::fetch::install(ctx)?;
+  match hosts {
+    None => crate::fetch::install(ctx, None)?,
+    Some(Some(hosts)) => crate::fetch::install(ctx, Some(hosts))?,
+    Some(None) => {}
+  }
+  #[cfg(not(feature = "fetch"))]
+  let _ = hosts;
   Ok(())
 }
 

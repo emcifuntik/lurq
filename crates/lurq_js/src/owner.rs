@@ -27,6 +27,8 @@ struct Inner {
   failed: Signal<Option<String>>,
   boundary: Option<Boundary>,
   mounted: AtomicBool,
+  /// The engine its component runs in: a plugin's failure is told to the app.
+  engine: u32,
 }
 
 thread_local! {
@@ -34,12 +36,13 @@ thread_local! {
 }
 
 impl Owner {
-  pub(crate) fn new(place: String, failed: Signal<Option<String>>, boundary: Option<Boundary>) -> Self {
+  pub(crate) fn new(place: String, failed: Signal<Option<String>>, boundary: Option<Boundary>, engine: u32) -> Self {
     Self(Arc::new(Inner {
       place: Mutex::new(place),
       failed,
       boundary,
       mounted: AtomicBool::new(true),
+      engine,
     }))
   }
 
@@ -104,7 +107,10 @@ pub(crate) fn within<R>(owner: Option<&Owner>, f: impl FnOnce() -> R) -> R {
 /// owner.
 pub(crate) fn threw(owner: Option<&Owner>, what: &str, why: &str) {
   match owner {
-    Some(owner) => tracing::error!(target: "lurq_js", "{}: {what} threw: {why}", owner.place()),
+    Some(owner) => {
+      tracing::error!(target: "lurq_js", "{}: {what} threw: {why}", owner.place());
+      crate::runtime::tell_plugin_error(owner.0.engine, &format!("{}: {what} threw: {why}", owner.place()));
+    }
     None => tracing::error!(target: "lurq_js", "{what} threw: {why}"),
   }
   #[cfg(debug_assertions)]

@@ -70,6 +70,7 @@ mod bridge;
 mod compile;
 mod component;
 mod console;
+mod control;
 mod convert;
 mod elements;
 mod errors;
@@ -79,9 +80,12 @@ mod given;
 mod globals;
 mod handles;
 mod modules;
+mod named;
 mod native;
 mod owner;
+mod plugin;
 mod props;
+mod registry;
 mod runtime;
 mod scheduler;
 mod signals;
@@ -94,12 +98,15 @@ pub use bridge::{
 #[cfg(feature = "tokio")]
 pub use bridge::{OnTokio, on_tokio};
 pub use component::{Js, JsComponent, JsProps};
+pub use control::{JsModule, JsRuntimeHandle, LoadError};
 /// Takes a JS value as a struct with named fields (an object, its keys in camelCase) or an enum of unit variants (a
 /// string, the variant's name with its first letter in lower case), and writes its TypeScript.
 pub use lurq_js_macros::FromJs;
 /// Gives a struct with named fields or an enum of unit variants to JS, as [`FromJs`](derive@FromJs) takes them.
 pub use lurq_js_macros::IntoJs;
 pub use lurq_js_macros::{class, methods};
+pub use named::{JsNamed, NamedComponent, NamedProps};
+pub use plugin::Plugin;
 pub use props::{Callback, Prop};
 pub use runtime::{ConsoleLevel, Runtime, live_handles, started};
 pub use signals::JsSignal;

@@ -263,7 +263,16 @@ fn the_lurq_module_exports_every_intrinsic() {
     .iter()
     .map(|intrinsic| intrinsic.name)
     .collect();
-  expected.extend(["ErrorBoundary", "Fragment", "component", "createContext"]);
+  expected.extend([
+    "Dynamic",
+    "ErrorBoundary",
+    "Fragment",
+    "component",
+    "createContext",
+    "register",
+    "registry",
+    "unregister",
+  ]);
   expected.sort_unstable();
   assert_eq!(texts(&tree), [expected.join(" ")]);
 }

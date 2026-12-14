@@ -225,5 +225,19 @@
     }
   }
 
-  return { makeEvent, shallowEqual, instantiate }
+  // A number for each component function, the same for as long as it lives: what tells one component from another
+  // at the same place, so that another function there is mounted anew, as React does.
+  const identities = new WeakMap()
+  let identified = 0
+  const identity = (f) => {
+    let id = identities.get(f)
+    if (id === undefined) {
+      identified += 1
+      id = identified
+      identities.set(f, id)
+    }
+    return id
+  }
+
+  return { makeEvent, shallowEqual, instantiate, identity }
 }

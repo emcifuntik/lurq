@@ -50,11 +50,17 @@ fn collect<'js>(engine: &Engine, ctx: &Ctx<'js>, child: &Value<'js>, into: &mut 
   };
   if kind.is_function() {
     let key: Option<String> = object.get("key").ok().flatten();
+    // Another component function at the same place is another component: its key says which function it is.
+    let identity: f64 = engine
+      .internal(ctx, "identity")
+      .call((kind.clone(),))
+      .map_err(|error| error.to_string())?;
+    let key = match key {
+      Some(key) => format!("{key}\u{1}{identity}"),
+      None => format!("\u{1}{}\u{1}{identity}", into.len()),
+    };
     let props = crate::component::JsProps::from_jsx(engine.handles.save(kind), engine.handles.save(props.into_value()));
-    into.push(match key {
-      Some(key) => Element::component_keyed::<crate::component::JsComponent>(key, props),
-      None => Element::component::<crate::component::JsComponent>(props),
-    });
+    into.push(Element::component_keyed::<crate::component::JsComponent>(key, props));
     return Ok(());
   }
   let Some(name) = kind.as_string().and_then(|name| name.to_string().ok()) else {
@@ -65,7 +71,15 @@ fn collect<'js>(engine: &Engine, ctx: &Ctx<'js>, child: &Value<'js>, into: &mut 
     return collect(engine, ctx, &children, into);
   }
   let key: Option<String> = object.get("key").ok().flatten();
-  if let Some(build) = engine.config.components.get(name.as_str()) {
+  if name == "Dynamic" {
+    into.push(dynamic_element(engine, &props, key).map_err(|why| format!("<Dynamic>: {why}"))?);
+    return Ok(());
+  }
+  let gift = engine
+    .gifts
+    .get(&name)
+    .filter(|_| crate::modules::sees(&engine.visible, &name));
+  if let Some(build) = gift.and_then(|gift| gift.build) {
     // A Rust component the app gives: its props from JSX's, but its children.
     let props = crate::props::from_js(engine, &props.into_value()).map_err(|why| format!("<{name}>: {why}"))?;
     let props = match props {
@@ -84,6 +98,40 @@ fn collect<'js>(engine: &Engine, ctx: &Ctx<'js>, child: &Value<'js>, into: &mut 
   }
   into.push(element);
   Ok(())
+}
+
+/// `<Dynamic name fallback ..props />`: what is registered at the name, its props copied.
+fn dynamic_element(engine: &Engine, props: &Object<'_>, key: Option<String>) -> Result<Element, String> {
+  use crate::named::{Fallback, NamedComponent, NamedProps, Target};
+  let read = |error: rquickjs::Error| error.to_string();
+  let entry: Option<f64> = props.get("$$entry").map_err(read)?;
+  let name: Option<String> = props.get("name").map_err(read)?;
+  let target = match (entry, name) {
+    (Some(seq), _) => Target::Entry(seq as u64),
+    (None, Some(name)) => Target::Name(name.into()),
+    (None, None) => return Err("name: expected the name a component is registered under, got nothing".into()),
+  };
+  let fallback: Value = props.get("fallback").map_err(read)?;
+  let fallback = if fallback.is_null() || fallback.is_undefined() {
+    Fallback::None
+  } else {
+    Fallback::Js(engine.handles.save(fallback))
+  };
+  let mut given = Vec::new();
+  for prop in props.keys::<String>() {
+    let prop = prop.map_err(read)?;
+    if matches!(prop.as_str(), "name" | "fallback" | "children" | "key" | "$$entry") {
+      continue;
+    }
+    let value: Value = props.get(prop.as_str()).map_err(read)?;
+    let value = crate::props::from_js(engine, &value).map_err(|why| format!("{prop}: {why}"))?;
+    given.push((std::sync::Arc::<str>::from(prop), value));
+  }
+  let props = NamedProps::new(target, given, fallback, engine.id);
+  Ok(match key {
+    Some(key) => Element::component_keyed::<NamedComponent>(key, props),
+    None => Element::component::<NamedComponent>(props),
+  })
 }
 
 fn build<'js>(
