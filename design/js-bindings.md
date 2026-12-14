@@ -605,9 +605,9 @@ works.
    keys, fragments, children; `signal` (the four kinds), `memo`, `onEffect` with cleanup, `watch`, `createRef`,
    `elementRef`, lifecycle, context; state methods throwing outside `create`; handles freed on unmount. From Rust:
    `Js::prop`, `Js::signal` (one signal read and set on both sides), `Js::on`, `Runtime::context`.
-4. **Inputs and the design system.** `TextInput`, `Checkbox`, `Slider`, `Select` on signals and on `value` /
-   `onChange`; the `ui` components the gallery shows, starting with Button, Input, Field, Checkbox, Switch, Select,
-   Card.
+4. **Inputs and the design system** (done on 2026-12-14, §13). `TextInput`, `Checkbox`, `Slider`, `Select` on signals
+   and on `value` / `onChange`; the `ui` components the gallery shows, starting with Button, Input, Field, Checkbox,
+   Switch, Select, Card.
 5. **Async, errors and what an app gives JS.** `createTimeout`, `createInterval`, `future`, `futureAction`, `stream`,
    the timer globals, promises, `fetch`, `requestAnimationFrame`, error boxes with `.tsx` lines, `ErrorBoundary`,
    `Runtime::component` (§4.3), `Runtime::function`, `object` and `class` with their derives and macros and
@@ -801,3 +801,31 @@ Found while building it:
   is where they move to the UI thread.
 
 Moved to stage 4: `ctx.elementRef()` and focus, which go with the inputs.
+
+## 13. Stage 4: controls and the design system
+
+Built on `feat/js`, 2026-12-14 (`crates/lurq_js/tests/controls.rs`, 9 tests; the example is now a card with a field,
+an input, a checkbox and a button).
+
+- In `lurq::dynamic`: `DynValue::Signal` (a lurq signal of a number, a string or a boolean, shared) and
+  `DynValue::Ref` (an element ref); `DynType::Value`, `Ref`, `Options`; handlers called with a control's new value
+  (`EventKind::Value`); the modifier `ref_element`.
+- Intrinsics: the engine's `TextInput`, and `lurq::ui`'s `Button`, `Input`, `Field`, `Checkbox`, `Switch`, `Slider`,
+  `Select` and `Card` (`dynamic/controls.rs`), each with its own properties and an `id` of the control itself (what
+  is pressed and typed in, as `ui::Input::id` is).
+- A control takes a value with `onChange`, or a signal it is bound to: `<Checkbox checked={agreed}>` binds,
+  `<Switch on={wifi.get()} onChange={..}>` is controlled. `Input` and `TextInput` are bound to a signal of a string
+  alone in lurq, so the module `"lurq"` exports them as components of `js/lurq.js` that take a signal, `value` with
+  `onChange` (controlled: what `onChange` does to the value is what the input shows, `toUpperCase` included), or
+  `defaultValue`. A slider is held as a value whose change sets the signal (lurq's binds to `i32` or `f32`; JS
+  numbers are `f64`). A select's values are strings, its options strings or `{ value, label }`.
+- `ctx.elementRef()`, given as `ref={..}`: `bounds()`, `focused()`, `focus()`, `focusVisible()` from a handler, on
+  lurq's `FocusHandle`.
+- A JS `Input` edits a Rust `Signal<String>` given with `Js::signal`.
+
+Changed from the plan: the engine's `Checkbox`, `Slider` and `Select` are not bound. The design system's are what an
+app uses (the engine's styled ones are deprecated for them, design/decisions.md 2026-11-17), so the names
+`Checkbox`, `Slider` and `Select` are `ui`'s.
+
+Found while building it: a `ui::Field` shows its error in its description's place, by design; `ui::Input::name` is
+behind the feature `form`, and the binding does not offer it yet.

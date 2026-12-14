@@ -81,3 +81,21 @@ pub(crate) fn on_void(callback: DynCallback) -> impl Fn() + Send + Sync + 'stati
     callback.call(DynValue::Null);
   }
 }
+
+pub(crate) fn on_flag(callback: DynCallback) -> impl Fn(bool) + Send + Sync + 'static {
+  move |value| {
+    callback.call(DynValue::Bool(value));
+  }
+}
+
+pub(crate) fn on_number(callback: DynCallback) -> impl Fn(f64) + Send + Sync + 'static {
+  move |value| {
+    callback.call(DynValue::Number(value));
+  }
+}
+
+pub(crate) fn on_text(callback: DynCallback) -> impl Fn(&str) + Send + Sync + 'static {
+  move |value| {
+    callback.call(DynValue::string(value));
+  }
+}

@@ -92,7 +92,12 @@ fn build<'js>(
       }
       continue;
     }
-    let name = snake(&key);
+    // `ref` is what JSX writers give an element ref by; lurq calls it `ref_element`.
+    let name = if key == "ref" {
+      "ref_element".to_owned()
+    } else {
+      snake(&key)
+    };
     let value = to_dyn(engine, &value, property_type(intrinsic, &name)).map_err(|why| format!("{key}: {why}"))?;
     given.push((name, value));
   }

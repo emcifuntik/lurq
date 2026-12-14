@@ -2,13 +2,16 @@
 
 use std::{borrow::Cow, sync::Arc};
 
-use super::{DynCallback, DynError, DynValue};
-use crate::node::{
-  CursorIcon, Element, Style,
-  border::{Border, BorderPlacement, BorderRadius},
-  color::Color,
-  dimension::Dimension,
-  padding::Padding,
+use super::{DynCallback, DynError, DynSignal, DynValue};
+use crate::{
+  core::{ElementRef, Signal},
+  node::{
+    CursorIcon, Element, Style,
+    border::{Border, BorderPlacement, BorderRadius},
+    color::Color,
+    dimension::Dimension,
+    padding::Padding,
+  },
 };
 
 /// A property's value with the property's name, read as what the property takes; a value it does not take is an
@@ -103,6 +106,77 @@ impl Arg {
       DynValue::Element(element) => Ok(*element),
       _ => Err(self.error("an element")),
     }
+  }
+
+  pub fn element_ref(self) -> Result<ElementRef, DynError> {
+    match self.value {
+      DynValue::Ref(element) => Ok(element),
+      _ => Err(self.error("an element ref")),
+    }
+  }
+
+  /// A string, or a signal of one.
+  pub fn text_value(self) -> Result<Bound<Arc<str>, Signal<String>>, DynError> {
+    match self.value {
+      DynValue::String(text) => Ok(Bound::Value(text)),
+      DynValue::Signal(DynSignal::Text(signal)) => Ok(Bound::Signal(signal)),
+      _ => Err(self.error("a string or a signal of one")),
+    }
+  }
+
+  /// A signal of a string.
+  pub fn text_signal(self) -> Result<Signal<String>, DynError> {
+    match self.value {
+      DynValue::Signal(DynSignal::Text(signal)) => Ok(signal),
+      _ => Err(self.error("a signal of a string")),
+    }
+  }
+
+  /// A boolean, or a signal of one.
+  pub fn flag_value(self) -> Result<Bound<bool, Signal<bool>>, DynError> {
+    match self.value {
+      DynValue::Bool(value) => Ok(Bound::Value(value)),
+      DynValue::Signal(DynSignal::Flag(signal)) => Ok(Bound::Signal(signal)),
+      _ => Err(self.error("true, false or a signal of a boolean")),
+    }
+  }
+
+  /// A number, or a signal of one.
+  pub fn number_value(self) -> Result<Bound<f64, Signal<f64>>, DynError> {
+    match self.value {
+      DynValue::Number(value) if value.is_finite() => Ok(Bound::Value(value)),
+      DynValue::Signal(DynSignal::Number(signal)) => Ok(Bound::Signal(signal)),
+      _ => Err(self.error("a number or a signal of one")),
+    }
+  }
+
+  /// The options of a choice: `(value, label)`, from strings or maps of `value` and `label`.
+  pub fn options(self) -> Result<Vec<DynOption>, DynError> {
+    let error = self.error("a list of strings, or of maps of value and label");
+    let DynValue::Array(items) = self.value else {
+      return Err(error);
+    };
+    items
+      .into_iter()
+      .map(|item| match item {
+        DynValue::String(text) => Ok((text.clone(), text)),
+        DynValue::Map(entries) => {
+          let text = |key: &str| {
+            entries
+              .iter()
+              .find(|(name, _)| &**name == key)
+              .and_then(|(_, value)| match value {
+                DynValue::String(text) => Some(text.clone()),
+                DynValue::Number(number) => Some(number.to_string().into()),
+                _ => None,
+              })
+          };
+          let value = text("value").ok_or_else(|| error.clone())?;
+          Ok((value.clone(), text("label").unwrap_or(value)))
+        }
+        _ => Err(error.clone()),
+      })
+      .collect()
   }
 
   pub fn color(self) -> Result<Color, DynError> {
@@ -313,6 +387,16 @@ impl Arg {
     }
     Ok(style)
   }
+}
+
+/// An option of a choice: its value and its label.
+pub type DynOption = (Arc<str>, Arc<str>);
+
+/// A control's value: as it is, or the signal it is bound to.
+#[derive(Clone, Debug)]
+pub enum Bound<T, S> {
+  Value(T),
+  Signal(S),
 }
 
 const STYLE: &str = "a map of background, foreground, opacity, corner_radius, border, padding, width, height, cursor";

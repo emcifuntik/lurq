@@ -226,6 +226,14 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     ),
   )?;
 
+  natives.set(
+    "elementRef",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Value<'js>> {
+      let focus = with_creating(&js, "elementRef", |ctx| Ok(ctx.focus_handle()))?;
+      signals::element_ref_to_js(&js, lurq::core::ElementRef::new(), focus)
+    }),
+  )?;
+
   Ok(natives)
 }
 

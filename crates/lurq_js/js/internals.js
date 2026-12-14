@@ -49,6 +49,7 @@
       }),
       watch: state("watch", (signal, f) => native.watch(signal, f)),
       createRef: state("createRef", (current) => ({ current })),
+      elementRef: state("elementRef", () => native.elementRef()),
       provide: state("provide", (context, value) => native.provide(context, value)),
       useContext: state("useContext", (context) => {
         const value = native.useContext(context)

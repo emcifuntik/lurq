@@ -9,6 +9,7 @@
 //!
 //! Names are lurq's own, in snake case (`corner_radius`, `on_click`); a binding renames as its language writes them.
 
+mod controls;
 mod events;
 mod intrinsics;
 mod modifiers;
@@ -18,9 +19,12 @@ use std::{fmt, sync::Arc};
 
 pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
 pub use modifiers::modifiers;
-pub use value::Arg;
+pub use value::{Arg, Bound};
 
-use crate::node::Element;
+use crate::{
+  core::{ElementRef, Signal},
+  node::Element,
+};
 
 /// A value from another language.
 pub enum DynValue {
@@ -33,6 +37,28 @@ pub enum DynValue {
   Map(Vec<(Arc<str>, DynValue)>),
   Callback(DynCallback),
   Element(Box<Element>),
+  /// A lurq signal, shared: what a control is bound to.
+  Signal(DynSignal),
+  /// What a binding knows an element by, given to it with `ref_element`.
+  Ref(ElementRef),
+}
+
+/// A lurq signal of one of the kinds a binding shares.
+#[derive(Clone, Debug)]
+pub enum DynSignal {
+  Number(Signal<f64>),
+  Text(Signal<String>),
+  Flag(Signal<bool>),
+}
+
+impl DynSignal {
+  pub fn id(&self) -> usize {
+    match self {
+      Self::Number(signal) => signal.id(),
+      Self::Text(signal) => signal.id(),
+      Self::Flag(signal) => signal.id(),
+    }
+  }
 }
 
 impl DynValue {
@@ -63,6 +89,10 @@ impl DynValue {
       Self::Map(_) => "a map".into(),
       Self::Callback(_) => "a function".into(),
       Self::Element(_) => "an element".into(),
+      Self::Signal(DynSignal::Number(_)) => "a signal of a number".into(),
+      Self::Signal(DynSignal::Text(_)) => "a signal of a string".into(),
+      Self::Signal(DynSignal::Flag(_)) => "a signal of a boolean".into(),
+      Self::Ref(_) => "an element ref".into(),
     }
   }
 }
@@ -81,6 +111,8 @@ impl fmt::Debug for DynValue {
         .finish(),
       Self::Callback(_) => f.write_str("Callback"),
       Self::Element(_) => f.write_str("Element"),
+      Self::Signal(signal) => write!(f, "{signal:?}"),
+      Self::Ref(_) => f.write_str("Ref"),
     }
   }
 }
@@ -95,6 +127,7 @@ impl PartialEq for DynValue {
       (Self::Array(a), Self::Array(b)) => a == b,
       (Self::Map(a), Self::Map(b)) => a == b,
       (Self::Callback(a), Self::Callback(b)) => Arc::ptr_eq(&a.0, &b.0),
+      (Self::Signal(a), Self::Signal(b)) => a.id() == b.id(),
       _ => false,
     }
   }
@@ -182,6 +215,12 @@ pub enum DynType {
   Style,
   /// One of the names.
   Enum(&'static [&'static str]),
+  /// A value of the kind, or a signal of it the control is bound to.
+  Value(ValueKind),
+  /// What `ref_element` is given: an element ref.
+  Ref,
+  /// The options of a choice: a list of strings, or of maps of `value` and `label`.
+  Options,
   /// A function called with the event, given as a map of the event's kind.
   Handler(EventKind),
 }
@@ -196,6 +235,16 @@ pub enum EventKind {
   Key,
   /// Called with nothing.
   Void,
+  /// Called with the control's new value.
+  Value(ValueKind),
+}
+
+/// The kinds of value a control takes and gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ValueKind {
+  Number,
+  Text,
+  Flag,
 }
 
 /// The names of a table of names and values, for its [`DynType::Enum`].

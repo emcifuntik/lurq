@@ -21,13 +21,19 @@ use rquickjs::{
 const JSX_RUNTIME: &str = include_str!("../js/jsx-runtime.js");
 const LURQ_FUNCTIONS: &str = include_str!("../js/lurq.js");
 
+/// The intrinsics `js/lurq.js` exports as components of its own (`controlled`).
+const CONTROLLED: [&str; 2] = ["Input", "TextInput"];
+
 /// The module `"lurq"`: every intrinsic lurq builds by name, as the name JSX gives it (`<Column>` is `"Column"`).
 fn lurq_module() -> &'static str {
   static SOURCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
   SOURCE.get_or_init(|| {
     let mut source = String::from("export { Fragment } from \"lurq/jsx-runtime\"\n");
     for intrinsic in lurq::dynamic::intrinsics() {
-      source.push_str(&format!("export const {0} = \"{0}\"\n", intrinsic.name));
+      // A control bound to a signal alone is exported as lurq.js's wrapper, which takes a value and `onChange` too.
+      if !CONTROLLED.contains(&intrinsic.name) {
+        source.push_str(&format!("export const {0} = \"{0}\"\n", intrinsic.name));
+      }
     }
     source.push_str(LURQ_FUNCTIONS);
     source

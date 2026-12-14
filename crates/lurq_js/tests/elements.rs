@@ -252,8 +252,11 @@ fn the_lurq_module_exports_every_intrinsic() {
       }
     "##,
   );
-  assert_eq!(
-    texts(&tree),
-    ["Column Fragment Rect Row ScrollBoth ScrollHorizontal ScrollVertical Spacer Stack Text component createContext"]
-  );
+  let mut expected: Vec<&str> = lurq::dynamic::intrinsics()
+    .iter()
+    .map(|intrinsic| intrinsic.name)
+    .collect();
+  expected.extend(["Fragment", "component", "createContext"]);
+  expected.sort_unstable();
+  assert_eq!(texts(&tree), [expected.join(" ")]);
 }

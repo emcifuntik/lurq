@@ -223,3 +223,62 @@ impl MemoObject {
 pub(crate) fn memo_to_js<'js>(ctx: &Ctx<'js>, memo: Memo<JsSlot>) -> rquickjs::Result<Value<'js>> {
   Ok(Class::instance(ctx.clone(), MemoObject { memo })?.into_value())
 }
+
+/// An element ref, as JS holds it: what `ctx.elementRef()` made, given to an element as its `ref`.
+#[derive(Trace, JsLifetime)]
+#[rquickjs::class(rename = "ElementRef")]
+pub(crate) struct ElementRefObject {
+  #[qjs(skip_trace)]
+  pub(crate) element: lurq::core::ElementRef,
+  #[qjs(skip_trace)]
+  focus: lurq::app::ctx::FocusHandle,
+}
+
+#[rquickjs::methods]
+impl ElementRefObject {
+  /// Where the element was laid out (`{ x, y, width, height }`, in logical pixels of the window), or `null` while
+  /// it is not in the tree.
+  pub fn bounds<'js>(&self, ctx: Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+    if !self.element.is_attached() {
+      return Ok(Value::new_null(ctx));
+    }
+    let bounds = self.element.bounds();
+    let object = rquickjs::Object::new(ctx)?;
+    object.set("x", bounds.x)?;
+    object.set("y", bounds.y)?;
+    object.set("width", bounds.width)?;
+    object.set("height", bounds.height)?;
+    Ok(object.into_value())
+  }
+
+  /// Whether the element has the focus.
+  pub fn focused(&self) -> bool {
+    self.element.focused()
+  }
+
+  /// Gives the element the focus, once the render that follows is reconciled.
+  pub fn focus(&self) {
+    self.focus.focus(&self.element);
+  }
+
+  /// Gives the element the focus and shows it, as the keyboard's focus is shown.
+  #[qjs(rename = "focusVisible")]
+  pub fn focus_visible(&self) {
+    self.focus.focus_visible(&self.element);
+  }
+}
+
+pub(crate) fn element_ref_to_js<'js>(
+  ctx: &Ctx<'js>,
+  element: lurq::core::ElementRef,
+  focus: lurq::app::ctx::FocusHandle,
+) -> rquickjs::Result<Value<'js>> {
+  Ok(Class::instance(ctx.clone(), ElementRefObject { element, focus })?.into_value())
+}
+
+/// The element ref a JS value is, if it is one.
+pub(crate) fn element_ref_of(value: &Value<'_>) -> Option<lurq::core::ElementRef> {
+  let class = Class::<ElementRefObject>::from_value(value).ok()?;
+  let element = class.borrow().element.clone();
+  Some(element)
+}

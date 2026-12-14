@@ -1,7 +1,7 @@
 //! The elements a binding builds by name, with their own properties beside the modifiers every element takes.
 
 use super::{
-  DynError, DynProps, DynType, Property,
+  DynError, DynProps, DynType, Property, controls,
   modifiers::{ALIGNMENT_NAMES, ALIGNMENTS},
   names,
 };
@@ -354,5 +354,68 @@ static INTRINSICS: &[Intrinsic] = &[
     children: Children::One,
     props: &[],
     build: |_, children| Ok(ScrollBoth::new(only(children)).into()),
+  },
+  Intrinsic {
+    name: "TextInput",
+    doc: "The engine's text input, unstyled: the signal of its text.",
+    children: Children::None,
+    props: controls::TEXT_INPUT_PROPS,
+    build: controls::text_input,
+  },
+  Intrinsic {
+    name: "Button",
+    doc: "The design system's button.",
+    children: Children::Text,
+    props: controls::BUTTON_PROPS,
+    build: controls::button,
+  },
+  Intrinsic {
+    name: "Input",
+    doc: "The design system's text field.",
+    children: Children::None,
+    props: controls::INPUT_PROPS,
+    build: controls::input,
+  },
+  Intrinsic {
+    name: "Field",
+    doc: "A control with its label, description and error.",
+    children: Children::One,
+    props: controls::FIELD_PROPS,
+    build: controls::field,
+  },
+  Intrinsic {
+    name: "Checkbox",
+    doc: "The design system's checkbox.",
+    children: Children::Text,
+    props: controls::CHECKBOX_PROPS,
+    build: controls::checkbox,
+  },
+  Intrinsic {
+    name: "Switch",
+    doc: "The design system's switch.",
+    children: Children::Text,
+    props: controls::SWITCH_PROPS,
+    build: controls::switch,
+  },
+  Intrinsic {
+    name: "Slider",
+    doc: "The design system's slider.",
+    children: Children::None,
+    props: controls::SLIDER_PROPS,
+    build: controls::slider,
+  },
+  Intrinsic {
+    name: "Select",
+    doc: "The design system's select: one of its options.",
+    children: Children::None,
+    props: controls::SELECT_PROPS,
+    build: controls::select,
+  },
+  Intrinsic {
+    name: "Card",
+    doc: "The design system's card: a heading and what it holds.",
+    children: Children::Elements,
+    props: controls::CARD_PROPS,
+    build: controls::card,
   },
 ];

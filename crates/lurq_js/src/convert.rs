@@ -3,12 +3,13 @@
 
 use std::sync::Arc;
 
-use lurq::dynamic::{DynCallback, DynType, DynValue};
+use lurq::dynamic::{DynCallback, DynSignal, DynType, DynValue};
 use rquickjs::{Array, Ctx, Function, Object, Value};
 
 use crate::{
   handles::JsRef,
   runtime::{self, Engine},
+  signals::SignalKind,
 };
 
 /// `cornerRadius` as lurq names it: `corner_radius`.
@@ -63,6 +64,21 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
       _ => DynValue::string(text),
     });
   }
+  if let Some(signal) = crate::signals::of(value) {
+    return match signal {
+      SignalKind::Number(signal) => Ok(DynValue::Signal(DynSignal::Number(signal))),
+      SignalKind::Text(signal) => Ok(DynValue::Signal(DynSignal::Text(signal))),
+      SignalKind::Flag(signal) => Ok(DynValue::Signal(DynSignal::Flag(signal))),
+      SignalKind::Value(_) => Err(
+        "a signal of a JS value binds no control: a control takes a signal of a number, \
+                                   a string or a boolean"
+          .into(),
+      ),
+    };
+  }
+  if let Some(element) = crate::signals::element_ref_of(value) {
+    return Ok(DynValue::Ref(element));
+  }
   if let Some(function) = value.as_function() {
     return Ok(DynValue::Callback(callback(engine, function)));
   }
@@ -107,7 +123,12 @@ fn call(handle: &JsRef, argument: DynValue) -> DynValue {
     let Some(function) = function.as_function() else {
       return DynValue::Null;
     };
-    let event = match event(&ctx, engine, argument) {
+    let is_event = matches!(argument, DynValue::Map(_));
+    let event = match if is_event {
+      event(&ctx, engine, argument)
+    } else {
+      from_dyn(&ctx, argument)
+    } {
       Ok(event) => event,
       Err(error) => {
         tracing::error!(target: "lurq_js", "an event did not convert: {error}");
@@ -115,7 +136,8 @@ fn call(handle: &JsRef, argument: DynValue) -> DynValue {
       }
     };
     match function.call::<_, Value>((event.clone(),)) {
-      Ok(_) => answer(&event),
+      Ok(_) if is_event => answer(&event),
+      Ok(_) => DynValue::Null,
       Err(error) => {
         tracing::error!(target: "lurq_js", "a handler threw: {}", crate::component::describe(&ctx, error));
         DynValue::Null
@@ -165,7 +187,10 @@ pub(crate) fn from_dyn<'js>(ctx: &Ctx<'js>, value: DynValue) -> rquickjs::Result
       }
       object.into_value()
     }
-    DynValue::Callback(_) | DynValue::Element(_) => Value::new_undefined(ctx.clone()),
+    DynValue::Signal(DynSignal::Number(signal)) => crate::signals::to_js(ctx, SignalKind::Number(signal))?,
+    DynValue::Signal(DynSignal::Text(signal)) => crate::signals::to_js(ctx, SignalKind::Text(signal))?,
+    DynValue::Signal(DynSignal::Flag(signal)) => crate::signals::to_js(ctx, SignalKind::Flag(signal))?,
+    DynValue::Callback(_) | DynValue::Element(_) | DynValue::Ref(_) => Value::new_undefined(ctx.clone()),
   })
 }
 

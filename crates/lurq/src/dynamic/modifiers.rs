@@ -51,6 +51,8 @@ pub fn modifiers() -> &'static [Property] {
 modifiers! {
   "id": DynType::String, "The element's id, for lookup; keeps its identity among siblings that change."
     => |node, arg| node.id(arg.string()?);
+  "ref_element": DynType::Ref, "What the binding knows the element by: its bounds, whether it has the focus, the focus."
+    => |node, arg| node.ref_element(arg.element_ref()?);
   "class": DynType::Strings, "Classes, for lookup; they do not style."
     => |node, arg| node.classes(arg.strings()?);
 
