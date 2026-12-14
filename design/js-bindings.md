@@ -76,11 +76,11 @@ does.
 lurq asks for `Send + Sync` in many places: `Component`, `Component::Props`, `ctx.signal`, every handler
 (`impl Fn() + Send + Sync`), `ctx.provide`. QuickJS values are not `Send`.
 
-The plan: one QuickJS runtime per `lurq::app::App`, living on the UI thread, reachable through a thread-local. The
-Rust side never holds a JS value; it holds a `JsHandle(u64)`, an index into a table the runtime owns. A handle is
-`Send + Sync`; using it means asking the thread-local runtime for the value, which only works on the UI thread, where
-renders, events, effects and timers already run. A handle dropped on another thread is queued and freed on the UI
-thread.
+The plan: one main QuickJS runtime per `lurq::app::App`, and one for each isolated plugin (§4.6), all living on the UI
+thread, reachable through a thread-local. The Rust side never holds a JS value; it holds a `JsHandle(u64)`, an index
+into a table the runtime owns. A handle is `Send + Sync`; using it means asking the thread-local runtime for the value,
+which only works on the UI thread, where renders, events, effects and timers already run. A handle dropped on another
+thread is queued and freed on the UI thread.
 
 - `JsComponent: Component` holds the handle of what its `create` returned: the render function (closure form) or the
   state object (object form).
@@ -457,6 +457,104 @@ of `app.d.ts`, and they know lurq's signals and `DynValue`.
 `"app"`: every function, object, class and data type above, from what the derives and macros recorded. An app's
 `tsconfig.json` includes it, so `saveNote` and `db.search` are checked as TypeScript.
 
+### 4.6 Registering at run time, and plugins
+
+Decided by Ivan on 2026-12-14: all of it, with isolation. What §4.1 and §4.5 register before `install` can also be
+registered and removed while the app runs, from Rust or from JS, and code loaded while the app runs (a plugin) is
+isolated from the app and from other plugins.
+
+#### The handle
+
+`install` returns a `JsRuntimeHandle`: `Clone + Send + Sync`, kept wherever the app likes (a plugin manager, a
+service). Everything `Runtime`'s builder does, the handle does at any time:
+
+```rust
+let js = runtime.install(&mut app);
+// later, from any thread
+js.component::<SalesChart>("SalesChart");
+js.object("db", db);
+js.unregister("SalesChart");
+```
+
+A call from another thread is queued, applied on the UI thread at its next turn, and wakes the event loop.
+
+#### The registry
+
+Every name the app and its plugins register is in one registry: components (Rust and JS), functions, objects,
+classes. The registry is a lurq signal, so what reads it renders again when a name comes or goes.
+
+- **Static use** is unchanged: `import { SalesChart } from "app"` for what is registered when the module loads. A
+  module importing a name that is not registered fails to load, with the name in the error.
+- **Dynamic use** looks the name up at render time:
+
+  ```tsx
+  import { Dynamic, registry } from "lurq"
+
+  <Dynamic name="SalesChart" data={rows} fallback={<Text>Loading…</Text>} />
+  const Chart = registry.component("SalesChart")    // undefined while it is not registered; reactive
+  registry.list("toolbar.button")                    // every component registered at that point, in order
+  ```
+
+- From Rust, `lurq_js::Js::named("notes.panel")` is the same lookup: a JS or Rust component by its registered name,
+  with `.fallback(..)`.
+- JS registers its own components, so that Rust and other JS find them by name and not by module path:
+  `register("notes.panel", NotesPanel)`.
+- **Names** are dotted. Each name has one owner (the app, or one plugin), and only its owner replaces or removes it.
+  An **extension point** is a name the app opens to many owners (`js.extension_point("toolbar.button")`): each
+  plugin adds to it, `registry.list` returns all of them, and a plugin's entries leave with the plugin.
+- **Removing** a component unmounts its instances (their `onUnmounted` runs, their handles are freed) and their
+  `<Dynamic>` / `Js::named` show their fallback. Removing a function, object or class makes what JS still holds of it
+  dead: calling it throws `Error("db was removed")`; it is not kept alive by JS holding it.
+
+#### Loading code at run time
+
+```rust
+let notes = js.load("plugins/notes.tsx")?;                    // a file, compiled by oxc as any module
+let other = js.load_source("acme.chart", source_text)?;      // code from anywhere, by an id
+js.unload(&notes);                                           // or notes.unload()
+```
+
+A loaded module runs once; what it registers is owned by it. Unloading it removes everything it registered (as
+above), stops its timers and effects, cancels its futures, and frees its handles; a debug build asserts the count is
+back where it was. Hot reload (§3.9) is an unload and a load of the changed module.
+
+#### Isolation
+
+Code the app loads at run time is a **plugin**, and a plugin is isolated:
+
+```rust
+js.load_with(
+  "plugins/acme.tsx",
+  Plugin::new("acme")
+    .grant_object("db")                    // what of "app" it may import; nothing else is there
+    .grant_function("saveNote")
+    .grant_extension_point("toolbar.button")
+    .fetch(["api.acme.com"])               // hosts it may fetch; no fetch by default
+    .memory_limit(16 << 20)
+    .time_limit(Duration::from_millis(50)), // per call into it: a render, a handler, a timer
+)?;
+```
+
+- **Its own QuickJS runtime.** QuickJS limits memory and interrupts code per runtime, not per context, so a plugin
+  with limits gets a runtime of its own (what one costs is measured
+  in the spike). Its globals, its modules and its heap are its own:
+  it cannot see the app's JS or another plugin's. The app's own modules share the main runtime (§3.1).
+- **What crosses** between a plugin and the rest is what crosses any boundary in this design: data copied as
+  `DynValue`, lurq signals (Rust values, shared as they are), components by name through the registry, and Rust
+  functions and objects the app granted. No JS object of one runtime reaches another.
+- **What it sees of `"app"`** is what it was granted, and `"lurq"` (UI, `ctx`, timers). Not granted: `fetch` beyond
+  its hosts, the registry outside its own names (`acme.*`) and the extension points granted to it, the app's
+  contexts unless granted (`grant_context("theme")`).
+- **Limits.** Past its memory limit an allocation fails and throws in the plugin. Past its time limit the interrupt
+  handler stops the call. Either way, and on any exception, its components draw the error box of §3.8 in their place,
+  the app goes on, and the app hears it (`js.on_plugin_error(|plugin, error| ..)`) and may unload it.
+- **What isolation does not cover.** A Rust function or object the app grants runs with the app's rights; granting
+  it is the app's choice. A plugin's components draw where the app mounts them, and can draw anything there. Where
+  plugin code comes from, and whether it is signed, is the app's to decide.
+
+A module the app loads at run time with `js.load` and no `Plugin` is trusted: it runs in the main runtime and sees
+what the app's own modules see.
+
 ## 5. What is not in the first version
 
 React's hooks and APIs (they are not the model, §1), DOM APIs and CSS (there is no DOM: layout is lurq's `Row` /
@@ -480,8 +578,9 @@ works.
 
 0. **Spike** (a throwaway branch, then a short report here). `rquickjs` with and without `parallel` against lurq's
    `Send` bounds; a `Signal<JsValue>` of handles; oxc compiling TSX with the automatic runtime and a source map;
-   QuickJS built for iOS; the size a release binary gains with and without oxc. Decide §3.1 and the `rquickjs`
-   features.
+   QuickJS built for iOS; the size a release binary gains with and without oxc; what a second runtime costs in
+   memory, and a memory limit and an interrupt handler stopping a runaway loop (§4.6). Decide §3.1 and the
+   `rquickjs` features.
 1. **Crate and runtime.** `crates/lurq_js` in the workspace (`default-members` leaves it out so other runs do not build
    QuickJS), `Runtime` and `install`, the runtime on the UI thread started by the first JS component, the handle
    table, the module loader, oxc on load, `console`, and `Js::new(..)` in a Rust tree. A Rust app with a `.tsx`
@@ -503,21 +602,29 @@ works.
    `app.d.ts` (§4.5), `lurq_js::App` (§4.4). Two examples in `crates/lurq_js/examples`: a Rust app with a JS panel
    sharing a signal and a `Db` object with its Rust side, and a todo list with a fetch in JS alone, written in both
    forms. First release.
-6. **Generated coverage.** The dynamic table generated from the builder macro for every modifier and every `ui`
+6. **Registry and plugins.** `JsRuntimeHandle` and registering from any thread, the reactive registry, `Dynamic`,
+   `registry.component` / `list`, `Js::named`, JS `register`, owners and extension points, `load`, `load_source`,
+   `unload` with everything a module left freed, plugins in their own runtimes with grants, memory and time limits
+   and `on_plugin_error` (§4.6). An example: a Rust app with a toolbar extension point and two plugins, one of them
+   looping forever and being stopped.
+7. **Generated coverage.** The dynamic table generated from the builder macro for every modifier and every `ui`
    component; `lurq.d.ts` generated and checked by `tsc --noEmit` on the examples in CI.
-7. **Development comfort.** Hot reload, DevTools names, build-time bytecode for release, a docs page
+8. **Development comfort.** Hot reload, DevTools names, build-time bytecode for release, a docs page
    (`docs/src/content/docs/javascript.md`).
-8. **Later.** The typed wrapper `lurq_js::component!` (§4.2), signals kept across hot reload, router / query / form
+9. **Later.** The typed wrapper `lurq_js::component!` (§4.2), signals kept across hot reload, router / query / form
    bindings, overlays and modals, the `lurq-js` runner, the web through the browser's engine.
 
 Checks along the way: unit tests of the bridge (descriptor to element, prop comparison, the signal kinds, state methods
-outside `create`), tree tests with lurq's test harness driving clicks and typing into JS components in both forms inside
-a Rust tree, the handle count after unmounting, and a benchmark of a 1000-row list rendered from JS against the same
-list in Rust.
+outside `create`, owners of names), tree tests with lurq's test harness driving clicks and typing into JS components in
+both forms inside a Rust tree, the handle count after unmounting and after unloading a module, a plugin reaching nothing
+it was not granted, and a benchmark of a 1000-row list rendered from JS against the same list in Rust.
 
 ## 8. Open questions
 
-- One runtime per `App` (windows share module state) or one per `Tree`. The plan says per `App`.
+- One main runtime per `App` (windows share module state) or one per `Tree`. The plan says per `App`.
+- Whether a plugin without limits (`Plugin::new` with no memory or time limit) still gets a runtime of its own, or a
+  context in the main runtime (cheaper, globals still apart, but one heap and no limits). The plan says its own
+  runtime, so that a plugin is always one thing to unload and to account for.
 - Styles as flat props (`<Column padding={12} background="#fff">`, as lurq's builders are) or also a `style={{..}}`
   object as React Native has. The plan says flat props only; `hoveredStyle` / `activeStyle` / `focusedStyle` take
   objects.

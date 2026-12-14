@@ -11,6 +11,22 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-14
 
+### JavaScript: registering at run time, and isolated plugins
+
+- **Question.** Must what JS can use (components, functions, objects, classes) be registered at start, before
+  `install`? And what of code loaded while the app runs?
+- **Decision (Ivan: "Все разом, з ізоляцією").** Everything can be registered and removed at any time, from Rust
+  (a `JsRuntimeHandle`, from any thread) and from JS (`register(name, component)`). One reactive registry holds
+  every name, with one owner each and extension points the app opens to many; `<Dynamic name>` and
+  `Js::named(name)` render what is registered and a fallback while it is not. Modules load and unload at run time,
+  and unloading frees everything a module left. Code loaded as a plugin is isolated: its own QuickJS runtime, only
+  the names it was granted, fetch only to its granted hosts, memory and time limits, and its failures drawn in its
+  own place without stopping the app.
+- **Why.** Plugins and panels that come and go need names that are not known when the app starts, and code from
+  outside the app must not reach what the app did not give it nor hang the app. QuickJS limits memory and
+  interrupts per runtime, so isolation with limits is a runtime per plugin.
+- **State.** Planned: [js-bindings.md](js-bindings.md) §4.6, stage 6.
+
 ### JavaScript components go into Rust apps
 
 - **Question.** The plan started a JS app with `lurq_js::App::new("app/main.tsx").run()`. Is JavaScript for whole apps?
