@@ -5,6 +5,7 @@ use std::{
   collections::HashMap,
   fmt,
   path::PathBuf,
+  ptr::NonNull,
   rc::Rc,
   sync::Arc,
 };
@@ -13,22 +14,12 @@ use lurq::app::App;
 use rquickjs::{Context, Ctx, Function, Value};
 
 use crate::{
-  console,
+  Prop, console,
   handles::{Handles, JsRef},
   modules,
 };
 
-const EVENT_MAKER: &str = r#"
-(() => {
-  const proto = {
-    defaultPrevented: false,
-    propagationStopped: false,
-    preventDefault() { this.defaultPrevented = true },
-    stopPropagation() { this.propagationStopped = true },
-  }
-  return (fields) => Object.assign(Object.create(proto), fields)
-})()
-"#;
+const INTERNALS: &str = include_str!("../js/internals.js");
 
 /// What `console.log` and its siblings were called as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -41,6 +32,9 @@ pub enum ConsoleLevel {
 }
 
 pub(crate) type ConsoleSink = Arc<dyn Fn(ConsoleLevel, &str) + Send + Sync>;
+
+/// Reads a context the app provides, as the prop JS gets for it.
+pub(crate) type ContextReader = Arc<dyn Fn(&mut lurq::app::ctx::Ctx) -> Option<Prop> + Send + Sync>;
 
 /// The JavaScript runtime of an app: where its modules are, and what JS may reach. Made once at start and installed:
 ///
@@ -55,6 +49,7 @@ pub struct Runtime {
   dir: Option<PathBuf>,
   sources: HashMap<String, String>,
   console: Option<ConsoleSink>,
+  pub(crate) contexts: HashMap<String, ContextReader>,
 }
 
 impl Default for Runtime {
@@ -78,6 +73,7 @@ impl Runtime {
       dir: None,
       sources: HashMap::new(),
       console: None,
+      contexts: HashMap::new(),
     }
   }
 
@@ -101,6 +97,21 @@ impl Runtime {
   /// Where `console.log`, `console.warn` and the rest go. Without one, to `tracing` (target `lurq_js`).
   pub fn console(mut self, sink: impl Fn(ConsoleLevel, &str) + Send + Sync + 'static) -> Self {
     self.console = Some(Arc::new(sink));
+    self
+  }
+
+  /// Lets JS read a context the app provides (`ctx.provide(value)` in a Rust component above it): in a JS component's
+  /// `create`, `ctx.useContext("name")` is `to_prop` of the nearest value of type `T`, or `undefined` if none is
+  /// provided above it. A signal in it (`Prop::Signal`) keeps the JS side reading what changes.
+  pub fn context<T: Clone + Send + Sync + 'static>(
+    mut self,
+    name: impl Into<String>,
+    to_prop: impl Fn(&T) -> Prop + Send + Sync + 'static,
+  ) -> Self {
+    self.contexts.insert(
+      name.into(),
+      Arc::new(move |ctx| ctx.use_context::<T>().map(|value| to_prop(&value))),
+    );
     self
   }
 
@@ -148,15 +159,18 @@ thread_local! {
 /// QuickJS, started. Field order is drop order: the handles' values go before the context and the runtime.
 pub(crate) struct Engine {
   pub(crate) handles: Handles,
-  /// `(fields) => event`: an event object with `preventDefault()` and `stopPropagation()`.
-  event_maker: Option<JsRef>,
-  busy: Cell<bool>,
+  /// What lurq_js's own JS (`js/internals.js`) gives it: `makeEvent`, `instantiate`, `shallowEqual`.
+  internals: Option<JsRef>,
+  pub(crate) config: Rc<Runtime>,
+  /// The context of the `Context::with` running on this thread, while one runs: what JS that Rust code called from
+  /// JS runs in again, without locking the runtime a second time (QuickJS's lock is not reentrant).
+  current: Cell<Option<NonNull<rquickjs::qjs::JSContext>>>,
   context: Context,
   runtime: rquickjs::Runtime,
 }
 
 impl Engine {
-  fn start(config: &Runtime) -> rquickjs::Result<Self> {
+  fn start(config: Rc<Runtime>) -> rquickjs::Result<Self> {
     let runtime = rquickjs::Runtime::new()?;
     let sources = Rc::new(modules::Sources::new(config.dir.clone(), config.sources.clone()));
     runtime.set_loader(
@@ -167,50 +181,74 @@ impl Engine {
     let sink = config.console.clone().unwrap_or_else(|| Arc::new(console::to_tracing));
     context.with(|ctx| console::install(&ctx, sink))?;
     let handles = Handles::default();
-    let event_maker = context.with(|ctx| ctx.eval::<Value, _>(EVENT_MAKER).map(|maker| handles.save(maker)))?;
+    let internals = context.with(|ctx| {
+      let make: Function = ctx.eval(INTERNALS)?;
+      let internals: Value = make.call((crate::native::natives(&ctx)?,))?;
+      Ok::<_, rquickjs::Error>(handles.save(internals))
+    })?;
     Ok(Self {
       handles,
-      event_maker: Some(event_maker),
-      busy: Cell::new(false),
+      internals: Some(internals),
+      config,
+      current: Cell::new(None),
       context,
       runtime,
     })
   }
 
+  /// One of lurq_js's own JS functions, by name.
+  pub(crate) fn internal<'js>(&self, ctx: &Ctx<'js>, name: &str) -> Function<'js> {
+    let internals = self
+      .internals
+      .as_ref()
+      .map(|internals| self.handles.get(ctx, internals));
+    internals
+      .and_then(|internals| internals.into_object())
+      .and_then(|internals| internals.get::<_, Function>(name).ok())
+      .unwrap_or_else(|| panic!("lurq_js's internal {name} is made at start"))
+  }
+
   /// The function that makes an event object for a handler.
   pub(crate) fn make_event<'js>(&self, ctx: &Ctx<'js>) -> Function<'js> {
-    let maker = self.event_maker.as_ref().map(|maker| self.handles.get(ctx, maker));
-    maker
-      .and_then(|maker| maker.into_function())
-      .expect("the event maker is made at start")
+    self.internal(ctx, "makeEvent")
   }
 
   fn shut_down(&self) {
     self.handles.clear();
   }
 
-  /// Runs `f` in the engine's context, then the jobs (promise continuations) it left.
+  /// Runs `f` in the engine's context, then the jobs (promise continuations) it left. Called again from inside (Rust
+  /// that JS called, calling JS: a memo, an effect, a callback), it runs `f` in the context already entered.
   fn enter<R>(&self, f: impl FnOnce(&Engine, Ctx<'_>) -> R) -> R {
-    assert!(
-      !self.busy.replace(true),
-      "lurq_js: JS was entered from inside JS; code JS calls is given the Ctx it runs in"
-    );
+    if let Some(raw) = self.current.get() {
+      // Safety: `current` is set only while `Context::with` below runs on this thread, which holds the runtime's
+      // lock; this call is inside it, and the `Ctx` does not outlive `f`.
+      let ctx = unsafe { Ctx::from_raw(raw) };
+      return f(self, ctx);
+    }
     self.handles.collect();
-    let result = self.context.with(|ctx| {
+    self.context.with(|ctx| {
+      struct Leave<'a>(&'a Cell<Option<NonNull<rquickjs::qjs::JSContext>>>);
+      impl Drop for Leave<'_> {
+        fn drop(&mut self) {
+          self.0.set(None);
+        }
+      }
+      self.current.set(Some(ctx.as_raw()));
+      let leave = Leave(&self.current);
       let result = f(self, ctx.clone());
       if let Err(error) = ctx.drain_jobs() {
         tracing::error!(target: "lurq_js", "a promise job threw: {error:?}");
       }
+      drop(leave);
       result
-    });
-    self.busy.set(false);
-    result
+    })
   }
 }
 
 impl Drop for Engine {
   fn drop(&mut self) {
-    self.event_maker = None;
+    self.internals = None;
     self.handles.collect();
     self.handles.clear();
     self.runtime.run_gc();
@@ -224,7 +262,8 @@ fn engine() -> Result<Rc<Engine>, Unavailable> {
     if let Some(engine) = &installed.engine {
       return Ok(engine.clone());
     }
-    let engine = Rc::new(Engine::start(&installed.config).map_err(|error| Unavailable::Failed(error.to_string()))?);
+    let engine =
+      Rc::new(Engine::start(installed.config.clone()).map_err(|error| Unavailable::Failed(error.to_string()))?);
     installed.engine = Some(engine.clone());
     Ok(engine)
   })
@@ -236,26 +275,32 @@ pub(crate) fn with<R>(f: impl FnOnce(&Engine, Ctx<'_>) -> R) -> Result<R, Unavai
   Ok(engine.enter(f))
 }
 
-/// Whether QuickJS has started on this thread.
-pub fn started() -> bool {
+/// The engine running on this thread, if one is: what Rust code that JS called reads its handles from.
+pub(crate) fn running() -> Option<Rc<Engine>> {
   INSTALLED.with(|installed| {
     installed
       .borrow()
       .as_ref()
-      .is_some_and(|installed| installed.engine.is_some())
+      .and_then(|installed| installed.engine.clone())
   })
+}
+
+/// Whether QuickJS has started on this thread.
+pub fn started() -> bool {
+  running().is_some()
 }
 
 /// How many JS values the app's components and elements hold on this thread (the runtime's own not counted), after
 /// freeing what was dropped: what a test of unmounting reads.
+///
+/// It runs QuickJS's collector first: a JS object in a cycle (a signal held by the closure of a component's render,
+/// which the signal's own value refers to) is freed only by it.
 pub fn live_handles() -> usize {
-  let running = INSTALLED.with(|installed| {
-    installed
-      .borrow()
-      .as_ref()
-      .and_then(|installed| installed.engine.clone())
-  });
-  running.map_or(0, |engine| {
-    engine.enter(|engine, _| engine.handles.live() - usize::from(engine.event_maker.is_some()))
+  running().map_or(0, |engine| {
+    for _ in 0..3 {
+      engine.runtime.run_gc();
+      engine.enter(|engine, _| engine.handles.collect());
+    }
+    engine.enter(|engine, _| engine.handles.live() - usize::from(engine.internals.is_some()))
   })
 }

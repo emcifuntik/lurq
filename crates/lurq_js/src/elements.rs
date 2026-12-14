@@ -49,7 +49,13 @@ fn collect<'js>(engine: &Engine, ctx: &Ctx<'js>, child: &Value<'js>, into: &mut 
     None => Object::new(ctx.clone()).map_err(|error| error.to_string())?,
   };
   if kind.is_function() {
-    return Err("a component inside a JS component is not supported yet (stage 3)".into());
+    let key: Option<String> = object.get("key").ok().flatten();
+    let props = crate::component::JsProps::from_jsx(engine.handles.save(kind), engine.handles.save(props.into_value()));
+    into.push(match key {
+      Some(key) => Element::component_keyed::<crate::component::JsComponent>(key, props),
+      None => Element::component::<crate::component::JsComponent>(props),
+    });
+    return Ok(());
   }
   let Some(name) = kind.as_string().and_then(|name| name.to_string().ok()) else {
     return Err("an object that is not an element (it has no `type`) is not something to draw".into());

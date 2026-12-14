@@ -24,8 +24,9 @@
 //! ```
 //!
 //! What this crate is to become, and in what stages, is in the repository's `design/js-bindings.md`. This is its
-//! second stage: the runtime, modules, `console`, and components that draw lurq's intrinsics (`Row`, `Column`,
-//! `Stack`, `Text`, `Rect`, `Spacer`, the scroll views) with their properties and event handlers.
+//! third stage: the runtime, modules, `console`, lurq's intrinsics (`Row`, `Column`, `Stack`, `Text`, `Rect`,
+//! `Spacer`, the scroll views) with their properties and event handlers, and components in both forms with `ctx`'s
+//! state on lurq's signals, given props, signals and callbacks from Rust.
 
 #[cfg(feature = "compiler")]
 mod compile;
@@ -35,7 +36,12 @@ mod convert;
 mod elements;
 mod handles;
 mod modules;
+mod native;
+mod props;
 mod runtime;
+mod signals;
 
-pub use component::{Js, JsComponent};
+pub use component::{Js, JsComponent, JsProps};
+pub use props::{Callback, Prop};
 pub use runtime::{ConsoleLevel, Runtime, live_handles, started};
+pub use signals::JsSignal;

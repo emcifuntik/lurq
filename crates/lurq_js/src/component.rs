@@ -1,6 +1,6 @@
 //! A JS component in a Rust tree (design/js-bindings.md §4.2), and the one Rust component every JS component is (§2).
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use lurq::{
   app::{
@@ -8,6 +8,7 @@ use lurq::{
     ctx::Ctx as LurqCtx,
   },
   components::Text,
+  dynamic::DynValue,
   node::Element,
 };
 use rquickjs::{Ctx, Function, Module, Object, Value};
@@ -15,7 +16,10 @@ use rquickjs::{Ctx, Function, Module, Object, Value};
 use crate::{
   handles::JsRef,
   modules::normalize_name,
+  native,
+  props::{self, Callback, Prop},
   runtime::{self, Engine},
+  signals::JsSignal,
 };
 
 /// A component written in JS, placed in a Rust tree as any element is:
@@ -23,9 +27,16 @@ use crate::{
 /// ```no_run
 /// use lurq::components::{Column, Text};
 ///
+/// # let user_id = 7;
+/// # let theme = lurq::core::Signal::new(String::from("dark"));
 /// Column::new()
 ///   .child(Text::new("Written in Rust"))
-///   .child(lurq_js::Js::new("counter.tsx", "Counter"));
+///   .child(
+///     lurq_js::Js::new("settings.tsx", "Settings")
+///       .prop("userId", user_id)
+///       .signal("theme", theme.clone())
+///       .on("saved", |note| println!("saved {note:?}")),
+///   );
 /// ```
 ///
 /// It is placed by a component's render, as any component an element declares is: a tree set with `Tree::set_root`
@@ -35,11 +46,15 @@ use crate::{
 /// `export` the name it exports the component by (`"default"` for its default export). The app installs a
 /// [`Runtime`](crate::Runtime) first. If the module does not load, the export is not a component or the component
 /// throws, the component draws what went wrong in its place and the rest of the app goes on.
+///
+/// It renders again when its props change, as a Rust component does: a value that changed, another signal, another
+/// callback (a closure made anew in each render of the parent is another callback each time).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Js {
   module: Arc<str>,
   export: Arc<str>,
   key: Option<Arc<str>>,
+  props: Vec<(Arc<str>, Prop)>,
 }
 
 impl Js {
@@ -48,6 +63,7 @@ impl Js {
       module: normalize_name(module).into(),
       export: export.into(),
       key: None,
+      props: Vec::new(),
     }
   }
 
@@ -57,23 +73,43 @@ impl Js {
     self
   }
 
-  fn place(&self) -> String {
-    format!("{} \u{203a} {}", self.module, self.export)
+  /// `props.<name>` in JS: a value, a list, an object ([`Prop`]).
+  pub fn prop(mut self, name: impl Into<Arc<str>>, value: impl Into<Prop>) -> Self {
+    let name = name.into();
+    self.props.retain(|(given, _)| *given != name);
+    self.props.push((name, value.into()));
+    self
   }
-}
 
-impl DevtoolsInspectable for Js {
-  fn inspect(&self, formatter: &mut DevtoolsFormatter<'_>) {
-    formatter.field_display("module", &self.module);
-    formatter.field_display("export", &self.export);
+  /// `props.<name>` in JS: this signal, not a copy. JS reads it with `get()` and sets it with `set(..)`; a change on
+  /// either side renders whoever read it.
+  pub fn signal(self, name: impl Into<Arc<str>>, signal: impl Into<JsSignal>) -> Self {
+    self.prop(name, Prop::Signal(signal.into()))
+  }
+
+  /// `props.<name>` in JS: a function that calls `f` with its first argument (an object's keys in lurq's snake case).
+  pub fn on(self, name: impl Into<Arc<str>>, f: impl Fn(DynValue) + Send + Sync + 'static) -> Self {
+    self.prop(
+      name,
+      Prop::Callback(Callback::new(move |value| {
+        f(value);
+        DynValue::Null
+      })),
+    )
   }
 }
 
 impl IntoComponent for Js {
   type Component = JsComponent;
 
-  fn into_props(self) -> Js {
-    self
+  fn into_props(self) -> JsProps {
+    JsProps {
+      source: Source::Module {
+        module: self.module,
+        export: self.export,
+      },
+      given: Given::Rust(self.props),
+    }
   }
 
   fn component_key(&self) -> Option<Arc<str>> {
@@ -81,113 +117,232 @@ impl IntoComponent for Js {
   }
 }
 
-/// The Rust component that runs a JS component: its `create` calls the JS function, its `render` the render it gave.
-pub struct JsComponent {
-  render: Render,
+/// What a JS component is given: which component, and its props.
+#[derive(Clone, Debug)]
+pub struct JsProps {
+  source: Source,
+  given: Given,
 }
 
-enum Render {
-  /// The closure form: what `create` returned is the render (§3.3.1).
-  Closure(JsRef),
-  /// A function that returned a tree: it is the render, called each time; the tree of its first call is the first
-  /// render's.
-  Stateless {
-    export: JsRef,
-    first: Mutex<Option<JsRef>>,
-  },
-  Failed(String),
+#[derive(Clone, Debug)]
+enum Source {
+  /// An export of a module, placed from Rust.
+  Module { module: Arc<str>, export: Arc<str> },
+  /// A component function, placed from JSX.
+  Function(JsRef),
+}
+
+#[derive(Clone, Debug)]
+enum Given {
+  Rust(Vec<(Arc<str>, Prop)>),
+  Js(JsRef),
+}
+
+impl JsProps {
+  pub(crate) fn from_jsx(component: JsRef, props: JsRef) -> Self {
+    Self {
+      source: Source::Function(component),
+      given: Given::Js(props),
+    }
+  }
+}
+
+impl PartialEq for JsProps {
+  fn eq(&self, other: &Self) -> bool {
+    let same_source = match (&self.source, &other.source) {
+      (Source::Module { module: a, export: x }, Source::Module { module: b, export: y }) => a == b && x == y,
+      (Source::Function(a), Source::Function(b)) => a.id() == b.id() || same_js(a, b, false),
+      _ => false,
+    };
+    same_source
+      && match (&self.given, &other.given) {
+        (Given::Rust(a), Given::Rust(b)) => a == b,
+        (Given::Js(a), Given::Js(b)) => a.id() == b.id() || same_js(a, b, true),
+        _ => false,
+      }
+  }
+}
+
+/// Whether two JS values are the same (`Object.is`), or `shallow`ly equal objects.
+fn same_js(a: &JsRef, b: &JsRef, shallow: bool) -> bool {
+  runtime::with(|engine, ctx| {
+    let (a, b) = (engine.handles.get(&ctx, a), engine.handles.get(&ctx, b));
+    if shallow {
+      engine
+        .internal(&ctx, "shallowEqual")
+        .call::<_, bool>((a, b))
+        .unwrap_or(false)
+    } else {
+      a == b
+    }
+  })
+  .unwrap_or(false)
+}
+
+impl DevtoolsInspectable for JsProps {
+  fn inspect(&self, formatter: &mut DevtoolsFormatter<'_>) {
+    match &self.source {
+      Source::Module { module, export } => {
+        formatter.field_display("module", module);
+        formatter.field_display("export", export);
+      }
+      Source::Function(component) => formatter.field_display("component", &format!("#{}", component.id())),
+    }
+    if let Given::Rust(props) = &self.given {
+      for (name, prop) in props {
+        formatter.field_debug(name.to_string(), prop);
+      }
+    }
+  }
+}
+
+/// The Rust component that runs a JS component: its `create` makes the component's instance in JS, its `render`
+/// calls the instance's render with the current props.
+pub struct JsComponent {
+  name: String,
+  instance: Result<Instance, String>,
+}
+
+struct Instance {
+  handle: JsRef,
+  after_layout: bool,
 }
 
 impl Component for JsComponent {
-  type Props = Js;
+  type Props = JsProps;
 
   fn create(ctx: &mut LurqCtx) -> Self {
-    let js = ctx.props::<Js>().clone();
-    let render = match runtime::with(|engine, ctx| create(engine, &ctx, &js)) {
-      Ok(Ok(render)) => render,
-      Ok(Err(why)) => Render::Failed(format!("{}: {why}", js.place())),
-      Err(unavailable) => Render::Failed(format!("{}: {unavailable}", js.place())),
-    };
-    if let Render::Failed(why) = &render {
+    let props = ctx.props::<JsProps>().clone();
+    let mut name = place(&props.source, None);
+    let instance = native::creating(ctx, || {
+      runtime::with(|engine, js| {
+        let component = component(engine, &js, &props.source)?;
+        name = place(&props.source, component.get::<_, Option<String>>("name").ok().flatten());
+        let given = given(engine, &js, &props.given)?;
+        let instance: Object = engine
+          .internal(&js, "instantiate")
+          .call((component, given))
+          .map_err(|error| describe(&js, error))?;
+        let after_layout = instance.get::<_, bool>("hasAfterLayout").unwrap_or(false);
+        Ok(Instance {
+          handle: engine.handles.save(instance.into_value()),
+          after_layout,
+        })
+      })
+      .map_err(|unavailable| unavailable.to_string())
+      .and_then(|made| made)
+    });
+    let instance = instance.map_err(|why| format!("{name}: {why}"));
+    if let Err(why) = &instance {
       tracing::error!(target: "lurq_js", "{why}");
     }
-    Self { render }
+    Self { name, instance }
   }
 
   fn render(&self, ctx: &mut LurqCtx) -> impl Into<Element> {
-    let js = ctx.props::<Js>().clone();
-    let outcome = match &self.render {
-      Render::Failed(why) => return failure(why),
-      Render::Closure(render) => runtime::with(|engine, ctx| {
-        let render = engine.handles.get(&ctx, render);
-        let tree = call(&ctx, &render, (props(&ctx)?,))?;
-        crate::elements::element(engine, &ctx, &tree)
-      }),
-      Render::Stateless { export, first } => runtime::with(|engine, ctx| {
-        let first = first.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
-        let tree = match first {
-          Some(first) => engine.handles.get(&ctx, &first),
-          None => call(
-            &ctx,
-            &engine.handles.get(&ctx, export),
-            (component_ctx(&ctx)?, props(&ctx)?),
-          )?,
-        };
-        crate::elements::element(engine, &ctx, &tree)
-      }),
+    let instance = match &self.instance {
+      Ok(instance) => instance,
+      Err(why) => return failure(why),
     };
-    match outcome {
-      Ok(Ok(element)) => element,
-      Ok(Err(why)) => {
-        let why = format!("{}: {why}", js.place());
+    let props = ctx.props::<JsProps>().clone();
+    let outcome = runtime::with(|engine, js| {
+      let given = given(engine, &js, &props.given)?;
+      let tree = method(engine, &js, &instance.handle, "render", (given,))?;
+      crate::elements::element(engine, &js, &tree)
+    });
+    match outcome
+      .map_err(|unavailable| unavailable.to_string())
+      .and_then(|made| made)
+    {
+      Ok(element) => element,
+      Err(why) => {
+        let why = format!("{}: {why}", self.name);
         tracing::error!(target: "lurq_js", "{why}");
         failure(&why)
       }
-      Err(unavailable) => failure(&format!("{}: {unavailable}", js.place())),
+    }
+  }
+
+  fn on_mounted(&self) {
+    self.lifecycle("mounted");
+  }
+
+  fn on_unmounted(&self) {
+    self.lifecycle("unmounted");
+  }
+
+  fn after_layout(&self) {
+    if matches!(&self.instance, Ok(instance) if instance.after_layout) {
+      self.lifecycle("afterLayout");
     }
   }
 }
 
-fn create(engine: &Engine, ctx: &Ctx<'_>, js: &Js) -> Result<Render, String> {
-  let namespace: Object = Module::import(ctx, js.module.as_ref())
-    .and_then(|promise| promise.finish::<Object>())
-    .map_err(|error| describe(ctx, error))?;
-  let export: Value = namespace
-    .get(js.export.as_ref())
-    .map_err(|error| describe(ctx, error))?;
-  if !export.is_function() {
-    return Err(format!(
-      "the module exports no component (a function) named {}",
-      js.export
-    ));
-  }
-  let made = call(ctx, &export, (component_ctx(ctx)?, props(ctx)?))?;
-  Ok(if made.is_function() {
-    Render::Closure(engine.handles.save(made))
-  } else {
-    Render::Stateless {
-      export: engine.handles.save(export),
-      first: Mutex::new(Some(engine.handles.save(made))),
+impl JsComponent {
+  fn lifecycle(&self, name: &str) {
+    let Ok(instance) = &self.instance else { return };
+    let outcome = runtime::with(|engine, js| method(engine, &js, &instance.handle, name, ()).map(drop));
+    if let Ok(Err(why)) = outcome {
+      tracing::error!(target: "lurq_js", "{}: {name}: {why}", self.name);
     }
-  })
+  }
 }
 
-/// What a component's `ctx` is. Its methods come with stage 3 (design/js-bindings.md §3.3.4).
-fn component_ctx<'js>(ctx: &Ctx<'js>) -> Result<Object<'js>, String> {
-  Object::new(ctx.clone()).map_err(|error| describe(ctx, error))
+fn place(source: &Source, name: Option<String>) -> String {
+  match source {
+    Source::Module { module, export } => format!("{module} \u{203a} {export}"),
+    Source::Function(_) => format!(
+      "<{}>",
+      name
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "component".into())
+    ),
+  }
 }
 
-/// A component's props. From Rust they come with stage 3 (`Js::prop`, design/js-bindings.md §4.2).
-fn props<'js>(ctx: &Ctx<'js>) -> Result<Object<'js>, String> {
-  Object::new(ctx.clone()).map_err(|error| describe(ctx, error))
+/// The component function a source stands for.
+fn component<'js>(engine: &Engine, ctx: &Ctx<'js>, source: &Source) -> Result<Function<'js>, String> {
+  let component = match source {
+    Source::Module { module, export } => {
+      let namespace: Object = Module::import(ctx, module.as_ref())
+        .and_then(|promise| promise.finish::<Object>())
+        .map_err(|error| describe(ctx, error))?;
+      let component: Value = namespace.get(export.as_ref()).map_err(|error| describe(ctx, error))?;
+      if !component.is_function() {
+        return Err(format!("the module exports no component (a function) named {export}"));
+      }
+      component
+    }
+    Source::Function(component) => engine.handles.get(ctx, component),
+  };
+  component
+    .into_function()
+    .ok_or_else(|| "a component is a function".into())
 }
 
-fn call<'js>(
+/// The props object a component is given.
+fn given<'js>(engine: &Engine, ctx: &Ctx<'js>, given: &Given) -> Result<Value<'js>, String> {
+  match given {
+    Given::Rust(props) => props::object(ctx, props)
+      .map(Object::into_value)
+      .map_err(|error| describe(ctx, error)),
+    Given::Js(props) => Ok(engine.handles.get(ctx, props)),
+  }
+}
+
+/// Calls the method `name` of the JS object `this`.
+fn method<'js>(
+  engine: &Engine,
   ctx: &Ctx<'js>,
-  function: &Value<'js>,
+  this: &JsRef,
+  name: &str,
   args: impl rquickjs::function::IntoArgs<'js>,
 ) -> Result<Value<'js>, String> {
-  let function: &Function = function.as_function().ok_or("a component is a function")?;
+  let this = engine.handles.get(ctx, this);
+  let function: Function = this
+    .as_object()
+    .and_then(|object| object.get(name).ok())
+    .ok_or_else(|| format!("the instance has no {name}"))?;
   function.call(args).map_err(|error| describe(ctx, error))
 }
 

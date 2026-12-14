@@ -20,7 +20,7 @@ compiler = ["dep:oxc"]
 [dependencies]
 lurq = { path = "../lurq", default-features = false, features = ["dynamic"] }
 oxc = { version = "0.163", default-features = false, features = ["transformer", "codegen", "semantic"], optional = true }
-rquickjs = { version = "0.15", features = ["loader"] }
+rquickjs = { version = "0.15", features = ["loader", "macro"] }
 tracing.workspace = true
 
 [dev-dependencies]

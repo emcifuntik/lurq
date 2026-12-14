@@ -19,6 +19,7 @@ use rquickjs::{
 };
 
 const JSX_RUNTIME: &str = include_str!("../js/jsx-runtime.js");
+const LURQ_FUNCTIONS: &str = include_str!("../js/lurq.js");
 
 /// The module `"lurq"`: every intrinsic lurq builds by name, as the name JSX gives it (`<Column>` is `"Column"`).
 fn lurq_module() -> &'static str {
@@ -28,6 +29,7 @@ fn lurq_module() -> &'static str {
     for intrinsic in lurq::dynamic::intrinsics() {
       source.push_str(&format!("export const {0} = \"{0}\"\n", intrinsic.name));
     }
+    source.push_str(LURQ_FUNCTIONS);
     source
   })
 }

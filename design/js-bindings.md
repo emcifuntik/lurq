@@ -601,10 +601,10 @@ works.
    by hand for the core: `Row`, `Column`, `Stack`, `Text`, `Rect`, `Spacer`, the scroll views, some 40 modifiers (size,
    padding, spacing, background, border, corner radius, flex, align, opacity, cursor, hover/active/focus styles) and the
    pointer and key events.
-3. **Components and `ctx`.** `JsComponent` with both forms, `JsProps` and its comparison, keys, fragments, children;
-   `signal` (the four kinds), `memo`, `onEffect` with cleanup, `watch`, `createRef`, `elementRef`, lifecycle, context;
-   state methods throwing outside `create`; handles freed on unmount. From Rust: `Js::prop`, `Js::signal` (one
-   signal read and set on both sides), `Js::on`, `Runtime::context`.
+3. **Components and `ctx`** (done on 2026-12-14, §12). `JsComponent` with both forms, `JsProps` and its comparison,
+   keys, fragments, children; `signal` (the four kinds), `memo`, `onEffect` with cleanup, `watch`, `createRef`,
+   `elementRef`, lifecycle, context; state methods throwing outside `create`; handles freed on unmount. From Rust:
+   `Js::prop`, `Js::signal` (one signal read and set on both sides), `Js::on`, `Runtime::context`.
 4. **Inputs and the design system.** `TextInput`, `Checkbox`, `Slider`, `Select` on signals and on `value` /
    `onChange`; the `ui` components the gallery shows, starting with Button, Input, Field, Checkbox, Switch, Select,
    Card.
@@ -762,3 +762,42 @@ Found while building it:
 
 Not in this stage, as planned: the table generated from the builders' macro and the `ui` components (stage 6),
 signals as `DynValue` (stage 3), a theme's palette colors by name, gradients, shadows, transitions.
+
+## 12. Stage 3: components and `ctx`
+
+Built on `feat/js`, 2026-12-14 (`crates/lurq_js/tests/components.rs`, 13 tests).
+
+- Both forms (§3.3.1, §3.3.2) and a function that returns a tree are one `JsComponent`: lurq_js's own JS
+  (`js/internals.js`) makes the instance, and Rust calls its `render`, `mounted`, `unmounted` and `afterLayout`.
+  `component({ create, render, onMounted, onUnmounted, afterLayout, name })` and `createContext(default)` are in the
+  module `"lurq"`.
+- `ctx.signal` makes a lurq signal of the kind its initial value is (number, string, boolean, or a JS value; `{ kind:
+  "value" }` asks for the last), as a JS object of a class (`Signal`) with `get`, `getUntracked`, `set`, `update`. A
+  number signal set to a string throws. `update` may change an object in place and return nothing.
+- `ctx.memo`, `ctx.onEffect` (its returned function is its cleanup, run before the next run and on unmount),
+  `ctx.watch`, `ctx.createRef`, `ctx.provide` / `ctx.useContext` with `createContext`, `ctx.onMounted`,
+  `ctx.onUnmounted`, `ctx.afterLayout`. Called outside `create`, a state method throws with its name.
+- Components inside components in JSX, with keys (state follows a key when the list reorders) and `props.children`.
+  A child renders again only when its props are not shallowly equal (`Object.is` on each); the test counts renders.
+- From Rust: `Js::prop(name, value)` (numbers, strings, lists, maps: `Prop`), `Js::signal(name, signal)` (the same
+  `Signal<f64 | String | bool>` read and set on both sides), `Js::on(name, f)` (JS calls Rust with one value, its keys
+  in snake case), `Runtime::context::<T>(name, to_prop)` for `ctx.useContext("name")`.
+- The engine is entered again from inside itself (JS → Rust → JS: an effect run by a signal JS set, a memo computed
+  in `create`, a props comparison): the inner entry runs in the context already entered, with `Ctx::from_raw`, as
+  QuickJS's lock is not reentrant.
+
+Found while building it:
+
+- **A bug in lurq, fixed:** `Effect::drop` set `alive` to false and kept its subscriptions, which its rerun holds. An
+  effect whose closure holds a signal it reads (`let s = signal.clone(); on_effect(move || s.get())`) was never freed:
+  the signal holds the rerun as a watcher, the rerun the closure, the closure the signal. Every unmounted component
+  with such an effect leaked it and what it captured. `Effect::drop` now unsubscribes, and a run during which the
+  effect is dropped subscribes to nothing again (the test
+  `a_dropped_effect_frees_its_closure_even_when_it_holds_the_signal_it_reads` in `tests/reactivity/effect.rs`).
+- Freeing a handle can free others (a JS object holding a Rust signal of a JS value): the queue is emptied until
+  nothing is left, and `live_handles()` runs QuickJS's collector, which alone frees JS cycles.
+- Effects, memos and watches run where the signal is set (lurq runs them on the notifying thread). A JS one whose
+  signal is set off the UI thread finds no JS there: it is skipped and logged. Stage 5, which wakes the event loop,
+  is where they move to the UI thread.
+
+Moved to stage 4: `ctx.elementRef()` and focus, which go with the inputs.

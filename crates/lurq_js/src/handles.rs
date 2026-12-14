@@ -65,14 +65,20 @@ impl Handles {
       .unwrap_or_else(|| Value::new_undefined(ctx.clone()))
   }
 
-  /// Frees the values whose handles were dropped since the last turn.
+  /// Frees the values whose handles were dropped since the last turn. Freeing one can free more (a JS object that
+  /// held a Rust signal of a JS value drops the signal, and its handle), so it goes on until none is left.
   pub(crate) fn collect(&self) {
-    let freed = std::mem::take(&mut *self.freed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
-    if !freed.is_empty() {
-      let mut table = self.table.borrow_mut();
-      for id in freed {
-        table.remove(&id);
+    loop {
+      let freed = std::mem::take(&mut *self.freed.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+      if freed.is_empty() {
+        return;
       }
+      let removed: Vec<_> = {
+        let mut table = self.table.borrow_mut();
+        freed.iter().filter_map(|id| table.remove(id)).collect()
+      };
+      // Dropped outside the borrow: a finalizer they run may drop handles of its own.
+      drop(removed);
     }
   }
 

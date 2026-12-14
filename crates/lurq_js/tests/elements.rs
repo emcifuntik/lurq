@@ -254,6 +254,6 @@ fn the_lurq_module_exports_every_intrinsic() {
   );
   assert_eq!(
     texts(&tree),
-    ["Column Fragment Rect Row ScrollBoth ScrollHorizontal ScrollVertical Spacer Stack Text"]
+    ["Column Fragment Rect Row ScrollBoth ScrollHorizontal ScrollVertical Spacer Stack Text component createContext"]
   );
 }
