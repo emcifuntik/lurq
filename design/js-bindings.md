@@ -88,8 +88,11 @@ thread is queued and freed on the UI thread.
   objects shallowly.
 - A handler is `move |event| runtime::call(handle, event)`: `Send + Sync` because it holds only the handle.
 
-`rquickjs` has a `parallel` feature that makes its runtime `Send` behind a lock. The spike (stage 0) checks whether it
-lets handles be real `Persistent` values instead of indices; the thread-local table is the plan unless it does.
+Settled by the spike (§9): `rquickjs`'s `parallel` feature makes `Runtime` and `Context` `Send + Sync` behind a
+lock, but a `Persistent` value holds a raw pointer to its runtime and is `Send` in neither mode. So the thread-local
+table it is, and `parallel` is not used. Each runtime has its own queue of freed handles: ids of two runtimes (the
+app's and a plugin's) are not the same handles. `Context::with` is not reentrant; Rust code that JS calls is given
+the `Ctx` it runs in, and never asks for the runtime again.
 
 What leaks: a JS function held by a retained node or a signal is a root the QuickJS collector cannot see through.
 Handles are freed when their owner drops (the node's handler, the component on `on_unmounted`, the signal with its
@@ -231,6 +234,11 @@ propagation and `prevent_default` work as in Rust.
   codegen with a source map) when they are loaded. `.js` is loaded as it is.
 - In a release build the app's modules are compiled at build time (`lurq_js::build` in `build.rs`) to QuickJS
   bytecode and embedded; oxc is not in the binary (`lurq_js` feature `compiler`, on in development).
+- Loading bytecode is `unsafe` in QuickJS (bytecode that is not what the compiler wrote is undefined behaviour), and
+  bytecode is tied to the QuickJS-ng version it was written by. So only the app's own modules, written by the same
+  build, are loaded as bytecode. A plugin (§4.6) is always loaded as source: JS, or TS/TSX when the app has the
+  `compiler` feature.
+- oxc needs Rust 1.98 (0.163, 2026-12); `rquickjs` needs 1.87. The `compiler` feature has oxc's minimum Rust.
 - Errors are shown at the line of the `.tsx`, through the source map.
 
 ### 3.8 Errors
@@ -565,18 +573,22 @@ DOM or Node.
 ## 6. Platforms
 
 - Windows and macOS: QuickJS is C compiled by `rquickjs-sys` with `cc`; nothing else to install.
-- iOS: QuickJS interprets and has no JIT, which the App Store allows. The spike builds it for `aarch64-apple-ios`.
+- iOS: QuickJS interprets and has no JIT, which the App Store allows. `rquickjs-sys` ships no bindings for
+  `aarch64-apple-ios`; its `bindgen` feature makes them with the libclang Xcode has, or the `aarch64-apple-darwin`
+  ones are used (they are the same as `x86_64-apple-darwin`'s, so Apple's 64-bit targets share them). To be checked on
+  a Mac (§9).
 - Linux: it has to build (for publishing and docs.rs), nothing more.
-- Web: `rquickjs` targets WASI, not `wasm32-unknown-unknown`, which lurq's web build uses; and a page already has a
-  JavaScript engine. Not in the first version. Later the same `"lurq"` module can be served by the browser's engine
-  through `wasm-bindgen` over the dynamic API of §3.2.
+- Web: a page already has a JavaScript engine. Not in the first version. Later the same `"lurq"` module can be served
+  by the browser's engine through `wasm-bindgen` over the dynamic API of §3.2. (Correction from the spike:
+  `rquickjs-sys` 0.15 does ship bindings and a C shim for `wasm32-unknown-unknown`, so QuickJS in the page is
+  possible too, if one engine everywhere is ever worth a second engine in the page.)
 
 ## 7. Stages
 
 Each stage ends merged into `feat/js` with its tests; the branch is merged to `master` and released when stage 5
 works.
 
-0. **Spike** (a throwaway branch, then a short report here). `rquickjs` with and without `parallel` against lurq's
+0. **Spike** (done on 2026-12-14, but for iOS: §9). `rquickjs` with and without `parallel` against lurq's
    `Send` bounds; a `Signal<JsValue>` of handles; oxc compiling TSX with the automatic runtime and a source map;
    QuickJS built for iOS; the size a release binary gains with and without oxc; what a second runtime costs in
    memory, and a memory limit and an interrupt handler stopping a runaway loop (§4.6). Decide §3.1 and the
@@ -633,3 +645,45 @@ it was not granted, and a benchmark of a 1000-row list rendered from JS against 
 - What an app gives JS is imported from the module `"app"` (§4.5), or set as globals with no import. The plan says
   the module: an import says where a name comes from, and the typings attach to it.
 - Android is not planned anywhere in lurq yet; nothing here is for it.
+
+## 9. Stage 0: the spike
+
+Branch `spike/js` (`c6237075`), crate `crates/lurq_js_spike`, run on Windows with Rust 1.98.1, 2026-12-14. Throwaway:
+nothing of it is merged; what it settled is above.
+
+**A JS component in a Rust tree works as §2 and §3 say.** A `.tsx` with a closure-form component is compiled by oxc,
+loaded in QuickJS, and placed by a Rust component with `Element::component::<JsComponent>` beside a Rust `Text`. In a
+headless tree (`tests/tree.rs`): it draws; a click calls the JS handler through a handle, which updates a
+`ctx.signal` that is a lurq `Signal<f64>`, and only the component that owns it renders again; its child, given equal
+props (a new object each render, compared shallowly), is not rendered again; `ctx.signal` called in a render throws
+with the line; after the tree is replaced, every handle is freed (10 were live while two components were mounted).
+
+**`Send`.** Settled in §3.1: handles in a thread-local table, no `parallel`, a free queue per runtime. Running two
+tests at once (two threads, two runtimes) caught a queue shared by the process freeing the other runtime's handles.
+
+**oxc** compiles TSX with the automatic runtime importing from `"lurq/jsx-runtime"`, strips types (`import { type
+Ctx }` included), and writes a source map. 32 lines: 1.0 ms the first time, 17 µs after (release). A stack in QuickJS
+names the line of the compiled JS, not of the `.tsx`: mapping it back through the source map is work for §3.8.
+
+**Sizes** (release, Windows, an example that prints its arguments as the base): QuickJS-ng adds 1.03 MiB; oxc adds
+2.79 MiB more. Hence the `compiler` feature off in release and bytecode instead (§3.7). The 32-line module is 1,058
+bytes of JS and 2,789 of bytecode (with its line tables).
+
+**Bytecode** written at build time loads and runs in a runtime with no compiler (`tests/bytecode.rs`). It is `unsafe`
+to load and tied to the engine's version: the app's own modules only (§3.7).
+
+**What a runtime costs and its limits** (`tests/limits.rs`): a runtime alone is 30 KiB of QuickJS's heap, with a full
+context 106 KiB, with a thousand small objects 318 KiB, so a runtime per plugin is cheap. A memory limit of 4 MiB
+throws `out of memory` inside the runaway code and the runtime is usable after. An interrupt handler with a deadline
+per call stopped `while (true) {}` after 50 ms with `interrupted`, and the next call ran. Two runtimes see nothing of
+each other's globals.
+
+**The engine** is QuickJS-ng 0.18 (what `rquickjs-sys` 0.15 vendors), not Bellard's QuickJS.
+
+**Found in lurq.** `Element` has none of the shared modifiers but `id` and `class` (`.on_click` is on the typed
+builders only), so the bridge cannot set them on an element whose type it does not know: `set_dynamic` (§3.2) is
+needed from the first intrinsic. And `lurq` built with `default-features = false` compiles with 23 dead-code
+warnings.
+
+**Not done here.** iOS: to build on a Mac, `cargo build -p lurq_js_spike --target aarch64-apple-ios --features
+rquickjs/bindgen` on `spike/js`, and see that the bundled `aarch64-apple-darwin` bindings would do as well.
