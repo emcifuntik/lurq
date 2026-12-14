@@ -15,7 +15,7 @@ use rquickjs::{Context, Ctx, Function, Value};
 
 use crate::{
   Prop, console,
-  handles::{Handles, JsRef},
+  handles::{Handle, Handles},
   modules,
   scheduler::Scheduler,
 };
@@ -53,6 +53,8 @@ pub struct Runtime {
   pub(crate) contexts: HashMap<String, ContextReader>,
   given: Vec<crate::given::Given>,
   pub(crate) components: crate::given::Components,
+  #[cfg(feature = "tokio")]
+  tokio: Option<tokio::runtime::Handle>,
 }
 
 impl Default for Runtime {
@@ -80,6 +82,8 @@ impl Runtime {
       contexts: HashMap::new(),
       given: Vec::new(),
       components: HashMap::new(),
+      #[cfg(feature = "tokio")]
+      tokio: None,
     }
   }
 
@@ -183,6 +187,20 @@ impl Runtime {
     self
   }
 
+  /// The Tokio runtime the futures of the app's functions run on when they ask for it ([`on_tokio`](crate::on_tokio),
+  /// `#[on_tokio]` on an async method): what is not quick and not for the UI thread, such as a database's queries.
+  /// Without it they run on the Tokio runtime the UI thread is in, if any, or on the UI thread.
+  #[cfg(feature = "tokio")]
+  pub fn tokio(mut self, handle: tokio::runtime::Handle) -> Self {
+    self.tokio = Some(handle);
+    self
+  }
+
+  #[cfg(feature = "tokio")]
+  pub(crate) fn tokio_handle(&self) -> Option<tokio::runtime::Handle> {
+    self.tokio.clone()
+  }
+
   /// Lets JS read a context the app provides (`ctx.provide(value)` in a Rust component above it): in a JS component's
   /// `create`, `ctx.useContext("name")` is `to_prop` of the nearest value of type `T`, or `undefined` if none is
   /// provided above it. A signal in it (`Prop::Signal`) keeps the JS side reading what changes.
@@ -242,11 +260,13 @@ thread_local! {
 /// QuickJS, started. Field order is drop order: the handles' values go before the context and the runtime.
 pub(crate) struct Engine {
   pub(crate) scheduler: Scheduler,
+  /// What makes an instance of each Rust type the app gave JS.
+  pub(crate) wraps: crate::given::Wraps,
   /// Promises rejected with nothing to handle them yet: told of once the jobs ran, if still nothing handles them.
-  rejected: RefCell<Vec<(JsRef, String)>>,
+  rejected: RefCell<Vec<(Handle, String)>>,
   pub(crate) handles: Handles,
   /// What lurq_js's own JS (`js/internals.js`) gives it: `makeEvent`, `instantiate`, `shallowEqual`.
-  internals: Option<JsRef>,
+  internals: Option<Handle>,
   pub(crate) config: Rc<Runtime>,
   pub(crate) sources: Rc<modules::Sources>,
   /// The context of the `Context::with` running on this thread, while one runs: what JS that Rust code called from
@@ -277,17 +297,18 @@ impl Engine {
       crate::globals::install(&ctx)
     })?;
     let handles = Handles::default();
-    let internals = context.with(|ctx| {
-      crate::given::install(&ctx, &config.given)?;
+    let (internals, wraps) = context.with(|ctx| {
+      let wraps = crate::given::install(&ctx, &config.given, &handles)?;
       let make: Function = ctx.eval(INTERNALS)?;
       let internals: Value = make.call((crate::native::natives(&ctx)?,))?;
-      Ok::<_, rquickjs::Error>(handles.save(internals))
+      Ok::<_, rquickjs::Error>((handles.save(internals), wraps))
     })?;
     Ok(Self {
-      scheduler: Scheduler::default(),
+      scheduler: Scheduler::new(),
       rejected: RefCell::default(),
       handles,
       internals: Some(internals),
+      wraps,
       config,
       sources,
       current: Cell::new(None),
@@ -360,9 +381,12 @@ impl Engine {
       let leave = Leave(&self.current);
       let result = f(self, ctx.clone());
       // A job that throws stops the drain; the next call goes on with the rest.
-      while let Err(error) = ctx.drain_jobs() {
-        tracing::error!(target: "lurq_js", "a promise job threw: {error:?}");
-      }
+      // A job belongs to no component.
+      crate::owner::within(None, || {
+        while let Err(error) = ctx.drain_jobs() {
+          tracing::error!(target: "lurq_js", "a promise job threw: {error:?}");
+        }
+      });
       self.tell_rejections();
       drop(leave);
       result

@@ -3,7 +3,7 @@
 
 use rquickjs::{Array, Ctx, Exception, Function, Object, Value};
 
-use crate::{handles::JsRef, runtime};
+use crate::{handles::Handle, runtime};
 
 /// The `Response` and `fetch` JS sees, over the native request.
 const FETCH: &str = r#"
@@ -107,7 +107,7 @@ fn answer_to_js<'js>(ctx: &Ctx<'js>, answer: Answer) -> rquickjs::Result<Value<'
   Ok(raw.into_value())
 }
 
-fn settle(resolve: JsRef, reject: JsRef, outcome: Result<Answer, String>) {
+fn settle(resolve: Handle, reject: Handle, outcome: Result<Answer, String>) {
   let settled = runtime::with(|engine, ctx| {
     let result = match outcome {
       Ok(answer) => answer_to_js(&ctx, answer).and_then(|raw| {

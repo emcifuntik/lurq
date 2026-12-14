@@ -1,11 +1,10 @@
 //! What runs JS later: the timer globals (`setTimeout`, `setInterval`), `requestAnimationFrame`, and what other
 //! threads and Rust futures hand back to the UI thread (design/js-bindings.md §3.6).
 //!
-//! lurq's timers and frame callbacks belong to components. The runtime's own are not tied to one, so they are driven
-//! through a pump: a timeout and a frame callback that each JS component placed from Rust makes in its `create`. The
-//! scheduler arms every pump for its earliest timer, and starts their frame callbacks while a frame is asked for; the
-//! first pump that fires does the work, the rest find nothing to do. With no JS component mounted nothing fires: what
-//! is waiting runs when one is mounted again.
+//! They belong to no component, so they run on a timeout and a frame callback of the UI thread's own
+//! (`lurq::dynamic::thread_timeout`, `thread_frame`), which every window's tree runs whether or not a JS component
+//! is mounted. The timeout is armed for the earliest timer, or at once for work another thread handed over; the frame
+//! callback runs while a frame is asked for.
 
 use std::{
   cell::{Cell, RefCell},
@@ -19,11 +18,11 @@ use std::{
 
 use lurq::{
   app::ctx::{FrameCallback, Timeout},
-  dynamic::{arm, timer_now},
+  dynamic::{arm, thread_frame, thread_timeout, timer_now},
   time::Instant,
 };
 
-use crate::{handles::JsRef, runtime};
+use crate::{handles::Handle, owner::Owner, runtime};
 
 /// Work another thread hands to the UI thread: it runs there, with the engine.
 pub(crate) type Job = Box<dyn FnOnce() + Send>;
@@ -31,15 +30,9 @@ pub(crate) type Job = Box<dyn FnOnce() + Send>;
 /// A Rust future JS waits for: polled on the UI thread. What it ends with is settled into JS by `settle`.
 pub(crate) type Task = Pin<Box<dyn Future<Output = ()>>>;
 
-/// What every thread reaches: the jobs to run and the pumps that wake the UI thread for them.
-#[derive(Default)]
+/// What every thread reaches: the jobs to run, and the UI thread's timeout and frame callback that run them.
 pub(crate) struct Inbox {
   jobs: Mutex<Vec<Job>>,
-  pumps: Mutex<Vec<Pump>>,
-}
-
-struct Pump {
-  id: u64,
   timeout: Timeout,
   frame: FrameCallback,
 }
@@ -52,92 +45,57 @@ impl Inbox {
   /// Runs `job` on the UI thread at its next turn, from any thread.
   pub(crate) fn post(&self, job: Job) {
     lock(&self.jobs).push(job);
-    self.arm(Duration::ZERO);
-  }
-
-  fn arm(&self, after: Duration) {
-    for pump in lock(&self.pumps).iter() {
-      arm(&pump.timeout, after);
-    }
-  }
-
-  fn start_frames(&self) {
-    for pump in lock(&self.pumps).iter() {
-      pump.frame.start();
-    }
-  }
-}
-
-/// A pump of a component: removed from the scheduler when the component is dropped.
-pub(crate) struct PumpGuard {
-  id: u64,
-  inbox: Arc<Inbox>,
-}
-
-impl Drop for PumpGuard {
-  fn drop(&mut self) {
-    let removed: Vec<Pump> = {
-      let mut pumps = lock(&self.inbox.pumps);
-      let (gone, kept) = pumps.drain(..).partition(|pump| pump.id == self.id);
-      *pumps = kept;
-      gone
-    };
-    for pump in removed {
-      pump.timeout.cancel();
-      pump.frame.cancel();
-    }
+    arm(&self.timeout, Duration::ZERO);
   }
 }
 
 struct TimerEntry {
-  callback: JsRef,
+  callback: Handle,
   /// An interval's period; `None` for a timeout.
   every: Option<Duration>,
-  arguments: Vec<JsRef>,
+  arguments: Vec<Handle>,
+  /// The component whose JS set it.
+  owner: Option<Owner>,
 }
 
-/// The scheduler of one engine.
-#[derive(Default)]
+/// The scheduler of one engine, made on the UI thread.
 pub(crate) struct Scheduler {
   pub(crate) inbox: Arc<Inbox>,
   timers: RefCell<BTreeMap<(Instant, u64), TimerEntry>>,
   /// When each timer fires, by its id: what `clearTimeout` finds it by.
   deadlines: RefCell<HashMap<u64, Instant>>,
   next_timer: Cell<u64>,
-  /// What the pumps are armed for: the earliest timer when they were.
+  /// What the timeout is armed for: the earliest timer when it was.
   armed_for: Cell<Option<Instant>>,
-  frames: RefCell<Vec<(u64, JsRef)>>,
+  frames: RefCell<Vec<(u64, Handle, Option<Owner>)>>,
   next_frame: Cell<u64>,
   tasks: RefCell<HashMap<u64, Task>>,
   next_task: Cell<u64>,
-  next_pump: Cell<u64>,
 }
 
 impl Scheduler {
-  /// The pump of a JS component placed from Rust, from what its lurq `Ctx` made in `create`.
-  pub(crate) fn pump(&self, timeout: Timeout, frame: FrameCallback) -> PumpGuard {
+  pub(crate) fn new() -> Self {
+    let frame = thread_frame(|_| frame());
+    // It runs once a frame is asked for.
     frame.cancel();
-    let id = self.next_pump.get() + 1;
-    self.next_pump.set(id);
-    lock(&self.inbox.pumps).push(Pump { id, timeout, frame });
-    let guard = PumpGuard {
-      id,
-      inbox: self.inbox.clone(),
-    };
-    // What waited for a pump runs now.
-    self.armed_for.set(None);
-    if !lock(&self.inbox.jobs).is_empty() {
-      self.inbox.arm(Duration::ZERO);
-    } else {
-      self.rearm();
+    Self {
+      inbox: Arc::new(Inbox {
+        jobs: Mutex::default(),
+        timeout: thread_timeout(turn),
+        frame,
+      }),
+      timers: RefCell::default(),
+      deadlines: RefCell::default(),
+      next_timer: Cell::default(),
+      armed_for: Cell::default(),
+      frames: RefCell::default(),
+      next_frame: Cell::default(),
+      tasks: RefCell::default(),
+      next_task: Cell::default(),
     }
-    if !self.frames.borrow().is_empty() {
-      self.inbox.start_frames();
-    }
-    guard
   }
 
-  pub(crate) fn set_timer(&self, callback: JsRef, delay: Duration, every: bool, arguments: Vec<JsRef>) -> u64 {
+  pub(crate) fn set_timer(&self, callback: Handle, delay: Duration, every: bool, arguments: Vec<Handle>) -> u64 {
     let id = self.next_timer.get() + 1;
     self.next_timer.set(id);
     let at = timer_now() + delay;
@@ -147,6 +105,7 @@ impl Scheduler {
         callback,
         every: every.then_some(delay),
         arguments,
+        owner: crate::owner::current(),
       },
     );
     self.deadlines.borrow_mut().insert(id, at);
@@ -162,28 +121,28 @@ impl Scheduler {
     }
   }
 
-  /// Arms the pumps for the earliest timer, or for nothing.
+  /// Arms the timeout for the earliest timer, or for nothing.
   fn rearm(&self) {
     let earliest = self.timers.borrow().keys().next().map(|(at, _)| *at);
     self.armed_for.set(earliest);
-    if let Some(at) = earliest {
-      self.inbox.arm(at.saturating_duration_since(timer_now()));
+    match earliest {
+      Some(at) => arm(&self.inbox.timeout, at.saturating_duration_since(timer_now())),
+      // Work another thread handed over keeps it armed.
+      None if lock(&self.inbox.jobs).is_empty() => self.inbox.timeout.cancel(),
+      None => {}
     }
   }
 
-  pub(crate) fn request_frame(&self, callback: JsRef) -> u64 {
+  pub(crate) fn request_frame(&self, callback: Handle) -> u64 {
     let id = self.next_frame.get() + 1;
     self.next_frame.set(id);
-    let first = self.frames.borrow().is_empty();
-    self.frames.borrow_mut().push((id, callback));
-    if first {
-      self.inbox.start_frames();
-    }
+    self.frames.borrow_mut().push((id, callback, crate::owner::current()));
+    self.inbox.frame.start();
     id
   }
 
   pub(crate) fn cancel_frame(&self, id: u64) {
-    self.frames.borrow_mut().retain(|(frame, _)| *frame != id);
+    self.frames.borrow_mut().retain(|(frame, ..)| *frame != id);
   }
 
   /// Runs a Rust future on the UI thread, polled whenever it is woken.
@@ -242,7 +201,7 @@ impl Wake for TaskWaker {
   }
 }
 
-/// A pump's timeout fired: run what other threads handed over, then the timers that are due, and arm again.
+/// The timeout fired: run what other threads handed over, then the timers that are due, and arm again.
 pub(crate) fn turn() {
   let Some(engine) = runtime::running() else {
     return;
@@ -252,7 +211,7 @@ pub(crate) fn turn() {
   for job in jobs {
     job();
   }
-  // On lurq's timer clock: the one a test drives, as it drives the pumps.
+  // On lurq's timer clock: the one a test drives.
   let now = timer_now();
   scheduler.armed_for.set(None);
   loop {
@@ -267,6 +226,7 @@ pub(crate) fn turn() {
       callback,
       every,
       arguments,
+      owner,
     } = entry;
     if let Some(every) = every {
       // Before it runs, so that it can clear itself. A late interval skips what it missed.
@@ -279,15 +239,16 @@ pub(crate) fn turn() {
           callback: callback.clone(),
           every: Some(every),
           arguments: arguments.clone(),
+          owner: owner.clone(),
         },
       );
     }
-    crate::globals::call_logged("a timer", &callback, &arguments);
+    crate::globals::call_logged("a timer", &callback, &arguments, owner.as_ref());
   }
   scheduler.rearm();
 }
 
-/// A pump's frame callback ran: the frame's callbacks run, each once. Answers whether the next frame is wanted.
+/// The frame callback ran: the frame's callbacks run, each once. Answers whether the next frame is wanted.
 pub(crate) fn frame() -> bool {
   let Some(engine) = runtime::running() else {
     return false;
@@ -296,8 +257,8 @@ pub(crate) fn frame() -> bool {
   if frames.is_empty() {
     return false;
   }
-  for (_, callback) in frames {
-    crate::globals::call_with_now("requestAnimationFrame", &callback);
+  for (_, callback, owner) in frames {
+    crate::globals::call_with_now("requestAnimationFrame", &callback, owner.as_ref());
   }
   !engine.scheduler.frames.borrow().is_empty()
 }

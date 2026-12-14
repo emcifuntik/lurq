@@ -5,7 +5,11 @@ use std::time::Duration;
 
 use rquickjs::{Ctx, Exception, Function, Object, Value, function::Rest};
 
-use crate::{handles::JsRef, runtime};
+use crate::{
+  handles::Handle,
+  owner::{self, Owner},
+  runtime,
+};
 
 fn delay(ms: Option<f64>) -> Duration {
   let ms = ms.filter(|ms| ms.is_finite() && *ms > 0.0).unwrap_or(0.0);
@@ -82,24 +86,24 @@ pub(crate) fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
   Ok(())
 }
 
-/// Calls a JS function JS handed over earlier (a timer's, a frame's), logging what it throws: nothing is above it to
-/// catch it.
-pub(crate) fn call_logged(what: &str, callback: &JsRef, arguments: &[JsRef]) {
-  let outcome = runtime::with(|engine, ctx| {
-    let function = engine.handles.get(&ctx, callback);
-    let Some(function) = function.as_function() else {
-      return;
-    };
-    let arguments: Vec<Value> = arguments.iter().map(|arg| engine.handles.get(&ctx, arg)).collect();
-    let result = (|| {
-      let mut args = rquickjs::function::Args::new(ctx.clone(), arguments.len());
-      args.push_args(arguments)?;
-      function.call_arg::<Value>(args)
-    })();
-    if let Err(error) = result {
-      let why = crate::errors::describe(&ctx, error);
-      tracing::error!(target: "lurq_js", "{what} threw: {why}");
-    }
+/// Calls a JS function JS handed over earlier (a timer's), as its owner's: what it throws goes there.
+pub(crate) fn call_logged(what: &str, callback: &Handle, arguments: &[Handle], owner: Option<&Owner>) {
+  let outcome = owner::within(owner, || {
+    runtime::with(|engine, ctx| {
+      let function = engine.handles.get(&ctx, callback);
+      let Some(function) = function.as_function() else {
+        return;
+      };
+      let arguments: Vec<Value> = arguments.iter().map(|arg| engine.handles.get(&ctx, arg)).collect();
+      let result = (|| {
+        let mut args = rquickjs::function::Args::new(ctx.clone(), arguments.len());
+        args.push_args(arguments)?;
+        function.call_arg::<Value>(args)
+      })();
+      if let Err(error) = result {
+        owner::threw(owner, what, &crate::errors::describe(&ctx, error));
+      }
+    })
   });
   if let Err(unavailable) = outcome {
     tracing::warn!(target: "lurq_js", "{what} was not run: {unavailable}");
@@ -107,22 +111,23 @@ pub(crate) fn call_logged(what: &str, callback: &JsRef, arguments: &[JsRef]) {
 }
 
 /// Calls a frame's callback with the time, as `performance.now()` gives it.
-pub(crate) fn call_with_now(what: &str, callback: &JsRef) {
-  let outcome = runtime::with(|engine, ctx| {
-    let function = engine.handles.get(&ctx, callback);
-    let Some(function) = function.as_function() else {
-      return;
-    };
-    let now = ctx
-      .globals()
-      .get::<_, Object>("performance")
-      .and_then(|performance| performance.get::<_, Function>("now"))
-      .and_then(|now| now.call::<_, f64>(()))
-      .unwrap_or(0.0);
-    if let Err(error) = function.call::<_, Value>((now,)) {
-      let why = crate::errors::describe(&ctx, error);
-      tracing::error!(target: "lurq_js", "{what} threw: {why}");
-    }
+pub(crate) fn call_with_now(what: &str, callback: &Handle, owner: Option<&Owner>) {
+  let outcome = owner::within(owner, || {
+    runtime::with(|engine, ctx| {
+      let function = engine.handles.get(&ctx, callback);
+      let Some(function) = function.as_function() else {
+        return;
+      };
+      let now = ctx
+        .globals()
+        .get::<_, Object>("performance")
+        .and_then(|performance| performance.get::<_, Function>("now"))
+        .and_then(|now| now.call::<_, f64>(()))
+        .unwrap_or(0.0);
+      if let Err(error) = function.call::<_, Value>((now,)) {
+        owner::threw(owner, what, &crate::errors::describe(&ctx, error));
+      }
+    })
   });
   if let Err(unavailable) = outcome {
     tracing::warn!(target: "lurq_js", "{what} was not run: {unavailable}");

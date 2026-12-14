@@ -20,17 +20,21 @@ app = ["lurq/winit", "lurq/wgpu"]
 compiler = ["dep:oxc"]
 # `fetch` in JS, on a thread of its own per request (ureq, as lurq's `http`).
 fetch = ["dep:ureq", "lurq/http"]
+# Futures of the app's functions run on a Tokio runtime it gives (`Runtime::tokio`, `lurq_js::on_tokio`).
+tokio = ["dep:tokio", "lurq/tokio"]
 
 [dependencies]
 lurq = { path = "../lurq", default-features = false, features = ["dynamic"] }
 lurq_js_macros = { path = "../lurq_js_macros", version = "0.1.0" }
 oxc = { version = "0.163", default-features = false, features = ["transformer", "codegen", "semantic"], optional = true }
 rquickjs = { version = "0.15", features = ["loader", "macro"] }
+tokio = { version = "1.52.3", optional = true, default-features = false, features = ["rt"] }
 ureq = { version = "3.3.0", optional = true }
 tracing.workspace = true
 
 [dev-dependencies]
 lurq = { path = "../lurq", default-features = false, features = ["dynamic", "winit", "wgpu"] }
+tokio = { version = "1.52.3", default-features = false, features = ["rt", "rt-multi-thread"] }
 
 [[example]]
 name = "todos"

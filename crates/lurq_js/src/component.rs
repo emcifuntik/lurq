@@ -1,6 +1,6 @@
 //! A JS component in a Rust tree (design/js-bindings.md §4.2), and the one Rust component every JS component is (§2).
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
 
 use lurq::{
   app::{
@@ -14,12 +14,12 @@ use rquickjs::{Ctx, Function, Module, Object, Value};
 
 use crate::{
   errors::{describe, error_box},
-  handles::JsRef,
+  handles::Handle,
   modules::normalize_name,
   native,
+  owner::{self, Owner},
   props::{self, Callback, Prop},
   runtime::{self, Engine},
-  scheduler::{self, PumpGuard},
   signals::JsSignal,
 };
 
@@ -130,17 +130,17 @@ enum Source {
   /// An export of a module, placed from Rust.
   Module { module: Arc<str>, export: Arc<str> },
   /// A component function, placed from JSX.
-  Function(JsRef),
+  Function(Handle),
 }
 
 #[derive(Clone, Debug)]
 enum Given {
   Rust(Vec<(Arc<str>, Prop)>),
-  Js(JsRef),
+  Js(Handle),
 }
 
 impl JsProps {
-  pub(crate) fn from_jsx(component: JsRef, props: JsRef) -> Self {
+  pub(crate) fn from_jsx(component: Handle, props: Handle) -> Self {
     Self {
       source: Source::Function(component),
       given: Given::Js(props),
@@ -165,7 +165,7 @@ impl PartialEq for JsProps {
 }
 
 /// Whether two JS values are the same (`Object.is`), or `shallow`ly equal objects.
-fn same_js(a: &JsRef, b: &JsRef, shallow: bool) -> bool {
+fn same_js(a: &Handle, b: &Handle, shallow: bool) -> bool {
   runtime::with(|engine, ctx| {
     let (a, b) = (engine.handles.get(&ctx, a), engine.handles.get(&ctx, b));
     if shallow {
@@ -204,12 +204,12 @@ pub struct JsComponent {
   instance: Result<Instance, String>,
   /// What errors below a JS `ErrorBoundary` go to.
   boundary: Option<native::Boundary>,
-  /// The runtime's timers and frames are driven through a JS component placed from Rust: kept while it is.
-  _pump: Option<PumpGuard>,
+  /// What its handlers, effects and timers hold: where what they throw is shown.
+  owner: Owner,
 }
 
 struct Instance {
-  handle: JsRef,
+  handle: Handle,
   after_layout: bool,
 }
 
@@ -219,37 +219,34 @@ impl Component for JsComponent {
   fn create(ctx: &mut LurqCtx) -> Self {
     let props = ctx.props::<JsProps>().clone();
     let mut name = place(&props.source, None);
-    let instance = native::creating(ctx, || {
-      runtime::with(|engine, js| {
-        let component = component(engine, &js, &props.source)?;
-        name = place(&props.source, component.get::<_, Option<String>>("name").ok().flatten());
-        let given = given(engine, &js, &props.given)?;
-        let instance: Object = engine
-          .internal(&js, "instantiate")
-          .call((component, given))
-          .map_err(|error| describe(&js, error))?;
-        let after_layout = instance.get::<_, bool>("hasAfterLayout").unwrap_or(false);
-        Ok(Instance {
-          handle: engine.handles.save(instance.into_value()),
-          after_layout,
-        })
-      })
-      .map_err(|unavailable| unavailable.to_string())
-      .and_then(|made| made)
-    });
     let boundary = ctx.use_context::<native::Boundary>();
-    let pump = matches!(props.source, Source::Module { .. })
-      .then(|| {
-        let timeout = ctx.create_timeout(Duration::ZERO, scheduler::turn);
-        let frame = ctx.on_frame(|_| scheduler::frame());
-        runtime::running().map(|engine| engine.scheduler.pump(timeout, frame))
+    let owner = Owner::new(name.clone(), ctx.signal(None), boundary.clone());
+    let instance = owner::within(Some(&owner), || {
+      native::creating(ctx, || {
+        runtime::with(|engine, js| {
+          let component = component(engine, &js, &props.source)?;
+          name = place(&props.source, component.get::<_, Option<String>>("name").ok().flatten());
+          let given = given(engine, &js, &props.given)?;
+          let instance: Object = engine
+            .internal(&js, "instantiate")
+            .call((component, given))
+            .map_err(|error| describe(&js, error))?;
+          let after_layout = instance.get::<_, bool>("hasAfterLayout").unwrap_or(false);
+          Ok(Instance {
+            handle: engine.handles.save(instance.into_value()),
+            after_layout,
+          })
+        })
+        .map_err(|unavailable| unavailable.to_string())
+        .and_then(|made| made)
       })
-      .flatten();
+    });
+    owner.set_place(name.clone());
     let component = Self {
       name,
       instance,
       boundary,
-      _pump: pump,
+      owner,
     };
     if let Err(why) = &component.instance {
       component.report(why);
@@ -262,11 +259,16 @@ impl Component for JsComponent {
       Ok(instance) => instance,
       Err(why) => return error_box(&self.name, why),
     };
+    if let Some(why) = self.owner.failed() {
+      return error_box(&self.name, &why);
+    }
     let props = ctx.props::<JsProps>().clone();
-    let outcome = runtime::with(|engine, js| {
-      let given = given(engine, &js, &props.given)?;
-      let tree = method(engine, &js, &instance.handle, "render", (given,))?;
-      crate::elements::element(engine, &js, &tree)
+    let outcome = owner::within(Some(&self.owner), || {
+      runtime::with(|engine, js| {
+        let given = given(engine, &js, &props.given)?;
+        let tree = method(engine, &js, &instance.handle, "render", (given,))?;
+        crate::elements::element(engine, &js, &tree)
+      })
     });
     match outcome
       .map_err(|unavailable| unavailable.to_string())
@@ -306,10 +308,18 @@ impl JsComponent {
 
   fn lifecycle(&self, name: &str) {
     let Ok(instance) = &self.instance else { return };
-    let outcome = runtime::with(|engine, js| method(engine, &js, &instance.handle, name, ()).map(drop));
+    let outcome = owner::within(Some(&self.owner), || {
+      runtime::with(|engine, js| method(engine, &js, &instance.handle, name, ()).map(drop))
+    });
     if let Ok(Err(why)) = outcome {
-      tracing::error!(target: "lurq_js", "{}: {name}: {why}", self.name);
+      owner::threw(Some(&self.owner), name, &why);
     }
+  }
+}
+
+impl Drop for JsComponent {
+  fn drop(&mut self) {
+    self.owner.unmounted();
   }
 }
 
@@ -359,7 +369,7 @@ fn given<'js>(engine: &Engine, ctx: &Ctx<'js>, given: &Given) -> Result<Value<'j
 fn method<'js>(
   engine: &Engine,
   ctx: &Ctx<'js>,
-  this: &JsRef,
+  this: &Handle,
   name: &str,
   args: impl rquickjs::function::IntoArgs<'js>,
 ) -> Result<Value<'js>, String> {

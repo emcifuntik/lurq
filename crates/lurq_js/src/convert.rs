@@ -7,7 +7,7 @@ use lurq::dynamic::{DynCallback, DynSignal, DynType, DynValue};
 use rquickjs::{Array, Ctx, Function, Object, Value};
 
 use crate::{
-  handles::JsRef,
+  handles::Handle,
   runtime::{self, Engine},
   signals::SignalKind,
 };
@@ -114,10 +114,11 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
 /// A JS function as a callback lurq calls: it runs in this runtime, with the value as JS, and answers its result.
 fn callback(engine: &Engine, function: &Function<'_>) -> DynCallback {
   let handle = engine.handles.save(function.clone().into_value());
-  DynCallback::new(move |argument| call(&handle, argument))
+  let owner = crate::owner::current();
+  DynCallback::new(move |argument| crate::owner::within(owner.as_ref(), || call(&handle, owner.as_ref(), argument)))
 }
 
-fn call(handle: &JsRef, argument: DynValue) -> DynValue {
+fn call(handle: &Handle, owner: Option<&crate::owner::Owner>, argument: DynValue) -> DynValue {
   let outcome = runtime::with(|engine, ctx| {
     let function = engine.handles.get(&ctx, handle);
     let Some(function) = function.as_function() else {
@@ -139,7 +140,7 @@ fn call(handle: &JsRef, argument: DynValue) -> DynValue {
       Ok(_) if is_event => answer(&event),
       Ok(_) => DynValue::Null,
       Err(error) => {
-        tracing::error!(target: "lurq_js", "a handler threw: {}", crate::errors::describe(&ctx, error));
+        crate::owner::threw(owner, "a handler", &crate::errors::describe(&ctx, error));
         DynValue::Null
       }
     }

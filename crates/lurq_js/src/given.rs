@@ -2,8 +2,9 @@
 //! into JS when QuickJS starts and imported from the module `"app"` (design/js-bindings.md §4.3, §4.5).
 
 use std::{
-  any::Any,
+  any::{Any, TypeId},
   cell::RefCell,
+  collections::HashMap,
   panic::{AssertUnwindSafe, catch_unwind},
   rc::Rc,
   sync::Arc,
@@ -13,14 +14,15 @@ use lurq::{app::component::Component, node::Element};
 use rquickjs::{Array, Class, Ctx, Exception, Function, JsLifetime, Object, Value, class::Trace, function::Rest};
 
 use crate::{
-  Prop,
+  JsInstance, JsRefError, Prop,
   bridge::{__private::MemberKind, Declarations, FromJs, JsClass, JsMethods, Reply, Thrown, panic_text},
-  handles::JsRef,
+  handles::{Handle, Handles},
   props, runtime,
 };
 
 pub(crate) type Call = Rc<dyn Fn(Vec<Prop>) -> Result<Reply, Thrown>>;
-type Make = Rc<dyn for<'js> Fn(&Ctx<'js>, &str) -> rquickjs::Result<Value<'js>>>;
+/// Makes what JS gets, and for a Rust type's value the function that makes an instance of it (`wrap`).
+type Make = Rc<dyn for<'js> Fn(&Ctx<'js>, &str) -> rquickjs::Result<(Value<'js>, Option<Function<'js>>)>>;
 type Types = Rc<dyn Fn(&mut Declarations, &str) -> String>;
 pub(crate) type Build = Rc<dyn Fn(Prop, Option<String>) -> Result<Element, String>>;
 
@@ -29,14 +31,17 @@ pub(crate) struct Given {
   pub(crate) name: String,
   make: Make,
   types: Types,
+  /// The Rust type of an object or a class, and whether it is a class.
+  native: Option<(TypeId, bool)>,
 }
 
 impl Given {
   pub(crate) fn function(name: String, call: Call, types: Types) -> Self {
     Self {
       name,
-      make: Rc::new(move |ctx, name| function_to_js(ctx, name, call.clone()).map(Function::into_value)),
+      make: Rc::new(move |ctx, name| function_to_js(ctx, name, call.clone()).map(|f| (f.into_value(), None))),
       types,
+      native: None,
     }
   }
 
@@ -48,7 +53,7 @@ impl Given {
         let glue = glue::<T>(ctx, name, false)?;
         let wrap: Function = glue.get("wrap")?;
         let boxed = Class::instance(ctx.clone(), NativeBox::new(value.clone()))?;
-        wrap.call((boxed,))
+        Ok((wrap.call((boxed,))?, Some(wrap)))
       }),
       types: Rc::new(|declarations, name| {
         let members = T::ts_members(declarations)
@@ -58,13 +63,17 @@ impl Given {
           .collect::<String>();
         format!("  export const {name}: {{\n{members}  }}\n")
       }),
+      native: Some((TypeId::of::<T>(), false)),
     }
   }
 
   pub(crate) fn class<T: JsClass>(name: String) -> Self {
     Self {
       name,
-      make: Rc::new(|ctx, name| glue::<T>(ctx, name, true)?.get("C")),
+      make: Rc::new(|ctx, name| {
+        let glue = glue::<T>(ctx, name, true)?;
+        Ok((glue.get("C")?, Some(glue.get("wrap")?)))
+      }),
       types: Rc::new(|declarations, name| {
         let members = T::ts_members(declarations)
           .into_iter()
@@ -72,6 +81,7 @@ impl Given {
           .collect::<String>();
         format!("  export class {name} {{\n{members}  }}\n")
       }),
+      native: Some((TypeId::of::<T>(), true)),
     }
   }
 
@@ -91,16 +101,17 @@ impl Given {
     });
     let given = Self {
       name,
-      make: Rc::new(|ctx, name| rquickjs::String::from_str(ctx.clone(), name).map(|name| name.into_value())),
+      make: Rc::new(|ctx, name| rquickjs::String::from_str(ctx.clone(), name).map(|name| (name.into_value(), None))),
       types: Rc::new(|declarations, name| {
         let props = C::Props::ts(declarations);
         format!("  export const {name}: (props: {props}) => unknown\n")
       }),
+      native: None,
     };
     (given, build)
   }
 
-  pub(crate) fn to_js<'js>(&self, ctx: &Ctx<'js>) -> rquickjs::Result<Value<'js>> {
+  pub(crate) fn to_js<'js>(&self, ctx: &Ctx<'js>) -> rquickjs::Result<(Value<'js>, Option<Function<'js>>)> {
     (self.make)(ctx, &self.name)
   }
 
@@ -127,7 +138,7 @@ impl NativeBox {
 /// with `new` (an object the app gives).
 const GLUE: &str = r#"
 (name, construct, members) => {
-  const native = Symbol(name)
+  const native = Symbol.for("lurq.native")
   const own = (self, what) => {
     const value = self === null || self === undefined ? undefined : self[native]
     if (value === undefined) throw new TypeError(`${what} is called on a ${name}`)
@@ -287,7 +298,7 @@ fn reply_to_js<'js>(
   }
 }
 
-fn settle(what: &str, resolve: &JsRef, reject: &JsRef, outcome: Result<Prop, String>) {
+fn settle(what: &str, resolve: &Handle, reject: &Handle, outcome: Result<Prop, String>) {
   let settled = runtime::with(|engine, ctx| {
     let result = match outcome {
       Ok(prop) => props::to_js(&ctx, &prop).and_then(|value| {
@@ -317,22 +328,92 @@ pub(crate) fn module_source(given: &[Given]) -> String {
   source
 }
 
-/// Puts what the app gives where the module `"app"` reads it.
-pub(crate) fn install(ctx: &Ctx<'_>, given: &[Given]) -> rquickjs::Result<()> {
+/// What makes an instance of each Rust type the app gave JS, by its type: its class's, or its object's.
+pub(crate) type Wraps = HashMap<TypeId, Handle>;
+
+/// Puts what the app gives where the module `"app"` reads it; answers what makes instances of its Rust types.
+pub(crate) fn install(ctx: &Ctx<'_>, given: &[Given], handles: &Handles) -> rquickjs::Result<Wraps> {
+  let mut wraps = Wraps::new();
   if given.is_empty() {
-    return Ok(());
+    return Ok(wraps);
   }
   let app = Object::new(ctx.clone())?;
   for item in given {
-    app.set(item.name.as_str(), item.to_js(ctx)?)?;
+    let (value, wrap) = item.to_js(ctx)?;
+    app.set(item.name.as_str(), value)?;
+    if let (Some((type_id, class)), Some(wrap)) = (item.native, wrap)
+      && (class || !wraps.contains_key(&type_id))
+    {
+      wraps.insert(type_id, handles.save(wrap.into_value()));
+    }
   }
   let symbol: rquickjs::Symbol = ctx.eval("Symbol.for(\"lurq.app\")")?;
-  ctx.globals().set(symbol, app)
+  ctx.globals().set(symbol, app)?;
+  Ok(wraps)
+}
+
+/// The Rust value a JS value holds, if it is an instance of a class or an object the app gave.
+fn native_value(value: &Value<'_>) -> Option<Rc<dyn Any>> {
+  let object = value.as_object()?;
+  let symbol: rquickjs::Symbol = value.ctx().eval("Symbol.for(\"lurq.native\")").ok()?;
+  let boxed: Value = object.get(symbol).ok()?;
+  let boxed = Class::<NativeBox>::from_value(&boxed).ok()?;
+  let value = boxed.borrow().value.clone();
+  Some(value)
+}
+
+/// Whether a JS value is an instance of a class or an object the app gave.
+pub(crate) fn is_native(value: &Value<'_>) -> bool {
+  value.is_object() && native_value(value).is_some()
+}
+
+/// A new instance of `T`'s class (or of the object's type the app gave), holding `value`.
+pub(crate) fn new_instance<T: 'static>(value: T) -> Result<JsInstance, JsRefError> {
+  runtime::with(|engine, ctx| {
+    let wrap = engine
+      .wraps
+      .get(&TypeId::of::<T>())
+      .ok_or(JsRefError::NotGiven(std::any::type_name::<T>()))?;
+    let wrap: Function = engine
+      .handles
+      .get(&ctx, wrap)
+      .into_function()
+      .ok_or(JsRefError::NotGiven(std::any::type_name::<T>()))?;
+    let made = Class::instance(ctx.clone(), NativeBox::new(Rc::new(RefCell::new(value))))
+      .and_then(|boxed| wrap.call::<_, Value>((boxed,)))
+      .map_err(|error| JsRefError::Unavailable(crate::errors::describe(&ctx, error)))?;
+    Ok(JsInstance(engine.handles.save(made)))
+  })
+  .map_err(|unavailable| JsRefError::Unavailable(unavailable.to_string()))
+  .and_then(|made| made)
+}
+
+/// The Rust value an instance holds, if it is a `T`.
+pub(crate) fn cell_of<T: 'static>(instance: &JsInstance) -> Result<Rc<RefCell<T>>, JsRefError> {
+  runtime::with(|engine, ctx| {
+    let value = engine.handles.get(&ctx, &instance.0);
+    native_value(&value)
+      .ok_or(JsRefError::Gone)?
+      .downcast::<RefCell<T>>()
+      .map_err(|_| JsRefError::OtherType(std::any::type_name::<T>()))
+  })
+  .map_err(|unavailable| JsRefError::Unavailable(unavailable.to_string()))
+  .and_then(|cell| cell)
 }
 
 /// The TypeScript of the module `"app"`.
 pub(crate) fn types(given: &[Given]) -> String {
   let mut declarations = Declarations::default();
+  for item in given {
+    if let Some((type_id, class)) = item.native {
+      let name = if class {
+        item.name.clone()
+      } else {
+        format!("typeof {}", item.name)
+      };
+      declarations.name_type(type_id, name, class);
+    }
+  }
   let items: Vec<String> = given.iter().map(|item| item.ts(&mut declarations)).collect();
   let mut text = String::from(
     "// What the app gives JS: written by lurq_js (Runtime::write_types). Not to be edited.\n\

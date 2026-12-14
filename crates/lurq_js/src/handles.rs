@@ -1,7 +1,7 @@
 //! What Rust holds of a JS value: a handle into a table its runtime owns (design/js-bindings.md §3.1).
 //!
-//! QuickJS values are not `Send`, and lurq asks for `Send + Sync` of components, props and handlers. A [`JsRef`] is
-//! both: it is an id, and reading it means asking the runtime of the thread for the value. A `JsRef` dropped anywhere
+//! QuickJS values are not `Send`, and lurq asks for `Send + Sync` of components, props and handlers. A [`Handle`] is
+//! both: it is an id, and reading it means asking the runtime of the thread for the value. A `Handle` dropped anywhere
 //! puts its id in its runtime's queue, and the runtime frees the value at its next turn on its thread.
 
 use std::{
@@ -17,7 +17,7 @@ use rquickjs::{Ctx, Persistent, Value};
 pub(crate) type Freed = Arc<Mutex<Vec<u64>>>;
 
 #[derive(Clone, Debug)]
-pub(crate) struct JsRef(Arc<RefInner>);
+pub(crate) struct Handle(Arc<RefInner>);
 
 #[derive(Debug)]
 struct RefInner {
@@ -33,7 +33,7 @@ impl Drop for RefInner {
   }
 }
 
-impl JsRef {
+impl Handle {
   pub(crate) fn id(&self) -> u64 {
     self.0.id
   }
@@ -47,18 +47,18 @@ pub(crate) struct Handles {
 }
 
 impl Handles {
-  pub(crate) fn save(&self, value: Value<'_>) -> JsRef {
+  pub(crate) fn save(&self, value: Value<'_>) -> Handle {
     let id = self.next.get() + 1;
     self.next.set(id);
     let ctx = value.ctx().clone();
     self.table.borrow_mut().insert(id, Persistent::save(&ctx, value));
-    JsRef(Arc::new(RefInner {
+    Handle(Arc::new(RefInner {
       id,
       freed: self.freed.clone(),
     }))
   }
 
-  pub(crate) fn get<'js>(&self, ctx: &Ctx<'js>, handle: &JsRef) -> Value<'js> {
+  pub(crate) fn get<'js>(&self, ctx: &Ctx<'js>, handle: &Handle) -> Value<'js> {
     let persistent = self.table.borrow().get(&handle.id()).cloned();
     persistent
       .and_then(|persistent| persistent.restore(ctx).ok())

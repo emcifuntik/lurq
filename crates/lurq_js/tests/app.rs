@@ -144,6 +144,48 @@ impl Counter {
   }
 }
 
+/// A class whose instances pass between Rust and JS.
+#[derive(Debug)]
+#[lurq_js::class]
+struct Take {
+  name: String,
+  seconds: f64,
+}
+
+#[lurq_js::methods]
+impl Take {
+  #[constructor]
+  fn new(name: String, seconds: f64) -> Self {
+    Self { name, seconds }
+  }
+
+  #[get]
+  fn name(&self) -> String {
+    self.name.clone()
+  }
+
+  #[get]
+  fn seconds(&self) -> f64 {
+    self.seconds
+  }
+
+  fn longer(&self, other: &Take) -> bool {
+    self.seconds > other.seconds
+  }
+
+  fn append(&mut self, other: &Take) {
+    self.name = format!("{}+{}", self.name, other.name);
+    self.seconds += other.seconds;
+  }
+
+  fn copy(&self) -> Take {
+    Take {
+      name: self.name.clone(),
+      seconds: self.seconds,
+    }
+  }
+}
+
 /// A Rust component JS places.
 #[derive(Clone, PartialEq, lurq_js::FromJs)]
 struct BadgeProps {
@@ -248,6 +290,12 @@ fn runtime(db: &Db) -> Runtime {
     })
     .object("db", db.clone())
     .class::<Counter>("Counter")
+    .class::<Take>("Take")
+    .function("longest", |a: &Take, b: &Take| {
+      if a.seconds >= b.seconds { a.name.clone() } else { b.name.clone() }
+    })
+    .function("trim", |take: &mut Take, by: f64| take.seconds -= by)
+    .function("record", |name: String| Take { name, seconds: 2.0 })
     .component::<Badge>("Badge")
 }
 
@@ -460,6 +508,62 @@ fn a_class_makes_instances_dropped_when_js_frees_them() {
 }
 
 #[test]
+fn instances_pass_between_rust_and_js_borrowed_kept_and_made() {
+  let kept: Arc<Mutex<Vec<lurq_js::JsRef<Take>>>> = Arc::default();
+  let (keeping, giving) = (kept.clone(), kept.clone());
+  let runtime = runtime(&db())
+    .function("keep", move |take: lurq_js::JsRef<Take>| keeping.lock().unwrap().push(take))
+    .function("kept", move || giving.lock().unwrap()[0].clone());
+  let screen = Screen::show(
+    runtime,
+    r#"
+      import { Take, longest, trim, record, keep, kept } from "app"
+      export function Screen() {
+        const a = new Take("a", 3)
+        const b = new Take("b", 5)
+        console.log(longest(a, b))
+        trim(b, 4)
+        console.log(`${b.seconds}`)
+        const c = record("c")
+        console.log(`${c instanceof Take} ${c.name} ${a.longer(c)}`)
+        a.append(b)
+        console.log(`${a.name} ${a.seconds}`)
+        try { a.append(a) } catch (error) { console.log(error.message) }
+        try { longest(a, { name: "x" }) } catch (error) { console.log(`${error.constructor.name}: ${error.message}`) }
+        keep(a)
+        const copy = a.copy()
+        console.log(`${kept() === a} ${copy instanceof Take} ${copy !== a} ${copy.name}`)
+        return () => null
+      }
+    "#,
+  );
+  assert_eq!(
+    screen.take(),
+    [
+      "b",
+      "1",
+      "true c true",
+      "a+b 4",
+      "Take.append: the value is in use: a call into it called it again",
+      "TypeError: longest: argument 2: expected an instance of Take, got an object",
+      "true true true a+b",
+    ]
+  );
+  let kept = kept.lock().unwrap()[0].clone();
+  assert_eq!(kept.with(|take| take.name.clone()), Ok("a+b".to_owned()));
+  kept.with_mut(|take| take.name = "renamed".into()).unwrap();
+  assert_eq!(kept.with(|take| take.seconds), Ok(4.0));
+  let made = lurq_js::JsRef::new(Take::new("rust".into(), 1.0)).expect("made on the UI thread");
+  assert_eq!(made.with(|take| take.name.clone()), Ok("rust".to_owned()));
+  let other = std::thread::spawn(move || kept.with(|take| take.seconds)).join().unwrap();
+  assert!(
+    matches!(other, Err(lurq_js::JsRefError::Unavailable(_))),
+    "off the UI thread: {other:?}"
+  );
+  drop(screen);
+}
+
+#[test]
 fn a_rust_component_is_placed_from_jsx_with_props_taken_by_its_derive() {
   let screen = Screen::show(
     runtime(&db()),
@@ -510,8 +614,75 @@ fn the_types_of_the_app_module_are_written() {
     "    constructor(step: number)",
     "    static units(): string[]",
     "  export const Badge: (props: BadgeProps) => unknown",
+    "  export class Take {",
+    "    longer(other: Take): boolean",
+    "    append(other: Take): void",
+    "    copy(): Take",
+    "  export function longest(arg1: Take, arg2: Take): string",
+    "  export function trim(arg1: Take, arg2: number): void",
+    "  export function record(arg1: string): Take",
   ] {
     assert!(types.lines().any(|written| written == line), "{line:?} in\n{types}");
   }
   assert!(!types.contains("forRustAlone"), "{types}");
+}
+
+/// A service whose slow work runs on Tokio.
+#[cfg(feature = "tokio")]
+#[derive(Clone)]
+struct Store;
+
+#[cfg(feature = "tokio")]
+#[lurq_js::methods]
+impl Store {
+  #[on_tokio]
+  async fn slow(&self, word: String) -> String {
+    format!("{word} on {}", std::thread::current().name().unwrap_or("?"))
+  }
+}
+
+#[cfg(feature = "tokio")]
+#[test]
+fn futures_asked_for_tokio_run_there_and_settle_on_the_ui_thread() {
+  let tokio = tokio::runtime::Builder::new_multi_thread()
+    .worker_threads(1)
+    .thread_name("tokio-worker")
+    .build()
+    .unwrap();
+  let runtime = Runtime::new()
+    .tokio(tokio.handle().clone())
+    .function("where", || {
+      lurq_js::on_tokio(async { std::thread::current().name().unwrap_or("?").to_owned() })
+    })
+    .function("boom", || {
+      lurq_js::on_tokio(async {
+        if std::thread::current().name().is_some() {
+          panic!("on Tokio");
+        }
+        0u8
+      })
+    })
+    .object("store", Store);
+  let mut screen = Screen::show(
+    runtime,
+    r#"
+      import { where, boom, store } from "app"
+      export function Screen() {
+        where().then((name) => console.log(`where: ${name}`))
+        boom().catch((error) => console.log(`boom: ${error.message}`))
+        store.slow("hi").then((text) => console.log(`slow: ${text}`))
+        return () => null
+      }
+    "#,
+  );
+  let mut lines = screen.until_logged(3);
+  lines.sort();
+  assert_eq!(
+    lines,
+    [
+      "boom: panicked: on Tokio",
+      "slow: hi on tokio-worker",
+      "where: tokio-worker"
+    ]
+  );
 }

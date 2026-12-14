@@ -144,7 +144,7 @@ fn an_error_boundary_catches_what_a_create_throws_and_takes_an_element() {
 }
 
 #[test]
-fn a_handler_that_throws_is_logged_and_the_app_goes_on() {
+fn a_handler_that_throws_is_shown_in_its_components_place_and_the_app_goes_on() {
   let (mut app, mut tree, lines) = show(
     r#"
       import { Text } from "lurq"
@@ -152,15 +152,66 @@ fn a_handler_that_throws_is_logged_and_the_app_goes_on() {
         const clicks = ctx.signal(0)
         const click = () => {
           clicks.update((n) => n + 1)
-          if (clicks.getUntracked() === 1) throw new Error("first click")
-          console.log("second click")
+          if (clicks.getUntracked() === 2) throw new Error("second click")
+          console.log("first click")
         }
         return () => <Text id="go" onClick={click}>{`clicks ${clicks.get()}`}</Text>
       }
     "#,
   );
   click(&mut app, &mut tree, "go");
+  assert_eq!(texts(&tree), ["clicks 1", "Rust goes on"]);
   click(&mut app, &mut tree, "go");
-  assert_eq!(texts(&tree), ["clicks 2", "Rust goes on"]);
-  assert_eq!(*lines.lock().unwrap(), ["second click"]);
+  assert_eq!(*lines.lock().unwrap(), ["first click"]);
+  // In a development build, as what a render throws; in a release build it is only logged.
+  let texts = texts(&tree);
+  assert_eq!(texts[0], "screen.tsx \u{203a} Screen");
+  assert_eq!(texts[1], "second click");
+  assert!(texts[2].contains("screen.tsx:"), "the stack: {texts:?}");
+  assert_eq!(texts.last().map(String::as_str), Some("Rust goes on"));
+}
+
+#[test]
+fn an_error_boundary_catches_what_a_handler_and_a_timer_below_it_throw() {
+  let (mut app, mut tree, _) = show(
+    r#"
+      import { Column, ErrorBoundary, Text } from "lurq"
+      let armed = true
+      function Fragile() {
+        const fail = () => { if (armed) throw new Error("from a handler") }
+        return <Text id="fail" onClick={fail}>fragile</Text>
+      }
+      function Late() {
+        return <Text id="late" onClick={() => setTimeout(() => { throw new Error("from a timer") }, 0)}>late</Text>
+      }
+      export function Screen() {
+        return (
+          <Column>
+            <ErrorBoundary
+              fallback={(error, reset) => (
+                <Text id="retry" onClick={() => { armed = false; reset() }}>
+                  {`${error.component}: ${error.message}`}
+                </Text>
+              )}
+            >
+              <Fragile />
+              <Late />
+            </ErrorBoundary>
+          </Column>
+        )
+      }
+    "#,
+  );
+  click(&mut app, &mut tree, "fail");
+  assert_eq!(texts(&tree), ["<Fragile>: from a handler", "Rust goes on"]);
+  click(&mut app, &mut tree, "retry");
+  assert_eq!(texts(&tree), ["fragile", "late", "Rust goes on"]);
+  click(&mut app, &mut tree, "late");
+  tree.tick_timers();
+  tree.pass_headless(&mut app);
+  assert_eq!(
+    texts(&tree),
+    ["<Late>: from a timer", "Rust goes on"],
+    "a timer set by a handler belongs to the handler's component"
+  );
 }

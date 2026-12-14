@@ -223,7 +223,7 @@ fn a_wrong_property_is_drawn_in_the_components_place_with_the_element_and_proper
 }
 
 #[test]
-fn a_handler_that_throws_is_logged_and_the_app_goes_on() {
+fn a_handler_that_throws_is_shown_in_its_components_place() {
   let (mut app, mut tree, lines) = show(
     r##"
       import { Column, Rect } from "lurq"
@@ -237,9 +237,16 @@ fn a_handler_that_throws_is_logged_and_the_app_goes_on() {
       }
     "##,
   );
-  click(&mut app, &mut tree, "bad");
   click(&mut app, &mut tree, "good");
+  click(&mut app, &mut tree, "bad");
   assert_eq!(*lines.lock().unwrap(), ["still here"]);
+  // In a development build, as what a render throws: the error box in the component's place.
+  let texts = texts(&tree);
+  assert!(
+    texts.iter().any(|text| text.contains("broken handler")),
+    "the error box tells what the handler threw: {texts:?}"
+  );
+  assert!(tree.get_element_by_id_mut("good").is_none());
 }
 
 #[test]

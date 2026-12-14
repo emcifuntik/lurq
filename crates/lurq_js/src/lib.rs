@@ -30,6 +30,18 @@
 //!
 //! An app in JS alone is [`App`] (feature `app`, on by default).
 //!
+//! # Timers and promises
+//!
+//! A component's own timers are lurq's: `ctx.createTimeout`, `ctx.createInterval` and `ctx.onFrame` run as long as
+//! the component is mounted. The globals `setTimeout`, `setInterval` and `requestAnimationFrame` belong to no
+//! component: they run on the UI thread's own timer and frame callback (`lurq::dynamic::thread_timeout`), which every
+//! window of the thread drives, whether or not a JS component is mounted. So do the promises a Rust future or another
+//! thread settles. `requestAnimationFrame` runs in the frames of the thread's first window.
+//!
+//! What a handler, an effect or a timer throws is logged with the component it belongs to: the one whose `create` or
+//! render made it, or whose handler set the timer. In a development build it is also shown as what a render throws
+//! is: to the `ErrorBoundary` above, or in the error box in the component's place.
+//!
 //! Features: `compiler` (on by default) compiles TypeScript, TSX and JSX in the process with oxc, which needs Rust
 //! 1.98; `app` gives [`App`], with lurq's window; `fetch` gives JS `fetch`.
 //!
@@ -53,6 +65,7 @@ mod globals;
 mod handles;
 mod modules;
 mod native;
+mod owner;
 mod props;
 mod runtime;
 mod scheduler;
@@ -60,7 +73,11 @@ mod signals;
 
 #[cfg(feature = "app")]
 pub use app::App;
-pub use bridge::{__private, Declarations, FromJs, IntoJs, JsClass, JsFunction, JsMethods, Mismatch};
+pub use bridge::{
+  __private, Declarations, FromJs, IntoJs, JsClass, JsFunction, JsInstance, JsMethods, JsRef, JsRefError, Mismatch,
+};
+#[cfg(feature = "tokio")]
+pub use bridge::{OnTokio, on_tokio};
 pub use component::{Js, JsComponent, JsProps};
 /// Takes a JS value as a struct with named fields (an object, its keys in camelCase) or an enum of unit variants (a
 /// string, the variant's name with its first letter in lower case), and writes its TypeScript.

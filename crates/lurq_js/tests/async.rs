@@ -4,13 +4,17 @@
 //! `fetch` against a server on this machine.
 
 use std::{
-  sync::{Arc, Mutex},
+  sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+  },
   time::{Duration, Instant},
 };
 
 use lurq::{
   app::{App, Tree, component::Component, ctx::Ctx, events::MouseButton},
-  components::Column,
+  components::{Column, Text},
+  core::Signal,
   layout::quad::QuadContent,
   node::Element,
 };
@@ -293,26 +297,79 @@ fn a_stream_shows_each_value_its_async_iterator_gives() {
   assert_eq!(screen.texts(), ["fulfilled 3"]);
 }
 
+/// A JS component placed from Rust while `shown` holds.
+struct Switch;
+
+#[derive(Clone)]
+struct Shown(Signal<bool>);
+
+impl PartialEq for Shown {
+  fn eq(&self, _: &Self) -> bool {
+    true
+  }
+}
+
+impl Component for Switch {
+  type Props = Shown;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Switch
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let column = Column::new().child(Text::new("Rust"));
+    if ctx.props::<Shown>().0.get() {
+      column.child(Js::new("screen.tsx", "Screen"))
+    } else {
+      column
+    }
+  }
+}
+
 #[test]
-fn timers_wait_for_a_js_component_and_drop_with_the_runtime() {
-  let mut screen = Screen::show(
-    r#"
-      import { Text } from "lurq"
-      let fired = 0
-      setInterval(() => { fired += 1 }, 10)
-      export function Screen() {
-        return <Text id="read" onClick={() => console.log(`fired ${fired}`)}>read</Text>
-      }
-    "#,
-  );
-  screen.wait(10);
-  screen.wait(10);
-  screen.click("read");
-  assert_eq!(
-    screen.lines(),
-    ["fired 2"],
-    "a timer set as the module loads runs once a component pumps it"
-  );
+fn timers_and_frames_run_with_no_js_component_mounted() {
+  let ticks = Arc::new(AtomicUsize::new(0));
+  let frames = Arc::new(AtomicUsize::new(0));
+  let mut app = App::new();
+  let (counted_ticks, counted_frames) = (ticks.clone(), frames.clone());
+  Runtime::new()
+    .module(
+      "screen.tsx",
+      r#"
+        import { Text } from "lurq"
+        import { tick, frame } from "app"
+        setInterval(() => tick(), 10)
+        const step = () => { if (frame() < 3) requestAnimationFrame(step) }
+        export function Screen() {
+          return <Text id="go" onClick={() => requestAnimationFrame(step)}>js</Text>
+        }
+      "#,
+    )
+    .function("tick", move || {
+      counted_ticks.fetch_add(1, Ordering::Relaxed);
+    })
+    .function("frame", move || counted_frames.fetch_add(1, Ordering::Relaxed) + 1)
+    .install(&mut app);
+  let shown = Signal::new(true);
+  let mut tree = Tree::new();
+  let mut now = Instant::now();
+  tree.set_timer_clock(Some(now));
+  tree.mount_root::<Switch>(&mut app, Shown(shown.clone()));
+  tree.pass_headless(&mut app);
+  let bounds = tree.get_element_by_id_mut("go").and_then(|go| go.bounds()).expect("go");
+  tree.mouse_down(bounds.x + 1.0, bounds.y + 1.0, MouseButton::Left);
+  tree.mouse_up(bounds.x + 1.0, bounds.y + 1.0, MouseButton::Left);
+  shown.set(false);
+  tree.pass_headless(&mut app);
+  assert!(tree.get_element_by_id_mut("go").is_none(), "the JS component is gone");
+  for _ in 0..3 {
+    now += Duration::from_millis(10);
+    tree.set_timer_clock(Some(now));
+    tree.tick_timers_at(now);
+    tree.pass_headless(&mut app);
+  }
+  assert_eq!(ticks.load(Ordering::Relaxed), 3, "the interval runs on with no JS component");
+  assert_eq!(frames.load(Ordering::Relaxed), 3, "each frame runs the callback it asked for, three times");
 }
 
 #[test]

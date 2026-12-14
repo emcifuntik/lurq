@@ -7,7 +7,8 @@ use lurq::app::ctx::Ctx as LurqCtx;
 use rquickjs::{Ctx, Exception, Function, Object, Value};
 
 use crate::{
-  handles::JsRef,
+  handles::Handle,
+  owner::{self, Owner},
   props, runtime,
   signals::{self, JsSlot, SignalKind},
 };
@@ -46,38 +47,55 @@ fn with_creating<'js, R>(
   f(unsafe { &mut *creating })
 }
 
-/// JS a callback of lurq's calls again: an effect, a memo, a watch. Off the UI thread there is no JS to run.
+/// A JS function lurq calls later, with the component it belongs to.
+struct Owned {
+  handle: Handle,
+  owner: Option<Owner>,
+}
+
+fn owned(js: &Ctx<'_>, value: Value<'_>) -> rquickjs::Result<Owned> {
+  Ok(Owned {
+    handle: save(js, value)?,
+    owner: owner::current(),
+  })
+}
+
+/// JS a callback of lurq's calls again: an effect, a memo, a watch, a timer. Off the UI thread there is no JS to run.
 fn call_back(
-  handle: &JsRef,
+  owned: &Owned,
+  what: &str,
   arguments: impl for<'js> FnOnce(&Ctx<'js>) -> rquickjs::Result<Vec<Value<'js>>>,
 ) -> JsSlot {
-  let outcome = runtime::with(|engine, ctx| {
-    let function = engine.handles.get(&ctx, handle);
-    let Some(function) = function.as_function() else {
-      return JsSlot::undefined();
-    };
-    let result = arguments(&ctx).and_then(|arguments| {
-      let mut args = rquickjs::function::Args::new(ctx.clone(), arguments.len());
-      args.push_args(arguments)?;
-      function.call_arg::<Value>(args)
-    });
-    match result {
-      Ok(value) => JsSlot::save(value),
-      Err(error) => {
-        tracing::error!(target: "lurq_js", "{}", crate::errors::describe(&ctx, error));
-        JsSlot::undefined()
+  let owner = owned.owner.as_ref();
+  let outcome = owner::within(owner, || {
+    runtime::with(|engine, ctx| {
+      let function = engine.handles.get(&ctx, &owned.handle);
+      let Some(function) = function.as_function() else {
+        return JsSlot::undefined();
+      };
+      let result = arguments(&ctx).and_then(|arguments| {
+        let mut args = rquickjs::function::Args::new(ctx.clone(), arguments.len());
+        args.push_args(arguments)?;
+        function.call_arg::<Value>(args)
+      });
+      match result {
+        Ok(value) => JsSlot::save(value),
+        Err(error) => {
+          owner::threw(owner, what, &crate::errors::describe(&ctx, error));
+          JsSlot::undefined()
+        }
       }
-    }
+    })
   });
   outcome.unwrap_or_else(|unavailable| {
-    tracing::warn!(target: "lurq_js", "a JS effect, memo or watch was not run: {unavailable}");
+    tracing::warn!(target: "lurq_js", "{what} was not run: {unavailable}");
     JsSlot::undefined()
   })
 }
 
 /// What a JS component below an `ErrorBoundary` hands what it threw to: the handler `ctx.catchErrors` was given.
 #[derive(Clone)]
-pub(crate) struct Boundary(JsRef);
+pub(crate) struct Boundary(Handle);
 
 impl Boundary {
   /// Hands the boundary's handler what `place` threw, as `{ message, stack, component }`. Whether it took it.
@@ -205,9 +223,9 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     Function::new(
       ctx.clone(),
       |js: Ctx<'js>, compute: Function<'js>| -> rquickjs::Result<Value<'js>> {
-        let handle = save(&js, compute.into_value())?;
+        let handle = owned(&js, compute.into_value())?;
         let memo = with_creating(&js, "memo", |ctx| {
-          Ok(ctx.memo(move || call_back(&handle, |_| Ok(Vec::new()))))
+          Ok(ctx.memo(move || call_back(&handle, "a memo", |_| Ok(Vec::new()))))
         })?;
         signals::memo_to_js(&js, memo)
       },
@@ -219,10 +237,10 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     Function::new(
       ctx.clone(),
       |js: Ctx<'js>, effect: Function<'js>| -> rquickjs::Result<()> {
-        let handle = save(&js, effect.into_value())?;
+        let handle = owned(&js, effect.into_value())?;
         with_creating(&js, "onEffect", |ctx| {
           ctx.on_effect(move || {
-            call_back(&handle, |_| Ok(Vec::new()));
+            call_back(&handle, "an effect", |_| Ok(Vec::new()));
           });
           Ok(())
         })
@@ -236,26 +254,30 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
       ctx.clone(),
       |js: Ctx<'js>, signal: Value<'js>, f: Function<'js>| -> rquickjs::Result<()> {
         let kind = signals::of(&signal).ok_or_else(|| Exception::throw_type(&js, "ctx.watch watches a signal"))?;
-        let handle = save(&js, f.into_value())?;
+        let handle = owned(&js, f.into_value())?;
         with_creating(&js, "watch", |ctx| {
           match kind {
             SignalKind::Number(signal) => ctx.watch(&signal, move |value: &f64| {
               let value = *value;
-              call_back(&handle, move |ctx| Ok(vec![Value::new_number(ctx.clone(), value)]));
+              call_back(&handle, "a watch", move |ctx| {
+                Ok(vec![Value::new_number(ctx.clone(), value)])
+              });
             }),
             SignalKind::Text(signal) => ctx.watch(&signal, move |value: &String| {
               let value = value.clone();
-              call_back(&handle, move |ctx| {
+              call_back(&handle, "a watch", move |ctx| {
                 Ok(vec![rquickjs::String::from_str(ctx.clone(), &value)?.into_value()])
               });
             }),
             SignalKind::Flag(signal) => ctx.watch(&signal, move |value: &bool| {
               let value = *value;
-              call_back(&handle, move |ctx| Ok(vec![Value::new_bool(ctx.clone(), value)]));
+              call_back(&handle, "a watch", move |ctx| {
+                Ok(vec![Value::new_bool(ctx.clone(), value)])
+              });
             }),
             SignalKind::Value(signal) => ctx.watch(&signal, move |value: &JsSlot| {
               let value = value.clone();
-              call_back(&handle, move |ctx| Ok(vec![value.get(ctx)]));
+              call_back(&handle, "a watch", move |ctx| Ok(vec![value.get(ctx)]));
             }),
           }
           Ok(())
@@ -318,13 +340,13 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     Function::new(
       ctx.clone(),
       |js: Ctx<'js>, ms: f64, f: Function<'js>, repeat: bool| -> rquickjs::Result<Value<'js>> {
-        let handle = save(&js, f.into_value())?;
+        let handle = owned(&js, f.into_value())?;
         let ms = if ms.is_finite() && ms > 0.0 { ms } else { 0.0 };
         let duration = Duration::from_secs_f64(ms / 1000.0);
         let method = if repeat { "createInterval" } else { "createTimeout" };
         let timer = with_creating(&js, method, |ctx| {
           let run = move || {
-            call_back(&handle, |_| Ok(Vec::new()));
+            call_back(&handle, "a timer", |_| Ok(Vec::new()));
           };
           Ok(if repeat {
             Timer::Interval(ctx.create_interval(duration, run))
@@ -349,11 +371,13 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     Function::new(
       ctx.clone(),
       |js: Ctx<'js>, f: Function<'js>| -> rquickjs::Result<Value<'js>> {
-        let handle = save(&js, f.into_value())?;
+        let handle = owned(&js, f.into_value())?;
         let frames = with_creating(&js, "onFrame", |ctx| {
           Ok(ctx.on_frame(move |frame| {
             let delta = frame.delta.as_secs_f64() * 1000.0;
-            let goes_on = call_back(&handle, move |ctx| Ok(vec![Value::new_number(ctx.clone(), delta)]));
+            let goes_on = call_back(&handle, "a frame callback", move |ctx| {
+              Ok(vec![Value::new_number(ctx.clone(), delta)])
+            });
             runtime::with(|_, ctx| {
               let value = goes_on.get(&ctx);
               value.as_bool().unwrap_or(false)
@@ -398,7 +422,7 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
   Ok(natives)
 }
 
-fn save(js: &Ctx<'_>, value: Value<'_>) -> rquickjs::Result<JsRef> {
+fn save(js: &Ctx<'_>, value: Value<'_>) -> rquickjs::Result<Handle> {
   runtime::running()
     .map(|engine| engine.handles.save(value))
     .ok_or_else(|| Exception::throw_internal(js, "lurq_js is not running"))

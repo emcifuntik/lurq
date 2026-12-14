@@ -12,11 +12,11 @@ use lurq::{
 };
 use rquickjs::{Class, Ctx, Exception, Function, JsLifetime, Value, class::Trace};
 
-use crate::{handles::JsRef, runtime};
+use crate::{handles::Handle, runtime};
 
 /// A JS value held by Rust, compared as JS's `Object.is` compares; `undefined` holds nothing.
 #[derive(Clone)]
-pub(crate) struct JsSlot(Option<JsRef>);
+pub(crate) struct JsSlot(Option<Handle>);
 
 impl JsSlot {
   pub(crate) fn save(value: Value<'_>) -> Self {

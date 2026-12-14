@@ -26,6 +26,8 @@ pub struct App {
   title: String,
   size: (u32, u32),
   runtime: Runtime,
+  #[cfg(feature = "tokio")]
+  tokio: Option<tokio::runtime::Handle>,
 }
 
 impl App {
@@ -36,6 +38,8 @@ impl App {
       title: "lurq".into(),
       size: (800, 600),
       runtime: Runtime::new(),
+      #[cfg(feature = "tokio")]
+      tokio: None,
     }
   }
 
@@ -63,6 +67,13 @@ impl App {
     self
   }
 
+  /// The Tokio runtime lurq's futures and the app's functions run on ([`Runtime::tokio`]).
+  #[cfg(feature = "tokio")]
+  pub fn tokio(mut self, handle: tokio::runtime::Handle) -> Self {
+    self.tokio = Some(handle);
+    self
+  }
+
   /// Opens the window and runs until it is closed.
   pub fn run(self) {
     let folder = self
@@ -82,6 +93,14 @@ impl App {
       self.runtime.modules(folder)
     };
     let mut app = lurq::app::App::new();
+    #[cfg(feature = "tokio")]
+    let runtime = match self.tokio {
+      Some(handle) => {
+        app.set_tokio_handle(handle.clone());
+        runtime.tokio(handle)
+      }
+      None => runtime,
+    };
     runtime.install(&mut app);
     let mut tree = Tree::new();
     tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));

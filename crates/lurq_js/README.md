@@ -42,6 +42,11 @@ const id = saveNote({ title: "Hi", pinned: false })
 const found = await db.search("hi")
 ```
 
+`setTimeout`, `setInterval`, `requestAnimationFrame` and the promises Rust settles run on the UI thread's own timer,
+whether or not a JS component is mounted. A component's own `ctx.createTimeout`, `createInterval` and `onFrame` run
+while it is mounted. What a handler, an effect or a timer throws is logged; in a development build it is shown in its
+component's place, or by the `ErrorBoundary` above it.
+
 An app in JS alone:
 
 ```rust

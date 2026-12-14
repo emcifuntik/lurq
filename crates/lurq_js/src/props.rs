@@ -25,6 +25,8 @@ pub enum Prop {
   Signal(JsSignal),
   /// A function JS calls.
   Callback(Callback),
+  /// An instance of a class the app gave JS, or an object it gave: the same JS value each way.
+  Instance(crate::JsInstance),
 }
 
 impl fmt::Debug for Prop {
@@ -41,6 +43,7 @@ impl fmt::Debug for Prop {
         .finish(),
       Self::Signal(signal) => write!(f, "{signal:?}"),
       Self::Callback(_) => f.write_str("function"),
+      Self::Instance(instance) => write!(f, "{instance:?}"),
     }
   }
 }
@@ -167,6 +170,10 @@ pub(crate) fn to_js<'js>(ctx: &Ctx<'js>, prop: &Prop) -> rquickjs::Result<Value<
       object.into_value()
     }
     Prop::Signal(signal) => signals::to_js(ctx, signal.0.clone())?,
+    Prop::Instance(instance) => match runtime::running() {
+      Some(engine) => engine.handles.get(ctx, &instance.0),
+      None => Value::new_undefined(ctx.clone()),
+    },
     Prop::Callback(callback) => {
       let callback = callback.clone();
       Function::new(
@@ -211,10 +218,14 @@ pub(crate) fn from_js(engine: &runtime::Engine, value: &Value<'_>) -> Result<Pro
   if let Some(signal) = signals::of(value) {
     return Ok(Prop::Signal(JsSignal(signal)));
   }
+  if crate::given::is_native(value) {
+    return Ok(Prop::Instance(crate::JsInstance(engine.handles.save(value.clone()))));
+  }
   if let Some(function) = value.as_function() {
     let handle = engine.handles.save(function.clone().into_value());
+    let owner = crate::owner::current();
     return Ok(Prop::Callback(Callback::new(move |argument| {
-      call_js(&handle, argument)
+      crate::owner::within(owner.as_ref(), || call_js(&handle, owner.as_ref(), argument))
     })));
   }
   if let Some(array) = value.as_array() {
@@ -241,7 +252,7 @@ pub(crate) fn from_js(engine: &runtime::Engine, value: &Value<'_>) -> Result<Pro
 }
 
 /// Calls a JS function Rust was given, with one value, and answers what it returned.
-fn call_js(handle: &crate::handles::JsRef, argument: DynValue) -> DynValue {
+fn call_js(handle: &crate::handles::Handle, owner: Option<&crate::owner::Owner>, argument: DynValue) -> DynValue {
   runtime::with(|engine, ctx| {
     let function = engine.handles.get(&ctx, handle);
     let Some(function) = function.as_function() else {
@@ -251,7 +262,7 @@ fn call_js(handle: &crate::handles::JsRef, argument: DynValue) -> DynValue {
     match result {
       Ok(value) => to_dyn(engine, &value, None).unwrap_or(DynValue::Null),
       Err(error) => {
-        tracing::error!(target: "lurq_js", "a function given to Rust threw: {}", crate::errors::describe(&ctx, error));
+        crate::owner::threw(owner, "a function given to Rust", &crate::errors::describe(&ctx, error));
         DynValue::Null
       }
     }
@@ -280,5 +291,7 @@ pub(crate) fn to_dyn_value(prop: Prop) -> DynValue {
       signals::SignalKind::Value(_) => DynValue::Null,
     },
     Prop::Callback(callback) => DynValue::Callback(lurq::dynamic::DynCallback::new(move |value| (callback.0)(value))),
+    // A Rust value lurq's elements take nothing of.
+    Prop::Instance(_) => DynValue::Null,
   }
 }

@@ -227,9 +227,21 @@ pub fn class(attribute: TokenStream, item: TokenStream) -> TokenStream {
   }
   let item = parse_macro_input!(item as ItemStruct);
   let name = &item.ident;
+  let (generics, arguments, bounds) = item.generics.split_for_impl();
   quote! {
     #item
-    impl ::lurq_js::JsClass for #name {}
+    impl #generics ::lurq_js::JsClass for #name #arguments #bounds {}
+
+    /// A value Rust returns to JS becomes an instance of the class.
+    impl #generics ::lurq_js::IntoJs for #name #arguments #bounds {
+      fn into_js(self) -> ::std::result::Result<::lurq_js::Prop, ::std::string::String> {
+        ::lurq_js::__private::new_instance(self)
+      }
+
+      fn ts(declarations: &mut ::lurq_js::Declarations) -> ::std::string::String {
+        declarations.native::<Self>()
+      }
+    }
   }
   .into()
 }
@@ -255,7 +267,10 @@ enum Receiver {
 ///   derives `Clone`, keeping what it shares in an `Arc`) and return a promise;
 /// - `#[get]` and `#[set]` make properties; `#[static_method]` is the class's own function; `#[constructor]` is what
 ///   `new` calls, returning `Self` or `Result<Self, E>`;
-/// - arguments are `FromJs`, results `IntoJs`; a `Result`'s `Err` is thrown with its `Display` text.
+/// - `#[on_tokio]` on an `async fn` runs its future on Tokio (feature `tokio` of `lurq_js`, `Runtime::tokio`);
+/// - arguments are `FromJs`, or `&T` and `&mut T` of a type given to JS, borrowed for the call; results `IntoJs`, a
+///   value of a `#[lurq_js::class]` type becoming an instance of the class; a `Result`'s `Err` is thrown with its
+///   `Display` text.
 ///
 /// Names are in camelCase in JS. Methods without one of these forms are left as they are, for Rust alone, with
 /// `#[js(skip)]`.
@@ -327,6 +342,15 @@ fn methods_impl(item: &mut ItemImpl) -> syn::Result<Tokens> {
     };
     let js_name = camel(&property);
     let is_async = function.sig.asyncness.is_some();
+    let on_tokio = take_attribute(function, "on_tokio");
+    if on_tokio && !is_async {
+      return Err(Error::new(function.sig.span(), "#[on_tokio] is for an async fn"));
+    }
+    let later = if on_tokio {
+      quote!(::lurq_js::__private::later_on_tokio)
+    } else {
+      quote!(::lurq_js::__private::later)
+    };
 
     let mut receiver = Receiver::None;
     let mut arguments = Vec::new();
@@ -380,15 +404,23 @@ fn methods_impl(item: &mut ItemImpl) -> syn::Result<Tokens> {
     }
 
     let names: Vec<_> = arguments.iter().map(|(name, _)| name.clone()).collect();
-    let reads = arguments.iter().map(|(name, ty)| {
+    // Each argument is taken from JS, then borrowed if it is an instance (`&T`, `&mut T`), then given.
+    let takes = arguments.iter().map(|(name, ty)| {
       let label = camel(&name.to_string());
-      quote! { let #name: #ty = ::lurq_js::__private::arg(&mut arguments, #label)?; }
+      quote! { let #name = ::lurq_js::__private::take::<#ty, _>(&mut arguments, #label)?; }
     });
+    let guards = arguments.iter().map(|(name, ty)| {
+      quote! { let mut #name = ::lurq_js::__private::guard::<#ty, _>(&#name)?; }
+    });
+    let items = arguments.iter().map(|(name, ty)| {
+      quote! { let #name = ::lurq_js::__private::item::<#ty, _>(&mut #name); }
+    });
+    let reads = quote! { #(#takes)* #(#guards)* #(#items)* };
     let params = arguments
       .iter()
       .map(|(name, ty)| {
         let label = camel(&name.to_string());
-        quote! { ::std::format!("{}: {}", #label, <#ty as ::lurq_js::FromJs>::ts(declarations)) }
+        quote! { ::std::format!("{}: {}", #label, ::lurq_js::__private::arg_ts::<#ty, _>(declarations)) }
       })
       .collect::<Vec<_>>();
     let returns = match &function.sig.output {
@@ -409,7 +441,7 @@ fn methods_impl(item: &mut ItemImpl) -> syn::Result<Tokens> {
         fn constructor() -> ::std::option::Option<::lurq_js::__private::Constructor<Self>> {
           ::std::option::Option::Some(|arguments| {
             let mut arguments = arguments.into_iter();
-            #(#reads)*
+            #reads
             ::lurq_js::__private::instance(Self::#rust_name(#(#names),*))
           })
         }
@@ -422,7 +454,7 @@ fn methods_impl(item: &mut ItemImpl) -> syn::Result<Tokens> {
 
     let call = match (&receiver, is_async) {
       (Receiver::None, false) => quote! { ::lurq_js::__private::reply(Self::#rust_name(#(#names),*)) },
-      (Receiver::None, true) => quote! { ::lurq_js::__private::later(Self::#rust_name(#(#names),*)) },
+      (Receiver::None, true) => quote! { #later(Self::#rust_name(#(#names),*)) },
       (Receiver::Shared, false) => quote! {
         let this = ::lurq_js::__private::borrow(this)?;
         ::lurq_js::__private::reply(this.#rust_name(#(#names),*))
@@ -433,7 +465,7 @@ fn methods_impl(item: &mut ItemImpl) -> syn::Result<Tokens> {
       },
       (_, true) => quote! {
         let this: Self = ::lurq_js::__private::clone_for_async(this)?;
-        ::lurq_js::__private::later(async move { this.#rust_name(#(#names),*).await })
+        #later(async move { this.#rust_name(#(#names),*).await })
       },
     };
     let this_binding = if matches!(receiver, Receiver::None) {
@@ -455,7 +487,7 @@ fn methods_impl(item: &mut ItemImpl) -> syn::Result<Tokens> {
         call: |this, arguments| {
           #this_binding
           let mut arguments = arguments.into_iter();
-          #(#reads)*
+          #reads
           #call
         },
       }
