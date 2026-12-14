@@ -133,6 +133,16 @@ enum Source {
   Function(Handle),
 }
 
+impl Source {
+  /// The engine its component runs in: the app's for a module placed from Rust, its function's otherwise.
+  fn engine(&self) -> u32 {
+    match self {
+      Self::Module { .. } => runtime::MAIN,
+      Self::Function(component) => component.engine(),
+    }
+  }
+}
+
 #[derive(Clone, Debug)]
 enum Given {
   Rust(Vec<(Arc<str>, Prop)>),
@@ -166,7 +176,10 @@ impl PartialEq for JsProps {
 
 /// Whether two JS values are the same (`Object.is`), or `shallow`ly equal objects.
 fn same_js(a: &Handle, b: &Handle, shallow: bool) -> bool {
-  runtime::with(|engine, ctx| {
+  if a.engine() != b.engine() {
+    return false;
+  }
+  runtime::with_handle(a, |engine, ctx| {
     let (a, b) = (engine.handles.get(&ctx, a), engine.handles.get(&ctx, b));
     if shallow {
       engine
@@ -223,7 +236,7 @@ impl Component for JsComponent {
     let owner = Owner::new(name.clone(), ctx.signal(None), boundary.clone());
     let instance = owner::within(Some(&owner), || {
       native::creating(ctx, || {
-        runtime::with(|engine, js| {
+        runtime::with_engine(props.source.engine(), |engine, js| {
           let component = component(engine, &js, &props.source)?;
           name = place(&props.source, component.get::<_, Option<String>>("name").ok().flatten());
           let given = given(engine, &js, &props.given)?;
@@ -264,7 +277,7 @@ impl Component for JsComponent {
     }
     let props = ctx.props::<JsProps>().clone();
     let outcome = owner::within(Some(&self.owner), || {
-      runtime::with(|engine, js| {
+      runtime::with_handle(&instance.handle, |engine, js| {
         let given = given(engine, &js, &props.given)?;
         let tree = method(engine, &js, &instance.handle, "render", (given,))?;
         crate::elements::element(engine, &js, &tree)
@@ -309,7 +322,9 @@ impl JsComponent {
   fn lifecycle(&self, name: &str) {
     let Ok(instance) = &self.instance else { return };
     let outcome = owner::within(Some(&self.owner), || {
-      runtime::with(|engine, js| method(engine, &js, &instance.handle, name, ()).map(drop))
+      runtime::with_handle(&instance.handle, |engine, js| {
+        method(engine, &js, &instance.handle, name, ()).map(drop)
+      })
     });
     if let Ok(Err(why)) = outcome {
       owner::threw(Some(&self.owner), name, &why);

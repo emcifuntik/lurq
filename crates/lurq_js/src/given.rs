@@ -299,7 +299,7 @@ fn reply_to_js<'js>(
 }
 
 fn settle(what: &str, resolve: &Handle, reject: &Handle, outcome: Result<Prop, String>) {
-  let settled = runtime::with(|engine, ctx| {
+  let settled = runtime::with_handle(resolve, |engine, ctx| {
     let result = match outcome {
       Ok(prop) => props::to_js(&ctx, &prop).and_then(|value| {
         let resolve: Function = engine.handles.get(&ctx, resolve).get()?;
@@ -390,7 +390,7 @@ pub(crate) fn new_instance<T: 'static>(value: T) -> Result<JsInstance, JsRefErro
 
 /// The Rust value an instance holds, if it is a `T`.
 pub(crate) fn cell_of<T: 'static>(instance: &JsInstance) -> Result<Rc<RefCell<T>>, JsRefError> {
-  runtime::with(|engine, ctx| {
+  runtime::with_handle(&instance.0, |engine, ctx| {
     let value = engine.handles.get(&ctx, &instance.0);
     native_value(&value)
       .ok_or(JsRefError::Gone)?

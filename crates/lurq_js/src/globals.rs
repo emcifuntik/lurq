@@ -89,7 +89,7 @@ pub(crate) fn install(ctx: &Ctx<'_>) -> rquickjs::Result<()> {
 /// Calls a JS function JS handed over earlier (a timer's), as its owner's: what it throws goes there.
 pub(crate) fn call_logged(what: &str, callback: &Handle, arguments: &[Handle], owner: Option<&Owner>) {
   let outcome = owner::within(owner, || {
-    runtime::with(|engine, ctx| {
+    runtime::with_handle(callback, |engine, ctx| {
       let function = engine.handles.get(&ctx, callback);
       let Some(function) = function.as_function() else {
         return;
@@ -113,7 +113,7 @@ pub(crate) fn call_logged(what: &str, callback: &Handle, arguments: &[Handle], o
 /// Calls a frame's callback with the time, as `performance.now()` gives it.
 pub(crate) fn call_with_now(what: &str, callback: &Handle, owner: Option<&Owner>) {
   let outcome = owner::within(owner, || {
-    runtime::with(|engine, ctx| {
+    runtime::with_handle(callback, |engine, ctx| {
       let function = engine.handles.get(&ctx, callback);
       let Some(function) = function.as_function() else {
         return;

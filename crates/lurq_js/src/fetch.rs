@@ -126,7 +126,7 @@ fn answer_to_js<'js>(ctx: &Ctx<'js>, answer: Answer) -> rquickjs::Result<Value<'
 }
 
 fn settle(resolve: Handle, reject: Handle, outcome: Result<Answer, String>) {
-  let settled = runtime::with(|engine, ctx| {
+  let settled = runtime::with_handle(&resolve, |engine, ctx| {
     let result = match outcome {
       Ok(answer) => answer_to_js(&ctx, answer).and_then(|raw| {
         let resolve: Function = engine.handles.get(&ctx, &resolve).get()?;

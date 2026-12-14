@@ -3,6 +3,9 @@
 //! QuickJS values are not `Send`, and lurq asks for `Send + Sync` of components, props and handlers. A [`Handle`] is
 //! both: it is an id, and reading it means asking the runtime of the thread for the value. A `Handle` dropped anywhere
 //! puts its id in its runtime's queue, and the runtime frees the value at its next turn on its thread.
+//!
+//! A thread can run more than one engine (the app's, and a plugin's each): a handle names the engine its value is in,
+//! and is read in that engine alone.
 
 use std::{
   cell::{Cell, RefCell},
@@ -22,6 +25,7 @@ pub(crate) struct Handle(Arc<RefInner>);
 #[derive(Debug)]
 struct RefInner {
   id: u64,
+  engine: u32,
   freed: Freed,
 }
 
@@ -37,16 +41,30 @@ impl Handle {
   pub(crate) fn id(&self) -> u64 {
     self.0.id
   }
+
+  /// The engine its value is in.
+  pub(crate) fn engine(&self) -> u32 {
+    self.0.engine
+  }
 }
 
-#[derive(Default)]
 pub(crate) struct Handles {
+  engine: u32,
   table: RefCell<HashMap<u64, Persistent<Value<'static>>>>,
   next: Cell<u64>,
   freed: Freed,
 }
 
 impl Handles {
+  pub(crate) fn new(engine: u32) -> Self {
+    Self {
+      engine,
+      table: RefCell::default(),
+      next: Cell::default(),
+      freed: Freed::default(),
+    }
+  }
+
   pub(crate) fn save(&self, value: Value<'_>) -> Handle {
     let id = self.next.get() + 1;
     self.next.set(id);
@@ -54,11 +72,16 @@ impl Handles {
     self.table.borrow_mut().insert(id, Persistent::save(&ctx, value));
     Handle(Arc::new(RefInner {
       id,
+      engine: self.engine,
       freed: self.freed.clone(),
     }))
   }
 
   pub(crate) fn get<'js>(&self, ctx: &Ctx<'js>, handle: &Handle) -> Value<'js> {
+    if handle.engine() != self.engine {
+      // A value of another engine is not this one's: nothing of one runtime reaches another.
+      return Value::new_undefined(ctx.clone());
+    }
     let persistent = self.table.borrow().get(&handle.id()).cloned();
     persistent
       .and_then(|persistent| persistent.restore(ctx).ok())

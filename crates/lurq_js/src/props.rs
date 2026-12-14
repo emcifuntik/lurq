@@ -253,7 +253,7 @@ pub(crate) fn from_js(engine: &runtime::Engine, value: &Value<'_>) -> Result<Pro
 
 /// Calls a JS function Rust was given, with one value, and answers what it returned.
 fn call_js(handle: &crate::handles::Handle, owner: Option<&crate::owner::Owner>, argument: DynValue) -> DynValue {
-  runtime::with(|engine, ctx| {
+  runtime::with_handle(handle, |engine, ctx| {
     let function = engine.handles.get(&ctx, handle);
     let Some(function) = function.as_function() else {
       return DynValue::Null;

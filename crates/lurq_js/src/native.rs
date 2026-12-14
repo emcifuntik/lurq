@@ -68,7 +68,7 @@ fn call_back(
 ) -> JsSlot {
   let owner = owned.owner.as_ref();
   let outcome = owner::within(owner, || {
-    runtime::with(|engine, ctx| {
+    runtime::with_handle(&owned.handle, |engine, ctx| {
       let function = engine.handles.get(&ctx, &owned.handle);
       let Some(function) = function.as_function() else {
         return JsSlot::undefined();
@@ -101,7 +101,7 @@ impl Boundary {
   /// Hands the boundary's handler what `place` threw, as `{ message, stack, component }`. Whether it took it.
   pub(crate) fn catch(&self, place: &str, why: &str) -> bool {
     let (message, stack) = why.split_once('\n').unwrap_or((why, ""));
-    runtime::with(|engine, ctx| {
+    runtime::with_handle(&self.0, |engine, ctx| {
       let handler = engine.handles.get(&ctx, &self.0);
       let Some(handler) = handler.as_function() else {
         return false;
@@ -378,11 +378,10 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
             let goes_on = call_back(&handle, "a frame callback", move |ctx| {
               Ok(vec![Value::new_number(ctx.clone(), delta)])
             });
-            runtime::with(|_, ctx| {
-              let value = goes_on.get(&ctx);
-              value.as_bool().unwrap_or(false)
-            })
-            .unwrap_or(false)
+            let Some(answer) = goes_on.handle() else {
+              return false;
+            };
+            runtime::with_handle(answer, |_, ctx| goes_on.get(&ctx).as_bool().unwrap_or(false)).unwrap_or(false)
           }))
         })?;
         let (a, b, c, d) = (frames.clone(), frames.clone(), frames.clone(), frames);

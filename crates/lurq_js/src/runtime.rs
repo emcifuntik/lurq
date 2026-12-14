@@ -231,12 +231,16 @@ impl Runtime {
   pub fn install(self, _app: &mut App) {
     let config = Rc::new(self);
     INSTALLED.with(|installed| {
-      let old = installed.replace(Some(Installed { config, engine: None }));
-      if let Some(Installed {
-        engine: Some(engine), ..
-      }) = old
-      {
-        engine.shut_down();
+      let old = installed.replace(Some(Installed {
+        config,
+        main: None,
+        others: HashMap::new(),
+        next_engine: 1,
+      }));
+      if let Some(old) = old {
+        for engine in old.main.iter().chain(old.others.values()) {
+          engine.shut_down();
+        }
       }
     });
   }
@@ -247,6 +251,8 @@ impl Runtime {
 pub(crate) enum Unavailable {
   NotInstalled,
   Failed(String),
+  /// The engine was a plugin's, and it was unloaded.
+  Gone,
 }
 
 impl fmt::Display for Unavailable {
@@ -254,21 +260,33 @@ impl fmt::Display for Unavailable {
     match self {
       Self::NotInstalled => f.write_str("no lurq_js::Runtime is installed on this thread"),
       Self::Failed(why) => write!(f, "QuickJS did not start: {why}"),
+      Self::Gone => f.write_str("its plugin was unloaded"),
     }
   }
 }
 
 struct Installed {
   config: Rc<Runtime>,
-  engine: Option<Rc<Engine>>,
+  /// The app's engine, once it started: id 0.
+  main: Option<Rc<Engine>>,
+  /// The engines of plugins, by id.
+  others: HashMap<u32, Rc<Engine>>,
+  next_engine: u32,
 }
+
+/// The id of the app's own engine.
+pub(crate) const MAIN: u32 = 0;
 
 thread_local! {
   static INSTALLED: RefCell<Option<Installed>> = const { RefCell::new(None) };
+  /// The engines entered on this thread, innermost last: the one JS runs in now is the last.
+  static ENTERED: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
 }
 
 /// QuickJS, started. Field order is drop order: the handles' values go before the context and the runtime.
 pub(crate) struct Engine {
+  /// Which engine of the thread it is: [`MAIN`], or a plugin's.
+  pub(crate) id: u32,
   pub(crate) scheduler: Scheduler,
   /// What makes an instance of each Rust type the app gave JS.
   pub(crate) wraps: crate::given::Wraps,
@@ -287,7 +305,7 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-  fn start(config: Rc<Runtime>) -> rquickjs::Result<Self> {
+  fn start(id: u32, config: Rc<Runtime>) -> rquickjs::Result<Self> {
     let runtime = rquickjs::Runtime::new()?;
     let app = (!config.given.is_empty()).then(|| crate::given::module_source(&config.given));
     let sources = Rc::new(modules::Sources::new(
@@ -300,8 +318,8 @@ impl Engine {
       modules::ModuleResolver::new(sources.clone()),
       modules::ModuleLoader::new(sources.clone()),
     );
-    runtime.set_host_promise_rejection_tracker(Some(Box::new(|_ctx, promise, reason, handled| {
-      if let Some(engine) = running() {
+    runtime.set_host_promise_rejection_tracker(Some(Box::new(move |_ctx, promise, reason, handled| {
+      if let Some(engine) = engine_of(id) {
         engine.track_rejection(promise, reason, handled);
       }
     })));
@@ -311,7 +329,7 @@ impl Engine {
       console::install(&ctx, sink)?;
       crate::globals::install(&ctx)
     })?;
-    let handles = Handles::default();
+    let handles = Handles::new(id);
     let (internals, wraps) = context.with(|ctx| {
       let wraps = crate::given::install(&ctx, &config.given, &handles)?;
       let make: Function = ctx.eval(INTERNALS)?;
@@ -319,7 +337,8 @@ impl Engine {
       Ok::<_, rquickjs::Error>((handles.save(internals), wraps))
     })?;
     Ok(Self {
-      scheduler: Scheduler::new(),
+      id,
+      scheduler: Scheduler::new(id),
       rejected: RefCell::default(),
       handles,
       internals: Some(internals),
@@ -378,6 +397,14 @@ impl Engine {
   /// Runs `f` in the engine's context, then the jobs (promise continuations) it left. Called again from inside (Rust
   /// that JS called, calling JS: a memo, an effect, a callback), it runs `f` in the context already entered.
   fn enter<R>(&self, f: impl FnOnce(&Engine, Ctx<'_>) -> R) -> R {
+    struct Entered;
+    impl Drop for Entered {
+      fn drop(&mut self) {
+        ENTERED.with(|entered| entered.borrow_mut().pop());
+      }
+    }
+    ENTERED.with(|entered| entered.borrow_mut().push(self.id));
+    let _entered = Entered;
     if let Some(raw) = self.current.get() {
       // Safety: `current` is set only while `Context::with` below runs on this thread, which holds the runtime's
       // lock; this call is inside it, and the `Ctx` does not outlive `f`.
@@ -420,34 +447,70 @@ impl Drop for Engine {
   }
 }
 
-fn engine() -> Result<Rc<Engine>, Unavailable> {
+/// The app's engine, started if this is the first time.
+fn main_engine() -> Result<Rc<Engine>, Unavailable> {
   INSTALLED.with(|installed| {
     let mut installed = installed.borrow_mut();
     let installed = installed.as_mut().ok_or(Unavailable::NotInstalled)?;
-    if let Some(engine) = &installed.engine {
+    if let Some(engine) = &installed.main {
       return Ok(engine.clone());
     }
     let engine =
-      Rc::new(Engine::start(installed.config.clone()).map_err(|error| Unavailable::Failed(error.to_string()))?);
-    installed.engine = Some(engine.clone());
+      Rc::new(Engine::start(MAIN, installed.config.clone()).map_err(|error| Unavailable::Failed(error.to_string()))?);
+    installed.main = Some(engine.clone());
     Ok(engine)
   })
 }
 
-/// Runs `f` with the app's JS, starting QuickJS if this is the first time.
+/// The engine of this id, if it lives.
+pub(crate) fn engine_of(id: u32) -> Option<Rc<Engine>> {
+  INSTALLED.with(|installed| {
+    let installed = installed.borrow();
+    let installed = installed.as_ref()?;
+    if id == MAIN {
+      installed.main.clone()
+    } else {
+      installed.others.get(&id).cloned()
+    }
+  })
+}
+
+/// Runs `f` in the engine JS runs in now (Rust that JS called, calling JS again), or else the app's, starting QuickJS
+/// if this is the first time.
 pub(crate) fn with<R>(f: impl FnOnce(&Engine, Ctx<'_>) -> R) -> Result<R, Unavailable> {
-  let engine = engine()?;
+  let engine = match current_id().and_then(engine_of) {
+    Some(engine) => engine,
+    None => main_engine()?,
+  };
   Ok(engine.enter(f))
 }
 
-/// The engine running on this thread, if one is: what Rust code that JS called reads its handles from.
+/// Runs `f` in the engine of this id: the app's is started if need be, a plugin's that was unloaded is gone.
+pub(crate) fn with_engine<R>(id: u32, f: impl FnOnce(&Engine, Ctx<'_>) -> R) -> Result<R, Unavailable> {
+  let engine = if id == MAIN {
+    main_engine()?
+  } else {
+    engine_of(id).ok_or(Unavailable::Gone)?
+  };
+  Ok(engine.enter(f))
+}
+
+/// Runs `f` in the engine the handle's value is in.
+pub(crate) fn with_handle<R>(handle: &Handle, f: impl FnOnce(&Engine, Ctx<'_>) -> R) -> Result<R, Unavailable> {
+  with_engine(handle.engine(), f)
+}
+
+fn current_id() -> Option<u32> {
+  ENTERED.with(|entered| entered.borrow().last().copied())
+}
+
+/// The engine running on this thread: the one JS runs in now, or else the app's if it started. What Rust code that
+/// JS called reads its handles from.
 pub(crate) fn running() -> Option<Rc<Engine>> {
-  INSTALLED.with(|installed| {
-    installed
-      .borrow()
-      .as_ref()
-      .and_then(|installed| installed.engine.clone())
-  })
+  match current_id() {
+    Some(id) => engine_of(id),
+    None => engine_of(MAIN),
+  }
 }
 
 /// Whether QuickJS has started on this thread.

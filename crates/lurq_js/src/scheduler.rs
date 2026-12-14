@@ -71,17 +71,20 @@ pub(crate) struct Scheduler {
   next_frame: Cell<u64>,
   tasks: RefCell<HashMap<u64, Task>>,
   next_task: Cell<u64>,
+  /// The engine it is of.
+  engine: u32,
 }
 
 impl Scheduler {
-  pub(crate) fn new() -> Self {
-    let frame = thread_frame(|_| frame());
+  /// The scheduler of the engine `engine`: what its timeout and frame run.
+  pub(crate) fn new(engine: u32) -> Self {
+    let frame = thread_frame(move |_| frame(engine));
     // It runs once a frame is asked for.
     frame.cancel();
     Self {
       inbox: Arc::new(Inbox {
         jobs: Mutex::default(),
-        timeout: thread_timeout(turn),
+        timeout: thread_timeout(move || turn(engine)),
         frame,
       }),
       timers: RefCell::default(),
@@ -92,6 +95,7 @@ impl Scheduler {
       next_frame: Cell::default(),
       tasks: RefCell::default(),
       next_task: Cell::default(),
+      engine,
     }
   }
 
@@ -159,6 +163,7 @@ impl Scheduler {
     };
     let waker = Waker::from(Arc::new(TaskWaker {
       id,
+      engine: self.engine,
       inbox: Arc::downgrade(&self.inbox),
     }));
     let mut cx = TaskContext::from_waker(&waker);
@@ -181,6 +186,7 @@ impl Scheduler {
 
 struct TaskWaker {
   id: u64,
+  engine: u32,
   inbox: std::sync::Weak<Inbox>,
 }
 
@@ -190,10 +196,10 @@ impl Wake for TaskWaker {
   }
 
   fn wake_by_ref(self: &Arc<Self>) {
-    let id = self.id;
+    let (id, engine) = (self.id, self.engine);
     if let Some(inbox) = self.inbox.upgrade() {
       inbox.post(Box::new(move || {
-        if let Some(engine) = runtime::running() {
+        if let Some(engine) = runtime::engine_of(engine) {
           engine.scheduler.poll(id);
         }
       }));
@@ -202,15 +208,18 @@ impl Wake for TaskWaker {
 }
 
 /// The timeout fired: run what other threads handed over, then the timers that are due, and arm again.
-pub(crate) fn turn() {
-  let Some(engine) = runtime::running() else {
+fn turn(id: u32) {
+  let Some(engine) = runtime::engine_of(id) else {
     return;
   };
   let scheduler = &engine.scheduler;
   let jobs = std::mem::take(&mut *lock(&scheduler.inbox.jobs));
-  for job in jobs {
-    job();
-  }
+  // In the engine: what a job runs of JS is this engine's.
+  let _ = runtime::with_engine(id, |_, _| {
+    for job in jobs {
+      job();
+    }
+  });
   // On lurq's timer clock: the one a test drives.
   let now = timer_now();
   scheduler.armed_for.set(None);
@@ -249,8 +258,8 @@ pub(crate) fn turn() {
 }
 
 /// The frame callback ran: the frame's callbacks run, each once. Answers whether the next frame is wanted.
-pub(crate) fn frame() -> bool {
-  let Some(engine) = runtime::running() else {
+fn frame(id: u32) -> bool {
+  let Some(engine) = runtime::engine_of(id) else {
     return false;
   };
   let frames = std::mem::take(&mut *engine.scheduler.frames.borrow_mut());

@@ -36,6 +36,11 @@ impl JsSlot {
       _ => Value::new_undefined(ctx.clone()),
     }
   }
+
+  /// The engine its value is in, if it holds one.
+  pub(crate) fn handle(&self) -> Option<&Handle> {
+    self.0.as_ref()
+  }
 }
 
 impl PartialEq for JsSlot {
@@ -43,7 +48,8 @@ impl PartialEq for JsSlot {
     match (&self.0, &other.0) {
       (None, None) => true,
       (Some(a), Some(b)) if a.id() == b.id() => true,
-      (Some(_), Some(_)) => runtime::with(|_, ctx| same(&self.get(&ctx), &other.get(&ctx))).unwrap_or(false),
+      (Some(a), Some(b)) if a.engine() != b.engine() => false,
+      (Some(a), Some(_)) => runtime::with_handle(a, |_, ctx| same(&self.get(&ctx), &other.get(&ctx))).unwrap_or(false),
       _ => false,
     }
   }

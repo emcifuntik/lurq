@@ -185,7 +185,7 @@ fn callback(engine: &Engine, function: &Function<'_>) -> DynCallback {
 }
 
 fn call(handle: &Handle, owner: Option<&crate::owner::Owner>, argument: DynValue) -> DynValue {
-  let outcome = runtime::with(|engine, ctx| {
+  let outcome = runtime::with_handle(handle, |engine, ctx| {
     let function = engine.handles.get(&ctx, handle);
     let Some(function) = function.as_function() else {
       return DynValue::Null;
