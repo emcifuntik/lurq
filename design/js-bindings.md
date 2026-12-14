@@ -1,0 +1,528 @@
+# JavaScript bindings: JSX components on QuickJS
+
+Status: plan, nothing built. Date: 2026-12-14. Repository baseline: lurq 0.82.0 (`origin/master` `ac1c04cd`).
+Branch: `feat/js`. The decisions it starts from are in [decisions.md](decisions.md) (2026-12-14, "JavaScript
+bindings" and "JavaScript components use lurq's `Ctx`, not hooks").
+
+## 1. Direction from the discussion
+
+Decided by Ivan on 2026-12-14:
+
+- An app (or part of one) is written in JavaScript or TypeScript with JSX, in the spirit of React (a component
+  returns a fresh tree, the runtime keeps what lasts), but with lurq's own model and names instead of React's hooks:
+  a component is created once and rendered many times, and its state is made with the methods of `Ctx`
+  (`ctx.signal`, `ctx.memo`, `ctx.onEffect`, …).
+- A component can be written in two forms, both first-class: a closure (§3.3.1) and an object (§3.3.2).
+- The engine is QuickJS, through the `rquickjs` crate.
+- The bindings are a new crate, `crates/lurq_js`, in this repository and workspace, released with `lurq`. It is not a
+  feature of `lurq`: an app that wants JavaScript depends on it.
+- The first use is a JS component inside an existing Rust app, beside Rust components, sharing signals with them
+  (§4). An app written in JS alone is the same pieces with a few lines of Rust around them.
+- JSX and TypeScript are compiled inside `lurq_js` with oxc (pure Rust). No Node is needed to write or run an app.
+
+What a component looks like, in its closure form:
+
+```tsx
+import { Column, Text, Button, type Ctx } from "lurq"
+
+export function Counter(ctx: Ctx, props: { start: number }) {
+  // create: runs once
+  const count = ctx.signal(props.start)
+  const double = ctx.memo(() => count.get() * 2)
+  ctx.onEffect(() => console.log("count", count.get()))
+
+  // render: runs when a signal it read or its props changed
+  return (props) => (
+    <Column spacing={8} padding={12}>
+      <Text>Clicks: {count.get()} (×2 = {double.get()})</Text>
+      <Button onClick={() => count.update((n) => n + 1)}>+1</Button>
+    </Column>
+  )
+}
+```
+
+and how an existing Rust app puts it among its own components (§4):
+
+```rust
+fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+  Column::new()
+    .child(Text::new("Written in Rust"))
+    .child(lurq_js::Js::new("counter.tsx", "Counter").prop("start", 3))
+}
+```
+
+## 2. The idea: lurq is the reconciler
+
+React needs a virtual DOM and a diff because the DOM is expensive to rebuild. lurq already is what that machinery
+gives React: a component returns a fresh tree each render, the runtime keeps a retained tree, matches children by slot
+and type or by key, keeps state in each component's `Ctx`, and re-renders a child only when its props changed
+(`Component::Props: PartialEq`). So the JavaScript side does no diffing:
+
+1. JSX compiles to `jsx(type, props, key)` calls that return plain descriptor objects.
+2. A component's render returns a descriptor tree.
+3. The bridge walks that tree once and builds lurq `Element`s: an intrinsic (`Column`, `Text`, `ui` components) becomes
+   its builder with the props applied as modifiers; a JS component becomes `Element::component_keyed` of one Rust
+   component, `JsComponent`, whose props carry the component and its props.
+4. lurq reconciles, lays out and draws as it does for Rust components.
+
+Props are compared shallowly, functions by identity. A handler made in `create` is the same function every render,
+so passing it down does not re-render the child; an arrow written inside the render is a new function each time and
+does.
+
+## 3. Architecture
+
+### 3.1 The runtime and the `Send` boundary
+
+lurq asks for `Send + Sync` in many places: `Component`, `Component::Props`, `ctx.signal`, every handler
+(`impl Fn() + Send + Sync`), `ctx.provide`. QuickJS values are not `Send`.
+
+The plan: one QuickJS runtime per `lurq::app::App`, living on the UI thread, reachable through a thread-local. The
+Rust side never holds a JS value; it holds a `JsHandle(u64)`, an index into a table the runtime owns. A handle is
+`Send + Sync`; using it means asking the thread-local runtime for the value, which only works on the UI thread, where
+renders, events, effects and timers already run. A handle dropped on another thread is queued and freed on the UI
+thread.
+
+- `JsComponent: Component` holds the handle of what its `create` returned: the render function (closure form) or the
+  state object (object form).
+- `JsProps { component: JsHandle, props: JsHandle }`; its `PartialEq` asks the runtime to compare the two props
+  objects shallowly.
+- A handler is `move |event| runtime::call(handle, event)`: `Send + Sync` because it holds only the handle.
+
+`rquickjs` has a `parallel` feature that makes its runtime `Send` behind a lock. The spike (stage 0) checks whether it
+lets handles be real `Persistent` values instead of indices; the thread-local table is the plan unless it does.
+
+What leaks: a JS function held by a retained node or a signal is a root the QuickJS collector cannot see through.
+Handles are freed when their owner drops (the node's handler, the component on `on_unmounted`, the signal with its
+`Ctx`), and a debug build counts live handles so a test can assert none are left after unmounting a tree.
+
+### 3.2 lurq's dynamic builder API
+
+The bridge has to set any modifier by name: `spacing={8}` is `.spacing(8.0)`, `onClick={f}` is `.on_click(..)`.
+There are some 240 modifiers shared by every builder (`impl_into_node!` in `components/mod.rs`, over `NodeUpdate`),
+plus each component's own.
+
+`lurq` gets a small `#[doc(hidden)]` dynamic API behind a new feature `dynamic`, with no JavaScript in it:
+
+- `DynValue`: `Null`, `Bool`, `Number`, `String`, `Array`, `Map`, `Callback(Arc<dyn Fn(DynValue) -> DynValue + Send +
+  Sync>)`, `Element`, `Signal` (a signal of one of the kinds in §3.3.3).
+- `Element::set_dynamic(name, DynValue) -> Result<(), DynError>`: the shared modifiers.
+- A registry of intrinsics: `name -> fn(DynProps, children) -> Element` for `Row`, `Column`, `Text`, `ui::Button`…
+- Type descriptions for every entry, so `lurq_js` can write `lurq.d.ts` from the same table.
+
+The table is generated from the same macro that writes the modifiers, so a modifier added to lurq reaches JavaScript
+and the typings in the same change. Conversions live next to the types: a color from `"#334155"` or `[r, g, b, a]`,
+edges from `8`, `[8, 12]` or `{ top, left }`, an enum from its name in camelCase.
+
+Keeping `rquickjs` out of `lurq` means the same API can later serve the browser's own JavaScript on the web (§6), MCP,
+or another language.
+
+### 3.3 Components and `Ctx`
+
+There are no hooks and no rule about the order of calls. A component has the two moments a Rust `Component` has:
+`create`, once, where state is made, and `render`, each time, which returns the tree. The state methods of `ctx` work
+in `create` and throw in a render (nothing would tell one render's signal from the next one's).
+
+Both forms below become the same `JsComponent`, and a parent cannot tell which form a child is written in.
+
+#### 3.3.1 Closure form
+
+A function `(ctx, props) => render`: its body is `create`; the function it returns is `render`, called with the
+current props (lurq changes a component's props without creating it again, so the props `create` saw can be old).
+Lifecycle is asked for from `ctx`: `ctx.onMounted(f)`, `ctx.onUnmounted(f)`, `ctx.afterLayout(f)`.
+
+A function that returns a descriptor rather than a function is a component with no state and no `create`:
+`const Title = (_ctx, props) => <Text>{props.text}</Text>` is a render that runs each time.
+
+#### 3.3.2 Object form
+
+`component({ create, render, onMounted, onUnmounted, afterLayout })`, as the Rust trait is written:
+
+```tsx
+import { component, Text, Button, Row } from "lurq"
+
+export const Stepper = component<{ start: number; step?: number }>({
+  create: (ctx) => ({ value: ctx.signal(ctx.props.start) }),
+  render: ({ value }, ctx) => (
+    <Row spacing={4}>
+      <Button onClick={() => value.update((n) => n - (ctx.props.step ?? 1))}>−</Button>
+      <Text>{value.get()}</Text>
+      <Button onClick={() => value.update((n) => n + (ctx.props.step ?? 1))}>+</Button>
+    </Row>
+  ),
+  onUnmounted: ({ value }) => console.log("left at", value.getUntracked()),
+})
+```
+
+`create` returns the component's state (any object); `render` and the lifecycle methods are given it and `ctx`.
+`ctx.props` is the current props, as `ctx.props()` is in Rust.
+
+#### 3.3.3 Signals
+
+`ctx.signal(x)` makes a real lurq `Signal` owned by the component's `Ctx`: a change marks it dirty, reads are tracked
+(`get` tracks, `getUntracked` does not), and DevTools lists it with the component's other state, as it does for Rust.
+Its kind is chosen by the initial value:
+
+| Initial value | Rust signal | Shared with Rust code as |
+|---|---|---|
+| `number` | `Signal<f64>` | `Signal<f64>` |
+| `string` | `Signal<String>` | `Signal<String>` |
+| `boolean` | `Signal<bool>` | `Signal<bool>` |
+| anything else (object, array, `null`) | `Signal<JsValue>` (a handle) | opaque |
+
+`ctx.signal<T>(x, { kind: "value" })` asks for the last kind whatever the initial value is. Setting a value of another
+type into a typed signal throws. The methods: `get()`, `getUntracked()`, `set(v)`, and `update(f)`, where `f` returns
+the new value; for an object `f` may change it in place and return nothing, and the signal counts it as changed (a
+JS object is not copied as a Rust value is).
+
+#### 3.3.4 What `ctx` has
+
+The methods of Rust's `Ctx`, in camelCase, with JS values where Rust has closures and futures:
+
+- State: `signal`, `memo(f)` (tracked, as Rust's), `store`, `createRef(x)` (a box that does not re-render),
+  `elementRef()` and `focus(ref)`.
+- Effects: `onEffect(f)` (runs again when a signal it read changes; a function it returns is its cleanup),
+  `watch(signal, f)`.
+- Time: `createTimeout(ms, f)`, `createInterval(ms, f)`; both stop with the component.
+- Async: `future(deps, async (deps) => ..)`, `futureAction(async (arg) => ..)`, `stream(..)`: a handle whose state is a
+  signal, as in Rust, with promises in place of futures.
+- Context: `createContext<T>()` makes a key (Rust keys a context by its type; JS has no types at run time);
+  `ctx.provide(key, value)` and `ctx.useContext(key)` sit on Rust's `provide` and `use_context`, so a context crosses
+  Rust components in between.
+- Data, where the features are on: `query`, `mutation` (stage 8).
+
+The names follow Rust's, including where they read oddly in JS (`useContext`); a name changes in both or in neither.
+
+#### 3.3.5 Children and lists
+
+`Fragment`, arrays of children, `key`, and `null` / `false` / `undefined` children (drawn as nothing) are what JSX
+writers expect. `props.children` is the children a parent gave, as descriptors, for the component to place.
+
+### 3.4 Inputs
+
+lurq's controls take a signal, and so do the intrinsics: `<TextInput value={name} />` with `name` a
+`Signal<string>` binds the input to it with nothing in between, and the same signal can be read by Rust code. The same
+for `Checkbox` (`checked`), `Slider` (`value`), `Select`.
+
+A plain value with `onChange` works too, for data that lives elsewhere: the intrinsic keeps a signal of its own,
+writes `value` into it when the prop differs from what the signal holds (never on every render, or the caret jumps),
+and calls `onChange` when the signal changes.
+
+### 3.5 Events
+
+An event is passed as a plain object with the fields of lurq's event (`MouseEvent { x, y, .. }`, key events with
+`key`, `code`, modifiers, `editCommand`). `onClick` and the rest are the `on_*` modifiers in camelCase. lurq's
+propagation and `prevent_default` work as in Rust.
+
+### 3.6 Asynchronous code
+
+- The QuickJS job queue (promise continuations) is drained after each event, each timer and each render.
+- Besides `ctx`'s timers, the globals a JS writer expects: `setTimeout`, `setInterval`, `queueMicrotask`,
+  `requestAnimationFrame`, on lurq's timers and frame clock, waking the event loop. They are not tied to a component;
+  `ctx.createTimeout` is.
+- `fetch` on lurq's `http` feature, run off the UI thread, resolved on it. `console.*` goes to `tracing`.
+- No Node APIs (`fs`, `process`, `require`). Rust functions an app exposes on purpose: `Runtime::function("saveNote",
+  ..)` (§4.1), async ones as promises.
+
+### 3.7 Modules and compiling
+
+- ES modules. The loader resolves relative paths, `"lurq"` and `"lurq/jsx-runtime"`, and the names an app exposes.
+  No `node_modules` resolution in the first version.
+- `.ts`, `.tsx`, `.jsx` are compiled by oxc (parser, transformer with the automatic JSX runtime and TypeScript strip,
+  codegen with a source map) when they are loaded. `.js` is loaded as it is.
+- In a release build the app's modules are compiled at build time (`lurq_js::build` in `build.rs`) to QuickJS
+  bytecode and embedded; oxc is not in the binary (`lurq_js` feature `compiler`, on in development).
+- Errors are shown at the line of the `.tsx`, through the source map.
+
+### 3.8 Errors
+
+An exception in `create` or a render does not take the app down: the `JsComponent` draws an error box with the
+message and the `.tsx` stack in place of its subtree, and the rest of the app works. An `ErrorBoundary` intrinsic
+catches what is thrown below it and draws what it is given instead. An exception in a handler, an effect or a timer is
+logged and, in a development build, shown in the same way.
+
+### 3.9 Tooling
+
+- DevTools shows a `JsComponent` under the component's name (the function's, or `component({ name })`), its props,
+  and its signals as it shows a Rust component's.
+- MCP sees the same nodes as for a Rust app; nothing to add.
+- `lurq.d.ts` and `jsx-runtime.d.ts` are generated from the dynamic table and checked in; an app's `tsconfig.json`
+  has `"jsxImportSource": "lurq"`. An npm package with the types only can come later from the same repository.
+- Hot reload in development: a file watcher recompiles the changed module and re-renders. First version: the JS tree
+  is mounted again (state lost). Later: a component keeps its signals when its `create` makes the same list of them.
+
+## 4. JS components in a Rust app
+
+The first use is not an app in JS but an app in Rust with some of its components in JS: a settings page, a panel a
+plugin adds, a screen that changes often. Nothing in the design asks for the whole app to be JS.
+
+### 4.1 Starting the runtime
+
+The app makes one runtime at start and installs it on the UI thread. Nothing in `lurq::App` changes for it.
+
+```rust
+fn main() {
+  let mut app = App::new();
+  lurq_js::Runtime::new()
+    .modules("ui")                              // where the .tsx are: files in development, embedded in release
+    .component::<SalesChart>("SalesChart")      // a Rust component JS may use as <SalesChart .. />
+    .function("saveNote", save_note)            // a Rust function JS may call; async ones are promises
+    .install(&mut app);
+
+  let mut tree = Tree::new();
+  tree.mount_root::<Main>(&mut app, ());
+  WinitWindow::new(app, tree).with_title("Notes").run();
+}
+```
+
+QuickJS starts when the first JS component is mounted, not at `install`, so an app that never shows one pays nothing
+at start. All the JS components of an app share the runtime and its modules: a JS module's state (a store made at
+the top of a module) is one for the whole app.
+
+### 4.2 A JS component in a Rust tree
+
+`lurq_js::Js` is a builder that stands in a tree as a component, as `ui::AudioPlayer` does (`IntoComponent`), so it is
+placed with `.child(..)` and needs no `Ctx`:
+
+```rust
+lurq_js::Js::new("settings.tsx", "Settings")   // a module and the name it exports
+  .key("settings")
+  .prop("userId", self.user_id)                 // anything that converts into DynValue
+  .signal("theme", self.theme.clone())          // a lurq signal: JS reads and sets the same one
+  .on("saved", |note: DynValue| { .. })         // JS calls props.saved(note)
+```
+
+- Props are compared as a Rust component's are: the component renders again when one changed.
+- A signal is passed as itself, not copied: Rust and JS see the same `Signal<String>`, and a change on either side
+  renders whoever read it.
+- A callback from Rust is a JS function in the props.
+- Contexts a Rust app provides reach JS where the app said how: `Runtime::context::<Theme>("theme")` lets
+  `ctx.useContext("theme")` read it.
+- An exception draws the error box of §3.8 in place of that component only; the Rust app around it goes on.
+- DevTools shows it in the Rust tree as a component named after the JS component.
+- Hot reload in development re-renders the JS components whose modules changed, and nothing else.
+
+A typed wrapper, so that Rust code does not write props by name, is a macro for later:
+
+```rust
+lurq_js::component!(Settings from "settings.tsx" { user_id: u64, theme: Signal<String>, saved: Fn(Note) });
+// .child(Settings::new(42, theme.clone()).saved(|note| ..))
+```
+
+### 4.3 Rust components in JS
+
+A Rust component the app registers (`Runtime::component::<SalesChart>("SalesChart")`) is an intrinsic like
+`Column`: `<SalesChart data={rows} />`, its props converted from `DynValue` by a derive (`#[derive(lurq_js::FromJs)]`).
+So a JS screen can hold the Rust components that are heavy or already written.
+
+### 4.4 An app in JS alone
+
+The same pieces with the Rust written for it:
+
+```rust
+fn main() {
+  lurq_js::App::new("app/main.tsx").title("Counter").run();
+}
+```
+
+`lurq_js::App` makes the `App`, the runtime, a `Tree` whose root is `Js::new("app/main.tsx", "default")`, and the
+window. A `lurq-js` runner binary that runs a `.tsx` with no Rust at all can come later.
+
+### 4.5 Rust functions, objects and classes in JS
+
+An app gives JS what it wants JS to reach, on the `Runtime`, and JS imports it from the module `"app"`. There are
+four kinds, and what tells them apart is whether JS gets a copy of the data or a reference to a living Rust value.
+
+| Kind | Rust | JS gets | Use |
+|---|---|---|---|
+| Data | `#[derive(FromJs, IntoJs)]` | a plain object, copied each way | what is passed and returned |
+| Function | `.function(name, f)` | a function | an action with no state of its own |
+| Object | `.object(name, value)` with `#[lurq_js::methods]` | one living value with methods | a service: a database, an API client |
+| Class | `.class::<T>(name)` with `#[lurq_js::class]` | a class JS makes instances of with `new` | many values JS creates and drops |
+
+#### Data
+
+```rust
+#[derive(lurq_js::FromJs, lurq_js::IntoJs)]
+struct Note { title: String, body: String, pinned: bool }
+```
+
+The conversions are built in for numbers, `bool`, `String`, `Option`, `Vec`, `HashMap<String, _>`, tuples, `Result`
+(an `Err` thrown), lurq signals (passed as themselves, not copied, §3.3.3) and `DynValue`. A value that does not fit
+(a field missing, a wrong type) is a `TypeError` naming the function and the field. The derive also writes the
+type's TypeScript, for `app.d.ts`.
+
+#### Functions
+
+```rust
+fn save_note(note: Note) -> Result<u64, DbError> { .. }
+
+lurq_js::Runtime::new()
+  .function("saveNote", save_note)
+  .function("loadNotes", move || { let api = api.clone(); async move { api.notes().await } })
+```
+
+```tsx
+import { saveNote, loadNotes } from "app"
+const id = saveNote({ title: "Hi", body: "", pinned: false })
+const notes = await loadNotes()
+```
+
+- A function or a closure whose arguments are `FromJs` and whose result is `IntoJs`. What it needs of the app (a
+  database, a client, a signal) it captures.
+- A synchronous one runs at once on the UI thread, so it must be quick; disk and network are async.
+- An async one returns a promise. Its future runs on lurq's executor, as `ctx.future`'s does, or on Tokio when the
+  app has given lurq a Tokio handle (then it must be `Send`, as every Tokio task). The promise is settled on the UI
+  thread and its continuations run in the next drain of the job queue (§3.6).
+- `Err` is thrown as an `Error` with the error's `Display` text (a rejected promise for an async one). A panic is
+  caught (`catch_unwind`) and thrown in the same way; the app does not stop.
+- A signal it sets renders whoever read it, in Rust or in JS.
+
+#### Objects
+
+One living Rust value with methods, made by the app and shared with it:
+
+```rust
+#[derive(Clone)]
+struct Db { pool: Arc<Pool>, count: Signal<f64> }
+
+#[lurq_js::methods]
+impl Db {
+  fn save(&self, note: Note) -> Result<u64, DbError> { .. }
+  async fn search(&self, query: String) -> Vec<Note> { .. }
+  #[get] fn count(&self) -> Signal<f64> { self.count.clone() }
+}
+
+lurq_js::Runtime::new().object("db", db.clone())
+```
+
+```tsx
+import { db } from "app"
+db.save({ title: "Hi", body: "", pinned: false })
+const found = await db.search("hi")
+<Text>{db.count.get()} notes</Text>
+```
+
+The runtime holds the value; the app keeps its own clone, so both see the same data. `#[get]` and `#[set]` make
+properties; a property that returns a signal is reactive as any signal is.
+
+#### Classes
+
+A Rust type JS makes instances of:
+
+```rust
+#[lurq_js::class]
+struct Recorder { path: PathBuf, file: Option<File> }
+
+#[lurq_js::methods]
+impl Recorder {
+  #[constructor] fn new(path: String) -> Self { .. }
+  fn start(&mut self) -> Result<(), IoError> { .. }
+  fn stop(&mut self) { .. }
+  #[get] fn recording(&self) -> bool { self.file.is_some() }
+  #[static_method] fn formats() -> Vec<String> { .. }
+}
+
+lurq_js::Runtime::new().class::<Recorder>("Recorder")
+```
+
+```tsx
+import { Recorder } from "app"
+const take = new Recorder("take1.wav")
+take.start()
+console.log(take.recording, Recorder.formats())
+```
+
+- An instance lives in the QuickJS heap; when the collector frees it, the Rust value is dropped (`Drop` runs).
+- An instance passed back to Rust is borrowed for the call (`&Recorder`, `&mut Recorder`) or kept (`JsRef<Recorder>`,
+  a handle of §3.1). A `Recorder` a Rust function returns becomes an instance of the class.
+- `&mut self` is checked as a `RefCell` is: calling into an object that is already borrowed (a method that calls back
+  into JS that calls the same object) throws, and is never undefined behaviour.
+- An instance does not need `Send`: it lives on the UI thread.
+
+#### Async methods
+
+A method cannot hold `&self` across an `await` while the value belongs to JS. An `async fn` method is given a clone of
+the value, so a type with async methods derives `Clone` and keeps what it shares in an `Arc`, as `Db` does; the macro
+says so at compile time when it does not.
+
+#### Why lurq's own macros
+
+`#[lurq_js::class]` and `#[lurq_js::methods]` expand to `rquickjs`'s classes, but an app does not name `rquickjs`:
+`lurq_js` can move to another version (or another engine, §6) without breaking apps, the same macros write the types
+of `app.d.ts`, and they know lurq's signals and `DynValue`.
+
+#### Typings
+
+`Runtime::write_types("ui/app.d.ts")` (run in development, or from `build.rs`) writes the declarations of the module
+`"app"`: every function, object, class and data type above, from what the derives and macros recorded. An app's
+`tsconfig.json` includes it, so `saveNote` and `db.search` are checked as TypeScript.
+
+## 5. What is not in the first version
+
+React's hooks and APIs (they are not the model, §1), DOM APIs and CSS (there is no DOM: layout is lurq's `Row` /
+`Column` / `Stack` and its modifiers), class components, Suspense, concurrent rendering, server components, portals
+(lurq's overlays and modals take their place, bound in a later stage), `node_modules` and npm packages that need the
+DOM or Node.
+
+## 6. Platforms
+
+- Windows and macOS: QuickJS is C compiled by `rquickjs-sys` with `cc`; nothing else to install.
+- iOS: QuickJS interprets and has no JIT, which the App Store allows. The spike builds it for `aarch64-apple-ios`.
+- Linux: it has to build (for publishing and docs.rs), nothing more.
+- Web: `rquickjs` targets WASI, not `wasm32-unknown-unknown`, which lurq's web build uses; and a page already has a
+  JavaScript engine. Not in the first version. Later the same `"lurq"` module can be served by the browser's engine
+  through `wasm-bindgen` over the dynamic API of §3.2.
+
+## 7. Stages
+
+Each stage ends merged into `feat/js` with its tests; the branch is merged to `master` and released when stage 5
+works.
+
+0. **Spike** (a throwaway branch, then a short report here). `rquickjs` with and without `parallel` against lurq's
+   `Send` bounds; a `Signal<JsValue>` of handles; oxc compiling TSX with the automatic runtime and a source map;
+   QuickJS built for iOS; the size a release binary gains with and without oxc. Decide §3.1 and the `rquickjs`
+   features.
+1. **Crate and runtime.** `crates/lurq_js` in the workspace (`default-members` leaves it out so other runs do not build
+   QuickJS), `Runtime` and `install`, the runtime on the UI thread started by the first JS component, the handle
+   table, the module loader, oxc on load, `console`, and `Js::new(..)` in a Rust tree. A Rust app with a `.tsx`
+   returning `<Text>Hello</Text>` among its components draws it.
+2. **Dynamic builder API in lurq.** `DynValue`, `set_dynamic`, the intrinsic registry, written by hand for the core:
+   `Row`, `Column`, `Stack`, `Text`, `Rect`, `Spacer`, the scroll views, some 40 modifiers (size, padding, spacing,
+   background, border, corner radius, flex, align, opacity, cursor, hover/active/focus styles) and the pointer and key
+   events.
+3. **Components and `ctx`.** `JsComponent` with both forms, `JsProps` and its comparison, keys, fragments, children;
+   `signal` (the four kinds), `memo`, `onEffect` with cleanup, `watch`, `createRef`, `elementRef`, lifecycle, context;
+   state methods throwing outside `create`; handles freed on unmount. From Rust: `Js::prop`, `Js::signal` (one
+   signal read and set on both sides), `Js::on`, `Runtime::context`.
+4. **Inputs and the design system.** `TextInput`, `Checkbox`, `Slider`, `Select` on signals and on `value` /
+   `onChange`; the `ui` components the gallery shows, starting with Button, Input, Field, Checkbox, Switch, Select,
+   Card.
+5. **Async, errors and what an app gives JS.** `createTimeout`, `createInterval`, `future`, `futureAction`, `stream`,
+   the timer globals, promises, `fetch`, `requestAnimationFrame`, error boxes with `.tsx` lines, `ErrorBoundary`,
+   `Runtime::component` (§4.3), `Runtime::function`, `object` and `class` with their derives and macros and
+   `app.d.ts` (§4.5), `lurq_js::App` (§4.4). Two examples in `crates/lurq_js/examples`: a Rust app with a JS panel
+   sharing a signal and a `Db` object with its Rust side, and a todo list with a fetch in JS alone, written in both
+   forms. First release.
+6. **Generated coverage.** The dynamic table generated from the builder macro for every modifier and every `ui`
+   component; `lurq.d.ts` generated and checked by `tsc --noEmit` on the examples in CI.
+7. **Development comfort.** Hot reload, DevTools names, build-time bytecode for release, a docs page
+   (`docs/src/content/docs/javascript.md`).
+8. **Later.** The typed wrapper `lurq_js::component!` (§4.2), signals kept across hot reload, router / query / form
+   bindings, overlays and modals, the `lurq-js` runner, the web through the browser's engine.
+
+Checks along the way: unit tests of the bridge (descriptor to element, prop comparison, the signal kinds, state methods
+outside `create`), tree tests with lurq's test harness driving clicks and typing into JS components in both forms inside
+a Rust tree, the handle count after unmounting, and a benchmark of a 1000-row list rendered from JS against the same
+list in Rust.
+
+## 8. Open questions
+
+- One runtime per `App` (windows share module state) or one per `Tree`. The plan says per `App`.
+- Styles as flat props (`<Column padding={12} background="#fff">`, as lurq's builders are) or also a `style={{..}}`
+  object as React Native has. The plan says flat props only; `hoveredStyle` / `activeStyle` / `focusedStyle` take
+  objects.
+- Prop names: lurq's snake_case modifiers in camelCase (`corner_radius` → `cornerRadius`). The plan says so, as for
+  `ctx`'s methods.
+- What an app gives JS is imported from the module `"app"` (§4.5), or set as globals with no import. The plan says
+  the module: an import says where a name comes from, and the typings attach to it.
+- Android is not planned anywhere in lurq yet; nothing here is for it.
