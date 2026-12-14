@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use lurq::dynamic::{DynCallback, DynSignal, DynType, DynValue};
-use rquickjs::{Array, Ctx, Function, Object, Value};
+use lurq::resources::Source;
+use rquickjs::{Array, ArrayBuffer, Ctx, Function, Object, Value};
 
 use crate::{
   handles::Handle,
@@ -50,6 +51,9 @@ pub(crate) fn camel(name: &str) -> String {
 pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) -> Result<DynValue, String> {
   if value.is_null() || value.is_undefined() {
     return Ok(DynValue::Null);
+  }
+  if matches!(ty, Some(DynType::Source)) {
+    return source(engine, value).map(DynValue::Source);
   }
   if let Some(flag) = value.as_bool() {
     return Ok(DynValue::Bool(flag));
@@ -109,6 +113,68 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
     return Ok(DynValue::Map(entries));
   }
   Err(format!("a value of type {} is not a property's value", value.type_of()))
+}
+
+const SOURCE: &str =
+  "an address, a path, bytes (a Uint8Array or an ArrayBuffer), an imported file, or { url, headers }";
+
+/// What a picture, a video or a sound is read from, as JS names it: an address; a path, from the module folder; bytes;
+/// a file imported as a module (`import cat from "./cat.png"`); an address with its headers (`{ url, headers }`).
+fn source(engine: &Engine, value: &Value<'_>) -> Result<Source, String> {
+  if let Some(text) = value.as_string() {
+    let text = text.to_string().map_err(|error| error.to_string())?;
+    return Ok(if text.starts_with("http://") || text.starts_with("https://") {
+      Source::url(&text)
+    } else if text.is_empty() {
+      return Err(format!("expected {SOURCE}, got an empty string"));
+    } else {
+      engine.sources.path(&text)
+    });
+  }
+  let object = value
+    .as_object()
+    .ok_or_else(|| format!("expected {SOURCE}, got {}", value.type_of()))?;
+  let read = |error: rquickjs::Error| error.to_string();
+  let asset: rquickjs::Symbol = value.ctx().eval("Symbol.for(\"lurq.asset\")").map_err(read)?;
+  if let Some(name) = object.get::<_, Option<String>>(asset).map_err(read)? {
+    return engine
+      .sources
+      .asset(&name)
+      .ok_or_else(|| format!("{name} is not found: there is no module folder and no asset of that name"));
+  }
+  if let Some(bytes) = bytes_of(value) {
+    return Ok(Source::bytes(bytes));
+  }
+  if let Some(url) = object.get::<_, Option<String>>("url").map_err(read)? {
+    let mut source = Source::url(&url);
+    if let Some(headers) = object.get::<_, Option<Object>>("headers").map_err(read)? {
+      for key in headers.keys::<String>() {
+        let key = key.map_err(read)?;
+        let header: String = headers.get(key.as_str()).map_err(read)?;
+        source = source.header(&key, &header);
+      }
+    }
+    return Ok(source);
+  }
+  Err(format!("expected {SOURCE}, got an object"))
+}
+
+/// The bytes of an `ArrayBuffer` or of a typed array's view of one.
+fn bytes_of(value: &Value<'_>) -> Option<Arc<[u8]>> {
+  let copy = |buffer: &ArrayBuffer<'_>, from: usize, length: Option<usize>| {
+    // Safety: the bytes are copied out before any JS runs.
+    let bytes = unsafe { buffer.as_bytes() }?;
+    let to = length.map_or(bytes.len(), |length| from + length).min(bytes.len());
+    Some(Arc::from(&bytes[from.min(to)..to]))
+  };
+  if let Some(buffer) = ArrayBuffer::from_value(value.clone()) {
+    return copy(&buffer, 0, None);
+  }
+  let object = value.as_object()?;
+  let buffer = ArrayBuffer::from_value(object.get::<_, Value>("buffer").ok()?)?;
+  let from = object.get::<_, f64>("byteOffset").ok()? as usize;
+  let length = object.get::<_, f64>("byteLength").ok()? as usize;
+  copy(&buffer, from, Some(length))
 }
 
 /// A JS function as a callback lurq calls: it runs in this runtime, with the value as JS, and answers its result.
@@ -191,7 +257,9 @@ pub(crate) fn from_dyn<'js>(ctx: &Ctx<'js>, value: DynValue) -> rquickjs::Result
     DynValue::Signal(DynSignal::Number(signal)) => crate::signals::to_js(ctx, SignalKind::Number(signal))?,
     DynValue::Signal(DynSignal::Text(signal)) => crate::signals::to_js(ctx, SignalKind::Text(signal))?,
     DynValue::Signal(DynSignal::Flag(signal)) => crate::signals::to_js(ctx, SignalKind::Flag(signal))?,
-    DynValue::Callback(_) | DynValue::Element(_) | DynValue::Ref(_) => Value::new_undefined(ctx.clone()),
+    DynValue::Callback(_) | DynValue::Element(_) | DynValue::Ref(_) | DynValue::Source(_) => {
+      Value::new_undefined(ctx.clone())
+    }
   })
 }
 

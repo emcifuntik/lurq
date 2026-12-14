@@ -49,6 +49,7 @@ pub(crate) type ContextReader = Arc<dyn Fn(&mut lurq::app::ctx::Ctx) -> Option<P
 pub struct Runtime {
   dir: Option<PathBuf>,
   sources: HashMap<String, String>,
+  assets: HashMap<String, Arc<[u8]>>,
   console: Option<ConsoleSink>,
   pub(crate) contexts: HashMap<String, ContextReader>,
   given: Vec<crate::given::Given>,
@@ -78,6 +79,7 @@ impl Runtime {
     Self {
       dir: None,
       sources: HashMap::new(),
+      assets: HashMap::new(),
       console: None,
       contexts: HashMap::new(),
       given: Vec::new(),
@@ -181,6 +183,14 @@ impl Runtime {
     self
   }
 
+  /// A picture, a video or a sound under `name`, as a module of the app's: `import logo from "./logo.png"` in a
+  /// module imports it, and `<Picture src="logo.png">` names it. For a file built into the app
+  /// (`include_bytes!`); a file in the module folder needs none.
+  pub fn asset(mut self, name: impl Into<String>, bytes: impl Into<Arc<[u8]>>) -> Self {
+    self.assets.insert(modules::normalize_name(&name.into()), bytes.into());
+    self
+  }
+
   /// Where `console.log`, `console.warn` and the rest go. Without one, to `tracing` (target `lurq_js`).
   pub fn console(mut self, sink: impl Fn(ConsoleLevel, &str) + Send + Sync + 'static) -> Self {
     self.console = Some(Arc::new(sink));
@@ -280,7 +290,12 @@ impl Engine {
   fn start(config: Rc<Runtime>) -> rquickjs::Result<Self> {
     let runtime = rquickjs::Runtime::new()?;
     let app = (!config.given.is_empty()).then(|| crate::given::module_source(&config.given));
-    let sources = Rc::new(modules::Sources::new(config.dir.clone(), config.sources.clone(), app));
+    let sources = Rc::new(modules::Sources::new(
+      config.dir.clone(),
+      config.sources.clone(),
+      config.assets.clone(),
+      app,
+    ));
     runtime.set_loader(
       modules::ModuleResolver::new(sources.clone()),
       modules::ModuleLoader::new(sources.clone()),

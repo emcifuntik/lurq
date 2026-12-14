@@ -30,6 +30,20 @@
 //!
 //! An app in JS alone is [`App`] (feature `app`, on by default).
 //!
+//! # Pictures, videos and sounds
+//!
+//! `<Picture src>`, `<VideoPlayer src>`, `<Video src>` (the player without its controls) and `<AudioPlayer src>`
+//! are `lurq::ui`'s. What they show is read by the app's loader, as for a Rust app, from a source JS names:
+//!
+//! - an address: `"https://example.com/lake.jpg"`, or `{ url, headers: { Authorization: "Bearer …" } }`;
+//! - a file imported as a module: `import lake from "./lake.jpg"`, found as a module is, so a file that is not there
+//!   fails the import (a file built into the app is given with [`Runtime::asset`]);
+//! - a path: from the module folder, or, with none, from the app's resources (`app.loader().root(..)`);
+//! - bytes: a `Uint8Array` or an `ArrayBuffer`, such as what `fetch` read.
+//!
+//! Decoding is feature `image` (on by default), SVG `svg`, playing a video or a sound `media`. `onLoad` and `onError`
+//! tell what happened; `why.kind` is lurq's (`"not_found"`, `"server"` with `why.status`, …).
+//!
 //! # Timers and promises
 //!
 //! A component's own timers are lurq's: `ctx.createTimeout`, `ctx.createInterval` and `ctx.onFrame` run as long as
@@ -43,7 +57,8 @@
 //! is: to the `ErrorBoundary` above, or in the error box in the component's place.
 //!
 //! Features: `compiler` (on by default) compiles TypeScript, TSX and JSX in the process with oxc, which needs Rust
-//! 1.98; `app` gives [`App`], with lurq's window; `fetch` gives JS `fetch`.
+//! 1.98; `app` (on by default) gives [`App`], with lurq's window; `image` (on by default), `svg` and `media` decode
+//! pictures and play videos and sounds; `fetch` gives JS `fetch`; `tokio` runs the app's futures on Tokio.
 //!
 //! What this crate is to become, and in what stages, is in the repository's `design/js-bindings.md`; this is its fifth
 //! stage.

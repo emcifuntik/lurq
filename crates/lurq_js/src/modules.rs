@@ -8,9 +8,17 @@
 //! - any other name is from the module folder itself (there is no `node_modules`);
 //! - a name without its extension finds `.tsx`, `.ts`, `.jsx`, `.js`, then `index` with those, in that order.
 //!
-//! TypeScript, TSX and JSX are compiled by oxc as they load (feature `compiler`); JavaScript loads as it is.
+//! TypeScript, TSX and JSX are compiled by oxc as they load (feature `compiler`); JavaScript loads as it is. A
+//! picture, a video or a sound (`import cat from "./cat.png"`) is a module whose default export is the file as a
+//! source `<Picture src>` takes: found as a module is, so a file that is not there fails the import.
 
-use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
+use std::{
+  cell::RefCell,
+  collections::HashMap,
+  path::{Path, PathBuf},
+  rc::Rc,
+  sync::Arc,
+};
 
 use rquickjs::{
   Ctx, Error, Module,
@@ -53,9 +61,30 @@ const APP: &str = "app";
 
 const EXTENSIONS: [&str; 4] = ["tsx", "ts", "jsx", "js"];
 
+/// The files imported as what a picture, a video or a sound is read from.
+const ASSETS: [&str; 24] = [
+  "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "ico", "svg", "avif", "mp4", "m4v", "mov", "webm", "mkv",
+  "mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac",
+];
+
+/// Whether a module is a picture, a video or a sound, by its extension.
+pub(crate) fn is_asset(name: &str) -> bool {
+  name
+    .rsplit_once('.')
+    .is_some_and(|(_, extension)| ASSETS.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
+/// What an imported file is in JS: an object `convert` reads as its source.
+fn asset_module(name: &str) -> String {
+  let quoted = name.replace('\\', "\\\\").replace('"', "\\\"");
+  format!("export default Object.freeze({{ [Symbol.for(\"lurq.asset\")]: \"{quoted}\" }})\n")
+}
+
 pub(crate) struct Sources {
   dir: Option<PathBuf>,
   embedded: HashMap<String, String>,
+  /// Pictures, videos and sounds the app gave as bytes (`Runtime::asset`), by name.
+  assets: HashMap<String, Arc<[u8]>>,
   /// The module `"app"`, when the app gives JS something.
   app: Option<String>,
   /// The line maps of the modules compiled, by name: what an error's stack is put back at the source's lines by.
@@ -63,10 +92,16 @@ pub(crate) struct Sources {
 }
 
 impl Sources {
-  pub(crate) fn new(dir: Option<PathBuf>, embedded: HashMap<String, String>, app: Option<String>) -> Self {
+  pub(crate) fn new(
+    dir: Option<PathBuf>,
+    embedded: HashMap<String, String>,
+    assets: HashMap<String, Arc<[u8]>>,
+    app: Option<String>,
+  ) -> Self {
     Self {
       dir,
       embedded,
+      assets,
       app,
       maps: RefCell::default(),
     }
@@ -78,7 +113,34 @@ impl Sources {
   }
 
   fn exists(&self, name: &str) -> bool {
-    self.embedded.contains_key(name) || self.dir.as_ref().is_some_and(|dir| dir.join(name).is_file())
+    self.embedded.contains_key(name)
+      || self.assets.contains_key(name)
+      || self.dir.as_ref().is_some_and(|dir| dir.join(name).is_file())
+  }
+
+  /// What an imported file is read from: the bytes the app gave under its name, or the file in the module folder.
+  pub(crate) fn asset(&self, name: &str) -> Option<lurq::resources::Source> {
+    if let Some(bytes) = self.assets.get(name) {
+      return Some(lurq::resources::Source::bytes(bytes.clone()));
+    }
+    let dir = self.dir.as_ref()?;
+    Some(lurq::resources::Source::file(dir.join(name)))
+  }
+
+  /// What a path a component names is read from: an absolute one as it is, a relative one from the module folder,
+  /// or, with no module folder, from the root of the app's resources (`app.loader().root(..)`).
+  pub(crate) fn path(&self, path: &str) -> lurq::resources::Source {
+    if Path::new(path).is_absolute() {
+      return lurq::resources::Source::file(path);
+    }
+    let name = normalize_name(path);
+    if self.assets.contains_key(&name) {
+      return lurq::resources::Source::bytes(self.assets[&name].clone());
+    }
+    match &self.dir {
+      Some(dir) => lurq::resources::Source::file(dir.join(&name)),
+      None => lurq::resources::Source::resource(&name),
+    }
   }
 
   fn read(&self, name: &str) -> Result<String, String> {
@@ -197,6 +259,9 @@ impl Loader for ModuleLoader {
     }
     if let Some(source) = self.sources.app.as_ref().filter(|_| name == APP) {
       return Module::declare(ctx.clone(), name, source.clone());
+    }
+    if is_asset(name) {
+      return Module::declare(ctx.clone(), name, asset_module(name));
     }
     let source = self
       .sources

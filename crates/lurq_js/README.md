@@ -47,6 +47,19 @@ whether or not a JS component is mounted. A component's own `ctx.createTimeout`,
 while it is mounted. What a handler, an effect or a timer throws is logged; in a development build it is shown in its
 component's place, or by the `ErrorBoundary` above it.
 
+Pictures, videos and sounds are `lurq::ui`'s, read by the app's loader:
+
+```tsx
+import { Picture, VideoPlayer } from "lurq"
+import lake from "./lake.jpg"   // a file in the module folder; Runtime::asset gives a built-in one
+
+<Picture src={lake} width={320} label="The lake at dusk" />
+<Picture src={{ url: "https://example.com/a.png", headers: { Authorization: "Bearer …" } }} />
+<VideoPlayer src="clips/intro.mp4" playing={playing} onEnded={() => playing.set(false)} />
+```
+
+Features: `image` (on by default), `svg`, `media` (videos and sounds).
+
 An app in JS alone:
 
 ```rust
