@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use lurq::dynamic::{DynCallback, DynSignal, DynType, DynValue};
+use lurq::dynamic::{DynCallback, DynSignal, DynType, DynValue, EventKind};
 use lurq::resources::Source;
 use rquickjs::{Array, ArrayBuffer, Ctx, Function, Object, Value};
 
@@ -84,15 +84,29 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
     return Ok(DynValue::Ref(element));
   }
   if let Some(function) = value.as_function() {
-    return Ok(DynValue::Callback(callback(engine, function)));
+    // A function called with more than one value gets them as its arguments.
+    let spread = matches!(ty, Some(DynType::Handler(EventKind::Values(values))) if values.len() > 1);
+    return Ok(DynValue::Callback(callback(engine, function, spread)));
+  }
+  // An element JSX described, where a property takes one.
+  if matches!(ty, Some(DynType::Element)) && value.is_object() && !value.is_array() {
+    let element = crate::elements::element(engine, value.ctx(), value)?;
+    return Ok(DynValue::Element(Box::new(element)));
   }
   if let Some(array) = value.as_array() {
     let items = array
       .iter::<Value>()
-      .map(|item| {
+      .enumerate()
+      .map(|(index, item)| {
+        let item_ty = match ty {
+          Some(DynType::List(item)) => Some(*item),
+          Some(DynType::Args(items)) => items.get(index).copied(),
+          Some(DynType::Element) => Some(DynType::Element),
+          _ => None,
+        };
         item
           .map_err(|error| error.to_string())
-          .and_then(|item| to_dyn(engine, &item, None))
+          .and_then(|item| to_dyn(engine, &item, item_ty))
       })
       .collect::<Result<_, _>>()?;
     return Ok(DynValue::Array(items));
@@ -102,13 +116,16 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
     for key in object.keys::<String>() {
       let key = key.map_err(|error| error.to_string())?;
       let item: Value = object.get(key.as_str()).map_err(|error| error.to_string())?;
+      let name = snake(&key);
+      // A key's type, where the map's is known: a value built from props, a struct's field.
+      let item_ty = match ty {
+        Some(DynType::Props(props)) => props.props().iter().find(|prop| prop.name == name).map(|prop| prop.ty),
+        Some(DynType::Struct(fields)) => fields.iter().find(|(field, _)| *field == name).map(|(_, ty)| *ty),
+        _ => None,
+      }
       // The names in a map that take one of some names: a border's placement, a style's cursor.
-      let ty = if key == "placement" || key == "cursor" {
-        Some(DynType::Enum(&[]))
-      } else {
-        None
-      };
-      entries.push((Arc::<str>::from(snake(&key)), to_dyn(engine, &item, ty)?));
+      .or_else(|| (key == "placement" || key == "cursor").then_some(DynType::Enum(&[])));
+      entries.push((Arc::<str>::from(name), to_dyn(engine, &item, item_ty)?));
     }
     return Ok(DynValue::Map(entries));
   }
@@ -178,18 +195,36 @@ fn bytes_of(value: &Value<'_>) -> Option<Arc<[u8]>> {
 }
 
 /// A JS function as a callback lurq calls: it runs in this runtime, with the value as JS, and answers its result.
-fn callback(engine: &Engine, function: &Function<'_>) -> DynCallback {
+fn callback(engine: &Engine, function: &Function<'_>, spread: bool) -> DynCallback {
   let handle = engine.handles.save(function.clone().into_value());
   let owner = crate::owner::current();
-  DynCallback::new(move |argument| crate::owner::within(owner.as_ref(), || call(&handle, owner.as_ref(), argument)))
+  DynCallback::new(move |argument| {
+    crate::owner::within(owner.as_ref(), || call(&handle, owner.as_ref(), argument, spread))
+  })
 }
 
-fn call(handle: &Handle, owner: Option<&crate::owner::Owner>, argument: DynValue) -> DynValue {
+fn call(handle: &Handle, owner: Option<&crate::owner::Owner>, argument: DynValue, spread: bool) -> DynValue {
   let outcome = runtime::with_handle(handle, |engine, ctx| {
     let function = engine.handles.get(&ctx, handle);
     let Some(function) = function.as_function() else {
       return DynValue::Null;
     };
+    // Values a component tells, more than one: the function's arguments.
+    if spread && let DynValue::Array(values) = argument {
+      let arguments: Result<Vec<Value>, _> = values.into_iter().map(|value| from_dyn(&ctx, value)).collect();
+      let result = arguments.and_then(|arguments| {
+        let mut args = rquickjs::function::Args::new(ctx.clone(), arguments.len());
+        args.push_args(arguments)?;
+        function.call_arg::<Value>(args)
+      });
+      return match result {
+        Ok(returned) => to_dyn(engine, &returned, None).unwrap_or(DynValue::Null),
+        Err(error) => {
+          crate::owner::threw(owner, "a handler", &crate::errors::describe(&ctx, error));
+          DynValue::Null
+        }
+      };
+    }
     let is_event = matches!(argument, DynValue::Map(_));
     let event = match if is_event {
       event(&ctx, engine, argument)
@@ -204,7 +239,8 @@ fn call(handle: &Handle, owner: Option<&crate::owner::Owner>, argument: DynValue
     };
     match function.call::<_, Value>((event.clone(),)) {
       Ok(_) if is_event => answer(&event),
-      Ok(_) => DynValue::Null,
+      // What it answered: a formatter's text, a component's answer.
+      Ok(returned) => to_dyn(engine, &returned, None).unwrap_or(DynValue::Null),
       Err(error) => {
         crate::owner::threw(owner, "a handler", &crate::errors::describe(&ctx, error));
         DynValue::Null

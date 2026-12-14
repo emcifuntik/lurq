@@ -1,0 +1,150 @@
+#![cfg(feature = "compiler")]
+//! Stage 7 of design/js-bindings.md: every component of `lurq::ui` built from JSX by name, its props generated from
+//! its own setters (`#[lurq_macros::dynamic_component]`).
+
+use std::sync::{Arc, Mutex};
+
+use lurq::{
+  app::{App, Tree, component::Component, ctx::Ctx, events::MouseButton},
+  components::Column,
+  layout::quad::QuadContent,
+  node::Element,
+};
+use lurq_js::{Js, Runtime};
+
+type Lines = Arc<Mutex<Vec<String>>>;
+
+struct Root;
+
+impl Component for Root {
+  type Props = ();
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Root
+  }
+
+  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+    Column::new().child(Js::new("screen.tsx", "Screen"))
+  }
+}
+
+fn show(source: &str) -> (App, Tree, Lines) {
+  let lines = Lines::default();
+  let seen = lines.clone();
+  let mut app = App::new();
+  Runtime::new()
+    .module("screen.tsx", source)
+    .console(move |_, text| seen.lock().unwrap().push(text.to_owned()))
+    .install(&mut app);
+  let mut tree = Tree::new();
+  tree.mount_root::<Root>(&mut app, ());
+  tree.pass_headless(&mut app);
+  tree.pass_headless(&mut app);
+  (app, tree, lines)
+}
+
+fn texts(tree: &Tree) -> Vec<String> {
+  tree
+    .painted_quads()
+    .into_iter()
+    .filter_map(|quad| match quad.content {
+      QuadContent::Text { text, .. } => Some(text),
+      _ => None,
+    })
+    .collect()
+}
+
+fn no_error_box(texts: &[String]) {
+  assert!(
+    !texts
+      .iter()
+      .any(|text| text.contains('\u{203a}') || text.contains(" expected ")),
+    "{texts:?}"
+  );
+}
+
+fn click(app: &mut App, tree: &mut Tree, id: &str) {
+  let bounds = tree
+    .get_element_by_id_mut(id)
+    .and_then(|element| element.bounds())
+    .expect(id);
+  let (x, y) = (bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0);
+  tree.mouse_down(x, y, MouseButton::Left);
+  tree.mouse_up(x, y, MouseButton::Left);
+  tree.pass_headless(app);
+}
+
+#[test]
+fn the_design_systems_components_take_their_own_props_from_jsx() {
+  let (_app, tree, _) = show(
+    r##"
+      import { Alert, Badge, Breadcrumb, Column, Tag, Text } from "lurq"
+      export function Screen() {
+        return (
+          <Column>
+            <Badge variant="success" max={99}>new</Badge>
+            <Alert title="Saved" description="Your note is kept." variant="success" />
+            <Breadcrumb steps={["Home", { label: "Docs" }, "Bindings"]} />
+            <Tag style={["root", { background: "#fde68a", radius: 4 }]}>styled</Tag>
+          </Column>
+        )
+      }
+    "##,
+  );
+  let texts = texts(&tree);
+  no_error_box(&texts);
+  for text in [
+    "new",
+    "Saved",
+    "Your note is kept.",
+    "Home",
+    "Docs",
+    "Bindings",
+    "styled",
+  ] {
+    assert!(texts.iter().any(|written| written == text), "{text} in {texts:?}");
+  }
+}
+
+#[test]
+fn a_components_callback_a_prop_element_and_a_mirrored_signal() {
+  let (mut app, mut tree, lines) = show(
+    r#"
+      import { Carousel, Column, Text, Toggle } from "lurq"
+      export function Screen(ctx) {
+        const slide = ctx.signal(1)
+        return () => (
+          <Column>
+            <Toggle id="bold" leading={<Text>B</Text>} onChange={(on) => console.log(`bold ${on}`)}>Bold</Toggle>
+            <Carousel slides={[<Text>first</Text>, <Text>second</Text>]} index={slide} />
+            <Text>{`slide ${slide.get()}`}</Text>
+          </Column>
+        )
+      }
+    "#,
+  );
+  let texts = texts(&tree);
+  no_error_box(&texts);
+  assert!(
+    texts.contains(&"B".to_owned()),
+    "the leading element is drawn: {texts:?}"
+  );
+  assert!(texts.contains(&"slide 1".to_owned()));
+  click(&mut app, &mut tree, "bold");
+  assert_eq!(*lines.lock().unwrap(), ["bold true"], "the toggle told JS its value");
+}
+
+#[test]
+fn a_prop_the_component_has_not_is_named_with_it() {
+  let (_app, tree, _) = show(
+    r#"
+      import { Badge } from "lurq"
+      export function Screen() { return <Badge colour="red">x</Badge> }
+    "#,
+  );
+  let texts = texts(&tree);
+  assert!(
+    texts.iter().any(|text| text.contains("colour")),
+    "the error box names the prop: {texts:?}"
+  );
+}

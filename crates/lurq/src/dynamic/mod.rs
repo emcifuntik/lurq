@@ -341,11 +341,14 @@ impl DynProps {
 
   /// The props a binding gave as a map, for a value built from them (`FromDyn` of a component or a builder): the
   /// name to say in an error, and the props.
-  pub fn of(arg: Arg, expected: &str) -> Result<(String, Self), DynError> {
+  ///
+  /// Where the value's `new` takes one text (`shorthand`, its name), the text alone stands for the map of it.
+  pub fn of(arg: Arg, expected: &str, shorthand: Option<&'static str>) -> Result<(String, Self), DynError> {
     let error = arg.error(expected);
     let name = arg.name().to_owned();
-    match arg.into_value() {
-      DynValue::Map(entries) => Ok((name, Self { entries })),
+    match (arg.into_value(), shorthand) {
+      (DynValue::Map(entries), _) => Ok((name, Self { entries })),
+      (text @ DynValue::String(_), Some(key)) => Ok((name, Self::new([(key, text)]))),
       _ => Err(error),
     }
   }

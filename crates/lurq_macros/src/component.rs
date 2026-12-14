@@ -625,6 +625,18 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
   };
   let doc = format!("lurq::ui's {name}, built from its own setters.");
   let expected = format!("a map of {name}'s props");
+  // A value whose `new` takes one text: the text alone stands for it (`"Home"` for `{ label: "Home" }`).
+  let shorthand = match needed.as_slice() {
+    [(prop, Param::Str)] => quote!(::std::option::Option::Some(#prop)),
+    [(prop, Param::Value { ty, .. })]
+      if ["Arc < str >", "String", "Name", "RoleName"]
+        .iter()
+        .any(|text| quote!(#ty).to_string().ends_with(text)) =>
+    {
+      quote!(::std::option::Option::Some(#prop))
+    }
+    _ => quote!(::std::option::Option::None),
+  };
   let component_part = if kind == Kind::Component {
     quote! {
       #[cfg(feature = "dynamic")]
@@ -704,7 +716,7 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
       const TY: crate::dynamic::DynType = crate::dynamic::DynType::Props(crate::dynamic::PropsOf(Self::dynamic_props));
 
       fn from_dyn(arg: crate::dynamic::Arg) -> ::std::result::Result<Self, crate::dynamic::DynError> {
-        let (name, mut props) = crate::dynamic::DynProps::of(arg, #expected)?;
+        let (name, mut props) = crate::dynamic::DynProps::of(arg, #expected, #shorthand)?;
         let made = Self::dynamic_make(&mut props)?;
         props.done(&name)?;
         Ok(made)
