@@ -54,6 +54,11 @@ impl Callback {
   pub fn new(f: impl Fn(DynValue) -> DynValue + Send + Sync + 'static) -> Self {
     Self(Arc::new(f))
   }
+
+  /// Calls it with `value`: a JS function given to Rust runs on the UI thread, where JS is.
+  pub fn call(&self, value: DynValue) -> DynValue {
+    (self.0)(value)
+  }
 }
 
 impl PartialEq for Callback {
@@ -186,4 +191,94 @@ pub(crate) fn object<'js>(ctx: &Ctx<'js>, props: &[(Arc<str>, Prop)]) -> rquickj
     object.set(name.as_ref(), to_js(ctx, prop)?)?;
   }
   Ok(object)
+}
+
+/// A JS value as a prop: what a function the app gives takes. Keys stay as JS wrote them; a function becomes a
+/// [`Callback`] into this runtime.
+pub(crate) fn from_js(engine: &runtime::Engine, value: &Value<'_>) -> Result<Prop, String> {
+  if value.is_null() || value.is_undefined() {
+    return Ok(Prop::Null);
+  }
+  if let Some(flag) = value.as_bool() {
+    return Ok(Prop::Bool(flag));
+  }
+  if let Some(number) = value.as_number() {
+    return Ok(Prop::Number(number));
+  }
+  if let Some(text) = value.as_string() {
+    return text.to_string().map(Prop::from).map_err(|error| error.to_string());
+  }
+  if let Some(signal) = signals::of(value) {
+    return Ok(Prop::Signal(JsSignal(signal)));
+  }
+  if let Some(function) = value.as_function() {
+    let handle = engine.handles.save(function.clone().into_value());
+    return Ok(Prop::Callback(Callback::new(move |argument| {
+      call_js(&handle, argument)
+    })));
+  }
+  if let Some(array) = value.as_array() {
+    return array
+      .iter::<Value>()
+      .map(|item| {
+        item
+          .map_err(|error| error.to_string())
+          .and_then(|item| from_js(engine, &item))
+      })
+      .collect::<Result<_, _>>()
+      .map(Prop::List);
+  }
+  if let Some(object) = value.as_object() {
+    let mut entries = Vec::new();
+    for key in object.keys::<String>() {
+      let key = key.map_err(|error| error.to_string())?;
+      let item: Value = object.get(key.as_str()).map_err(|error| error.to_string())?;
+      entries.push((Arc::<str>::from(key), from_js(engine, &item)?));
+    }
+    return Ok(Prop::Map(entries));
+  }
+  Err(format!("a value of type {} is not passed to Rust", value.type_of()))
+}
+
+/// Calls a JS function Rust was given, with one value, and answers what it returned.
+fn call_js(handle: &crate::handles::JsRef, argument: DynValue) -> DynValue {
+  runtime::with(|engine, ctx| {
+    let function = engine.handles.get(&ctx, handle);
+    let Some(function) = function.as_function() else {
+      return DynValue::Null;
+    };
+    let result = from_dyn(&ctx, argument).and_then(|argument| function.call::<_, Value>((argument,)));
+    match result {
+      Ok(value) => to_dyn(engine, &value, None).unwrap_or(DynValue::Null),
+      Err(error) => {
+        tracing::error!(target: "lurq_js", "a function given to Rust threw: {}", crate::errors::describe(&ctx, error));
+        DynValue::Null
+      }
+    }
+  })
+  .unwrap_or(DynValue::Null)
+}
+
+/// A prop as a lurq value: signals of a number, a string or a boolean as themselves.
+pub(crate) fn to_dyn_value(prop: Prop) -> DynValue {
+  match prop {
+    Prop::Null => DynValue::Null,
+    Prop::Bool(value) => DynValue::Bool(value),
+    Prop::Number(value) => DynValue::Number(value),
+    Prop::String(text) => DynValue::String(text),
+    Prop::List(items) => DynValue::Array(items.into_iter().map(to_dyn_value).collect()),
+    Prop::Map(entries) => DynValue::Map(
+      entries
+        .into_iter()
+        .map(|(key, value)| (key, to_dyn_value(value)))
+        .collect(),
+    ),
+    Prop::Signal(JsSignal(signal)) => match signal {
+      signals::SignalKind::Number(signal) => DynValue::Signal(lurq::dynamic::DynSignal::Number(signal)),
+      signals::SignalKind::Text(signal) => DynValue::Signal(lurq::dynamic::DynSignal::Text(signal)),
+      signals::SignalKind::Flag(signal) => DynValue::Signal(lurq::dynamic::DynSignal::Flag(signal)),
+      signals::SignalKind::Value(_) => DynValue::Null,
+    },
+    Prop::Callback(callback) => DynValue::Callback(lurq::dynamic::DynCallback::new(move |value| (callback.0)(value))),
+  }
 }

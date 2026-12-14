@@ -64,8 +64,20 @@ fn collect<'js>(engine: &Engine, ctx: &Ctx<'js>, child: &Value<'js>, into: &mut 
     let children: Value = props.get("children").map_err(|error| error.to_string())?;
     return collect(engine, ctx, &children, into);
   }
-  let intrinsic = dynamic::intrinsic(&name).ok_or_else(|| format!("<{name}> is not an element lurq knows"))?;
   let key: Option<String> = object.get("key").ok().flatten();
+  if let Some(build) = engine.config.components.get(name.as_str()) {
+    // A Rust component the app gives: its props from JSX's, but its children.
+    let props = crate::props::from_js(engine, &props.into_value()).map_err(|why| format!("<{name}>: {why}"))?;
+    let props = match props {
+      crate::Prop::Map(entries) => {
+        crate::Prop::Map(entries.into_iter().filter(|(key, _)| &**key != "children").collect())
+      }
+      other => other,
+    };
+    into.push(build(props, key).map_err(|why| format!("<{name}>: {why}"))?);
+    return Ok(());
+  }
+  let intrinsic = dynamic::intrinsic(&name).ok_or_else(|| format!("<{name}> is not an element lurq knows"))?;
   let mut element = build(engine, ctx, intrinsic, &props).map_err(|why| format!("<{name}>: {why}"))?;
   if let Some(key) = key {
     element = element.key(key);

@@ -23,6 +23,56 @@
     for (const f of list.splice(0)) f(...args)
   }
 
+  // The state of a future, a future action or a stream, as lurq's `FutureState`: `data` is the last value that
+  // succeeded, kept while a later run is pending and after it is rejected.
+  const futureState = (status, data, error) => ({ status, data, error })
+
+  // What a future, a future action and a stream share: a state signal, runs counted so that a late result of an
+  // older run is dropped, and nothing set once the component is gone.
+  const futureSlot = (unmounted, initial) => {
+    const state = native.signal(futureState(initial, undefined, undefined), true)
+    let runs = 0
+    let alive = true
+    unmounted.push(() => {
+      alive = false
+      runs += 1
+    })
+    const begin = () => {
+      runs += 1
+      const id = runs
+      const current = () => alive && id === runs
+      return {
+        current,
+        pending: () => current() && state.set(futureState("pending", state.getUntracked().data, undefined)),
+        fulfilled: (data) => current() && state.set(futureState("fulfilled", data, undefined)),
+        rejected: (error) => current() && state.set(futureState("rejected", state.getUntracked().data, error)),
+      }
+    }
+    const cancel = () => {
+      runs += 1
+    }
+    return { state, begin, cancel }
+  }
+
+  const settle = (run, f, args) => {
+    let promise
+    try {
+      promise = Promise.resolve(f(...args))
+    } catch (error) {
+      promise = Promise.reject(error)
+    }
+    return promise.then(
+      (data) => {
+        run.fulfilled(data)
+        return data
+      },
+      (error) => {
+        run.rejected(error)
+        throw error
+      },
+    )
+  }
+
   // A component's instance: what its Rust `JsComponent` calls. Both forms, and a function that returns a tree.
   const instantiate = (component, props) => {
     const mounted = []
@@ -55,6 +105,76 @@
         const value = native.useContext(context)
         return value === undefined && context !== null && typeof context === "object" ? context.defaultValue : value
       }),
+      createTimeout: state("createTimeout", (ms, f) => native.timer(ms, f, false)),
+      createInterval: state("createInterval", (ms, f) => native.timer(ms, f, true)),
+      onFrame: state("onFrame", (f) => native.frame((delta) => f({ time: performance.now(), delta }))),
+      // `factory` returns a promise; the signals it reads before its first `await` are what runs it again.
+      future: state("future", (factory) => {
+        const slot = futureSlot(unmounted, "pending")
+        const start = () => {
+          const run = slot.begin()
+          run.pending()
+          settle(run, factory, []).catch(() => {})
+        }
+        native.effect(start)
+        return { get: () => slot.state.get(), getUntracked: () => slot.state.getUntracked(), refetch: start, cancel: slot.cancel }
+      }),
+      futureAction: state("futureAction", (f) => {
+        const slot = futureSlot(unmounted, "idle")
+        return {
+          get: () => slot.state.get(),
+          getUntracked: () => slot.state.getUntracked(),
+          run: (...args) => {
+            const run = slot.begin()
+            run.pending()
+            return settle(run, f, args)
+          },
+          reset: () => {
+            slot.cancel()
+            slot.state.set(futureState("idle", undefined, undefined))
+          },
+          cancel: slot.cancel,
+        }
+      }),
+      // `factory` returns an async iterable; each value it gives is the state's data.
+      stream: state("stream", (factory) => {
+        const slot = futureSlot(unmounted, "pending")
+        let iterator
+        const stop = () => {
+          slot.cancel()
+          iterator?.return?.()
+          iterator = undefined
+        }
+        unmounted.push(stop)
+        const start = () => {
+          stop()
+          const run = slot.begin()
+          run.pending()
+          let source
+          try {
+            source = factory()
+            iterator = source[Symbol.asyncIterator]()
+          } catch (error) {
+            run.rejected(error)
+            return
+          }
+          const own = iterator
+          const next = () =>
+            own.next().then(
+              (step) => {
+                if (!run.current()) return
+                if (step.done) return
+                run.fulfilled(step.value)
+                return next()
+              },
+              (error) => run.rejected(error),
+            )
+          next()
+        }
+        native.effect(start)
+        return { get: () => slot.state.get(), getUntracked: () => slot.state.getUntracked(), restart: start, cancel: stop }
+      }),
+      catchErrors: state("catchErrors", (handler) => native.catchErrors(handler)),
       onMounted: state("onMounted", (f) => void mounted.push(f)),
       onUnmounted: state("onUnmounted", (f) => void unmounted.push(f)),
       afterLayout: state("afterLayout", (f) => void afterLayout.push(f)),

@@ -208,11 +208,9 @@ fn a_state_method_in_a_render_throws_and_says_so() {
       }
     "##,
   );
-  let drawn = texts(&tree).join("\n");
-  assert!(
-    drawn.starts_with("screen.tsx \u{203a} Screen: ctx.signal is called in create, not in a render"),
-    "{drawn}"
-  );
+  let drawn = texts(&tree);
+  assert_eq!(drawn[0], "screen.tsx \u{203a} Screen");
+  assert_eq!(drawn[1], "ctx.signal is called in create, not in a render", "{drawn:?}");
 }
 
 #[test]

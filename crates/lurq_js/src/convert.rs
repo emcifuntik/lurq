@@ -139,7 +139,7 @@ fn call(handle: &JsRef, argument: DynValue) -> DynValue {
       Ok(_) if is_event => answer(&event),
       Ok(_) => DynValue::Null,
       Err(error) => {
-        tracing::error!(target: "lurq_js", "a handler threw: {}", crate::component::describe(&ctx, error));
+        tracing::error!(target: "lurq_js", "a handler threw: {}", crate::errors::describe(&ctx, error));
         DynValue::Null
       }
     }

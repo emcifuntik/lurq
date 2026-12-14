@@ -1,7 +1,7 @@
 //! The state methods of a component's `ctx`, in Rust: they reach the lurq `Ctx` of the component being created
 //! (design/js-bindings.md §3.3). `js/internals.js` wraps them as `ctx.signal`, `ctx.memo` and the rest.
 
-use std::{cell::Cell, collections::HashMap, ptr::null_mut, sync::Arc};
+use std::{cell::Cell, collections::HashMap, ptr::null_mut, sync::Arc, time::Duration};
 
 use lurq::app::ctx::Ctx as LurqCtx;
 use rquickjs::{Ctx, Exception, Function, Object, Value};
@@ -64,7 +64,7 @@ fn call_back(
     match result {
       Ok(value) => JsSlot::save(value),
       Err(error) => {
-        tracing::error!(target: "lurq_js", "{}", crate::component::describe(&ctx, error));
+        tracing::error!(target: "lurq_js", "{}", crate::errors::describe(&ctx, error));
         JsSlot::undefined()
       }
     }
@@ -73,6 +73,93 @@ fn call_back(
     tracing::warn!(target: "lurq_js", "a JS effect, memo or watch was not run: {unavailable}");
     JsSlot::undefined()
   })
+}
+
+/// What a JS component below an `ErrorBoundary` hands what it threw to: the handler `ctx.catchErrors` was given.
+#[derive(Clone)]
+pub(crate) struct Boundary(JsRef);
+
+impl Boundary {
+  /// Hands the boundary's handler what `place` threw, as `{ message, stack, component }`. Whether it took it.
+  pub(crate) fn catch(&self, place: &str, why: &str) -> bool {
+    let (message, stack) = why.split_once('\n').unwrap_or((why, ""));
+    runtime::with(|engine, ctx| {
+      let handler = engine.handles.get(&ctx, &self.0);
+      let Some(handler) = handler.as_function() else {
+        return false;
+      };
+      let error = (|| {
+        let error = Object::new(ctx.clone())?;
+        error.set("message", message)?;
+        error.set("stack", stack)?;
+        error.set("component", place)?;
+        handler.call::<_, Value>((error,))
+      })();
+      match error {
+        Ok(_) => true,
+        Err(error) => {
+          let why = crate::errors::describe(&ctx, error);
+          tracing::error!(target: "lurq_js", "an ErrorBoundary's handler threw: {why}");
+          false
+        }
+      }
+    })
+    .unwrap_or(false)
+  }
+}
+
+/// A lurq timeout or interval of a component, as JS holds it.
+#[derive(Clone)]
+enum Timer {
+  Timeout(lurq::app::ctx::Timeout),
+  Interval(lurq::app::ctx::Interval),
+}
+
+impl Timer {
+  fn start(&self) {
+    match self {
+      Self::Timeout(timer) => timer.start(),
+      Self::Interval(timer) => timer.start(),
+    }
+  }
+
+  fn restart(&self) {
+    match self {
+      Self::Timeout(timer) => timer.restart(),
+      Self::Interval(timer) => timer.restart(),
+    }
+  }
+
+  fn stop(&self) {
+    match self {
+      Self::Timeout(timer) => timer.cancel(),
+      Self::Interval(timer) => timer.stop(),
+    }
+  }
+
+  fn is_active(&self) -> bool {
+    match self {
+      Self::Timeout(timer) => timer.is_active(),
+      Self::Interval(timer) => timer.is_active(),
+    }
+  }
+}
+
+/// `{ start, restart, cancel, stop, isActive }` over a timer, a frame callback or anything that starts and stops.
+fn controls<'js>(
+  js: &Ctx<'js>,
+  start: impl Fn() + Clone + 'js,
+  restart: impl Fn() + 'js,
+  stop: impl Fn() + Clone + 'js,
+  active: impl Fn() -> bool + 'js,
+) -> rquickjs::Result<Value<'js>> {
+  let object = Object::new(js.clone())?;
+  object.set("start", Function::new(js.clone(), start)?)?;
+  object.set("restart", Function::new(js.clone(), restart)?)?;
+  object.set("cancel", Function::new(js.clone(), stop.clone())?)?;
+  object.set("stop", Function::new(js.clone(), stop)?)?;
+  object.set("isActive", Function::new(js.clone(), active)?)?;
+  Ok(object.into_value())
 }
 
 /// The JS contexts a component and its ancestors provided: what `ctx.useContext(context)` reads.
@@ -222,6 +309,80 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
           )
         })?;
         Ok(slot.map_or_else(|| Value::new_undefined(js.clone()), |slot| slot.get(&js)))
+      },
+    ),
+  )?;
+
+  natives.set(
+    "timer",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, ms: f64, f: Function<'js>, repeat: bool| -> rquickjs::Result<Value<'js>> {
+        let handle = save(&js, f.into_value())?;
+        let ms = if ms.is_finite() && ms > 0.0 { ms } else { 0.0 };
+        let duration = Duration::from_secs_f64(ms / 1000.0);
+        let method = if repeat { "createInterval" } else { "createTimeout" };
+        let timer = with_creating(&js, method, |ctx| {
+          let run = move || {
+            call_back(&handle, |_| Ok(Vec::new()));
+          };
+          Ok(if repeat {
+            Timer::Interval(ctx.create_interval(duration, run))
+          } else {
+            Timer::Timeout(ctx.create_timeout(duration, run))
+          })
+        })?;
+        let (a, b, c, d) = (timer.clone(), timer.clone(), timer.clone(), timer);
+        controls(
+          &js,
+          move || a.start(),
+          move || b.restart(),
+          move || c.stop(),
+          move || d.is_active(),
+        )
+      },
+    ),
+  )?;
+
+  natives.set(
+    "frame",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, f: Function<'js>| -> rquickjs::Result<Value<'js>> {
+        let handle = save(&js, f.into_value())?;
+        let frames = with_creating(&js, "onFrame", |ctx| {
+          Ok(ctx.on_frame(move |frame| {
+            let delta = frame.delta.as_secs_f64() * 1000.0;
+            let goes_on = call_back(&handle, move |ctx| Ok(vec![Value::new_number(ctx.clone(), delta)]));
+            runtime::with(|_, ctx| {
+              let value = goes_on.get(&ctx);
+              value.as_bool().unwrap_or(false)
+            })
+            .unwrap_or(false)
+          }))
+        })?;
+        let (a, b, c, d) = (frames.clone(), frames.clone(), frames.clone(), frames);
+        controls(
+          &js,
+          move || a.start(),
+          move || b.start(),
+          move || c.cancel(),
+          move || d.is_active(),
+        )
+      },
+    ),
+  )?;
+
+  natives.set(
+    "catchErrors",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, handler: Function<'js>| -> rquickjs::Result<()> {
+        let handle = save(&js, handler.into_value())?;
+        with_creating(&js, "catchErrors", |ctx| {
+          ctx.provide(Boundary(handle));
+          Ok(())
+        })
       },
     ),
   )?;

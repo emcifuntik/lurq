@@ -56,11 +56,13 @@ fn show(runtime: Runtime, js: Js) -> (App, Tree) {
   (app, tree)
 }
 
+/// The error box's texts, a line each: where, what, and the stack.
 fn error_drawn(tree: &Tree) -> String {
   drawn(tree)
     .into_iter()
-    .find(|text| text != "Written in Rust")
-    .unwrap_or_default()
+    .filter(|text| text != "Written in Rust")
+    .collect::<Vec<_>>()
+    .join("\n")
 }
 
 #[cfg(feature = "compiler")]
@@ -213,7 +215,7 @@ fn a_syntax_error_is_drawn_in_its_place_with_its_line() {
   );
   let (_app, tree) = show(runtime, Js::new("broken.tsx", "Broken"));
   let error = error_drawn(&tree);
-  assert!(error.starts_with("broken.tsx \u{203a} Broken: "), "{error}");
+  assert!(error.starts_with("broken.tsx \u{203a} Broken\n"), "{error}");
   assert!(error.contains("broken.tsx:4:"), "{error}");
 }
 
@@ -226,7 +228,7 @@ fn a_throw_in_a_render_is_drawn_in_its_place_and_the_app_goes_on() {
   let (_app, tree) = show(runtime, Js::new("throws.js", "Throws"));
   assert_eq!(drawn(&tree)[0], "Written in Rust");
   let error = error_drawn(&tree);
-  assert!(error.starts_with("throws.js \u{203a} Throws: no data yet"), "{error}");
+  assert!(error.starts_with("throws.js \u{203a} Throws\nno data yet"), "{error}");
 }
 
 #[test]

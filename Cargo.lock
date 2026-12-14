@@ -2278,9 +2278,20 @@ name = "lurq_js"
 version = "0.1.0"
 dependencies = [
  "lurq",
+ "lurq_js_macros",
  "oxc",
  "rquickjs",
  "tracing",
+ "ureq",
+]
+
+[[package]]
+name = "lurq_js_macros"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]

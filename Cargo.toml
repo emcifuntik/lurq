@@ -1,7 +1,8 @@
 [workspace]
 resolver = "2"
-members = ["crates/lurq", "crates/gallery", "crates/mobile_demo", "crates/lurq_macros", "crates/lurq_js"]
-# lurq_js builds QuickJS's C and needs Rust 1.98 for oxc: only what names it (`-p lurq_js`, `--workspace`) builds it.
+members = ["crates/lurq", "crates/gallery", "crates/mobile_demo", "crates/lurq_macros", "crates/lurq_js", "crates/lurq_js_macros"]
+# lurq_js builds QuickJS's C and needs Rust 1.98 for oxc: only what names it (`-p lurq_js`, `--workspace`) builds it, and
+# lurq_js_macros with it.
 default-members = ["crates/lurq", "crates/gallery", "crates/mobile_demo", "crates/lurq_macros"]
 
 [workspace.dependencies]

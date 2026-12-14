@@ -1,0 +1,413 @@
+#![cfg(feature = "compiler")]
+//! Stage 5 of design/js-bindings.md: JS that runs later. The timer globals and `ctx`'s timers on lurq's timer clock,
+//! promises drained after every turn, `ctx.future`, `futureAction` and `stream`, `requestAnimationFrame`, and
+//! `fetch` against a server on this machine.
+
+use std::{
+  sync::{Arc, Mutex},
+  time::{Duration, Instant},
+};
+
+use lurq::{
+  app::{App, Tree, component::Component, ctx::Ctx, events::MouseButton},
+  components::Column,
+  layout::quad::QuadContent,
+  node::Element,
+};
+use lurq_js::{Js, Runtime};
+
+type Lines = Arc<Mutex<Vec<String>>>;
+
+struct Root;
+
+impl Component for Root {
+  type Props = ();
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Root
+  }
+
+  fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
+    Column::new().child(Js::new("screen.tsx", "Screen"))
+  }
+}
+
+struct Screen {
+  app: App,
+  tree: Tree,
+  lines: Lines,
+  now: Instant,
+}
+
+impl Screen {
+  fn show(source: &str) -> Self {
+    let lines = Lines::default();
+    let seen = lines.clone();
+    let mut app = App::new();
+    Runtime::new()
+      .module("screen.tsx", source)
+      .console(move |_, text| seen.lock().unwrap().push(text.to_owned()))
+      .install(&mut app);
+    let mut tree = Tree::new();
+    let now = Instant::now();
+    tree.set_timer_clock(Some(now));
+    tree.mount_root::<Root>(&mut app, ());
+    tree.pass_headless(&mut app);
+    Self { app, tree, lines, now }
+  }
+
+  /// Moves the timer clock on by `ms` and fires what is due, then draws.
+  fn wait(&mut self, ms: u64) {
+    self.now += Duration::from_millis(ms);
+    self.tree.set_timer_clock(Some(self.now));
+    self.tree.tick_timers_at(self.now);
+    self.tree.pass_headless(&mut self.app);
+  }
+
+  /// Turns until `done` holds of the texts, for at most ten seconds of the wall clock: for what another thread does
+  /// (a connection refused takes Windows two seconds). On the wall clock: the test's clock is its thread's, and
+  /// another thread arms the runtime's timer by the wall clock.
+  fn until(&mut self, done: impl Fn(&[String]) -> bool) -> Vec<String> {
+    let started = Instant::now();
+    self.tree.set_timer_clock(None);
+    loop {
+      self.tree.tick_timers();
+      self.tree.pass_headless(&mut self.app);
+      let texts = self.texts();
+      if done(&texts) || started.elapsed() > Duration::from_secs(10) {
+        return texts;
+      }
+      std::thread::sleep(Duration::from_millis(5));
+    }
+  }
+
+  fn texts(&self) -> Vec<String> {
+    self
+      .tree
+      .painted_quads()
+      .into_iter()
+      .filter_map(|quad| match quad.content {
+        QuadContent::Text { text, .. } => Some(text),
+        _ => None,
+      })
+      .collect()
+  }
+
+  fn lines(&self) -> Vec<String> {
+    self.lines.lock().unwrap().clone()
+  }
+
+  fn click(&mut self, id: &str) {
+    let bounds = self
+      .tree
+      .get_element_by_id_mut(id)
+      .and_then(|element| element.bounds())
+      .expect(id);
+    let (x, y) = (bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0);
+    self.tree.mouse_down(x, y, MouseButton::Left);
+    self.tree.mouse_up(x, y, MouseButton::Left);
+    self.tree.pass_headless(&mut self.app);
+  }
+}
+
+#[test]
+fn set_timeout_runs_once_its_delay_passed_and_clear_timeout_stops_one() {
+  let mut screen = Screen::show(
+    r#"
+      import { Text } from "lurq"
+      export function Screen(ctx) {
+        const shown = ctx.signal("waiting")
+        setTimeout((word) => shown.set(word), 100, "fired")
+        const cleared = setTimeout(() => shown.set("cleared one fired"), 50)
+        clearTimeout(cleared)
+        return () => <Text>{shown.get()}</Text>
+      }
+    "#,
+  );
+  assert_eq!(screen.texts(), ["waiting"]);
+  screen.wait(60);
+  assert_eq!(screen.texts(), ["waiting"], "the cleared timeout does not fire");
+  screen.wait(50);
+  assert_eq!(screen.texts(), ["fired"], "with the argument it was given");
+}
+
+#[test]
+fn set_interval_repeats_until_it_is_cleared() {
+  let mut screen = Screen::show(
+    r#"
+      import { Text } from "lurq"
+      export function Screen(ctx) {
+        const count = ctx.signal(0)
+        const id = setInterval(() => {
+          count.update((n) => n + 1)
+          if (count.getUntracked() === 3) clearInterval(id)
+        }, 10)
+        return () => <Text>{`ticks ${count.get()}`}</Text>
+      }
+    "#,
+  );
+  for _ in 0..5 {
+    screen.wait(10);
+  }
+  assert_eq!(screen.texts(), ["ticks 3"]);
+}
+
+#[test]
+fn promise_continuations_and_microtasks_run_before_the_turn_ends() {
+  let mut screen = Screen::show(
+    r#"
+      import { Text } from "lurq"
+      export function Screen(ctx) {
+        const shown = ctx.signal("none")
+        const click = async () => {
+          await Promise.resolve()
+          queueMicrotask(() => console.log("microtask"))
+          shown.set("after await")
+        }
+        return () => <Text id="go" onClick={click}>{shown.get()}</Text>
+      }
+    "#,
+  );
+  screen.click("go");
+  assert_eq!(screen.texts(), ["after await"]);
+  assert_eq!(screen.lines(), ["microtask"]);
+}
+
+#[test]
+fn ctx_timers_belong_to_the_component_and_start_when_told() {
+  let mut screen = Screen::show(
+    r#"
+      import { Text } from "lurq"
+      export function Screen(ctx) {
+        const count = ctx.signal(0)
+        const once = ctx.createTimeout(30, () => count.update((n) => n + 100))
+        const every = ctx.createInterval(10, () => count.update((n) => n + 1))
+        every.start()
+        const go = () => {
+          console.log(`before ${once.isActive()}`)
+          once.start()
+          console.log(`after ${once.isActive()}`)
+        }
+        return () => <Text id="go" onClick={go}>{`count ${count.get()}`}</Text>
+      }
+    "#,
+  );
+  screen.wait(10);
+  screen.wait(10);
+  assert_eq!(screen.texts(), ["count 2"]);
+  screen.click("go");
+  assert_eq!(screen.lines(), ["before false", "after true"]);
+  screen.wait(30);
+  assert_eq!(
+    screen.texts(),
+    ["count 103"],
+    "the interval ran once more, at the same tick as the timeout"
+  );
+}
+
+#[test]
+fn a_future_follows_its_promise_and_runs_again_when_a_signal_it_read_changes() {
+  let mut screen = Screen::show(
+    r#"
+      import { Text } from "lurq"
+      const later = (ms, value) => new Promise((resolve) => setTimeout(() => resolve(value), ms))
+      export function Screen(ctx) {
+        const id = ctx.signal(1)
+        const user = ctx.future(() => {
+          const which = id.get()
+          return later(50, `user ${which}`)
+        })
+        return () => {
+          const { status, data } = user.get()
+          return <Text id="next" onClick={() => id.update((n) => n + 1)}>{`${status} ${data ?? "-"}`}</Text>
+        }
+      }
+    "#,
+  );
+  assert_eq!(screen.texts(), ["pending -"]);
+  screen.wait(50);
+  assert_eq!(screen.texts(), ["fulfilled user 1"]);
+  screen.click("next");
+  assert_eq!(
+    screen.texts(),
+    ["pending user 1"],
+    "the last data is kept while the next run is pending"
+  );
+  screen.wait(50);
+  assert_eq!(screen.texts(), ["fulfilled user 2"]);
+}
+
+#[test]
+fn a_future_action_runs_when_asked_and_a_rejection_keeps_the_last_data() {
+  let mut screen = Screen::show(
+    r#"
+      import { Column, Text } from "lurq"
+      export function Screen(ctx) {
+        let calls = 0
+        const save = ctx.futureAction(async (word) => {
+          calls += 1
+          if (calls === 2) throw new Error("disk full")
+          return word
+        })
+        return () => {
+          const { status, data, error } = save.get()
+          return (
+            <Column>
+              <Text id="save" onClick={() => save.run("hello").catch(() => {})}>{`${status} ${data ?? "-"}`}</Text>
+              <Text>{error ? error.message : "no error"}</Text>
+            </Column>
+          )
+        }
+      }
+    "#,
+  );
+  assert_eq!(screen.texts(), ["idle -", "no error"]);
+  screen.click("save");
+  assert_eq!(screen.texts(), ["fulfilled hello", "no error"]);
+  screen.click("save");
+  assert_eq!(screen.texts(), ["rejected hello", "disk full"]);
+}
+
+#[test]
+fn a_stream_shows_each_value_its_async_iterator_gives() {
+  let mut screen = Screen::show(
+    r#"
+      import { Text } from "lurq"
+      const later = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+      export function Screen(ctx) {
+        const ticks = ctx.stream(async function* () {
+          for (let n = 1; n <= 3; n++) {
+            await later(10)
+            yield n
+          }
+        })
+        return () => <Text>{`${ticks.get().status} ${ticks.get().data ?? 0}`}</Text>
+      }
+    "#,
+  );
+  assert_eq!(screen.texts(), ["pending 0"]);
+  screen.wait(10);
+  assert_eq!(screen.texts(), ["fulfilled 1"]);
+  screen.wait(10);
+  screen.wait(10);
+  assert_eq!(screen.texts(), ["fulfilled 3"]);
+}
+
+#[test]
+fn timers_wait_for_a_js_component_and_drop_with_the_runtime() {
+  let mut screen = Screen::show(
+    r#"
+      import { Text } from "lurq"
+      let fired = 0
+      setInterval(() => { fired += 1 }, 10)
+      export function Screen() {
+        return <Text id="read" onClick={() => console.log(`fired ${fired}`)}>read</Text>
+      }
+    "#,
+  );
+  screen.wait(10);
+  screen.wait(10);
+  screen.click("read");
+  assert_eq!(
+    screen.lines(),
+    ["fired 2"],
+    "a timer set as the module loads runs once a component pumps it"
+  );
+}
+
+#[test]
+fn request_animation_frame_runs_once_in_the_next_frame() {
+  let mut screen = Screen::show(
+    r#"
+      import { Text } from "lurq"
+      export function Screen(ctx) {
+        const frames = ctx.signal(0)
+        const step = (time) => {
+          if (typeof time !== "number") throw new Error("no time")
+          frames.update((n) => n + 1)
+          if (frames.getUntracked() < 3) requestAnimationFrame(step)
+        }
+        return () => <Text id="go" onClick={() => requestAnimationFrame(step)}>{`frames ${frames.get()}`}</Text>
+      }
+    "#,
+  );
+  screen.click("go");
+  for _ in 0..5 {
+    screen.tree.pass_headless(&mut screen.app);
+  }
+  assert_eq!(screen.texts(), ["frames 3"]);
+}
+
+#[cfg(feature = "fetch")]
+#[test]
+fn fetch_gets_a_response_from_another_thread() {
+  use std::io::{Read, Write};
+  let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+  let port = server.local_addr().unwrap().port();
+  std::thread::spawn(move || {
+    for stream in server.incoming().take(2) {
+      let mut stream = stream.unwrap();
+      let mut request = [0u8; 4096];
+      let read = stream.read(&mut request).unwrap();
+      let request = String::from_utf8_lossy(&request[..read]).into_owned();
+      let (status, body) = if request.starts_with("GET /todos") {
+        ("200 OK", r#"[{"title":"milk"},{"title":"bread"}]"#)
+      } else {
+        ("404 Not Found", "nothing here")
+      };
+      let answer = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nX-Test: yes\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+      );
+      stream.write_all(answer.as_bytes()).unwrap();
+    }
+  });
+  let source = r#"
+      import { Column, Text } from "lurq"
+      export function Screen(ctx) {
+        const todos = ctx.future(async () => {
+          const response = await fetch("http://127.0.0.1:PORT/todos")
+          if (response.headers.get("x-test") !== "yes") throw new Error("no header")
+          return (await response.json()).map((todo) => todo.title).join(", ")
+        })
+        const missing = ctx.future(async () => {
+          const response = await fetch("http://127.0.0.1:PORT/none")
+          return `${response.status} ${response.ok}`
+        })
+        return () => (
+          <Column>
+            <Text>{todos.get().data ?? todos.get().status}</Text>
+            <Text>{missing.get().data ?? missing.get().status}</Text>
+          </Column>
+        )
+      }
+    "#
+  .replace("PORT", &port.to_string());
+  let mut screen = Screen::show(&source);
+  let texts = screen.until(|texts| texts.iter().all(|text| text != "pending"));
+  assert_eq!(texts, ["milk, bread", "404 false"]);
+}
+
+#[cfg(feature = "fetch")]
+#[test]
+fn a_fetch_that_cannot_connect_rejects() {
+  let port = {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    server.local_addr().unwrap().port()
+  };
+  let source = r#"
+      import { Text } from "lurq"
+      export function Screen(ctx) {
+        const page = ctx.future(() => fetch("http://127.0.0.1:PORT/").catch((error) => {
+          console.log(error.message.split(":")[0])
+          throw error
+        }))
+        return () => <Text>{page.get().error ? "failed" : page.get().status}</Text>
+      }
+    "#
+  .replace("PORT", &port.to_string());
+  let mut screen = Screen::show(&source);
+  let texts = screen.until(|texts| texts != ["pending"]);
+  assert_eq!(texts, ["failed"]);
+  assert_eq!(screen.lines(), ["fetch failed"]);
+}

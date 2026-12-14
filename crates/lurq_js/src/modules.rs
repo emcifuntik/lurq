@@ -10,7 +10,7 @@
 //!
 //! TypeScript, TSX and JSX are compiled by oxc as they load (feature `compiler`); JavaScript loads as it is.
 
-use std::{collections::HashMap, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, path::PathBuf, rc::Rc};
 
 use rquickjs::{
   Ctx, Error, Module,
@@ -48,16 +48,33 @@ fn builtin(name: &str) -> Option<&'static str> {
   }
 }
 
+/// The module of what the app gives JS.
+const APP: &str = "app";
+
 const EXTENSIONS: [&str; 4] = ["tsx", "ts", "jsx", "js"];
 
 pub(crate) struct Sources {
   dir: Option<PathBuf>,
   embedded: HashMap<String, String>,
+  /// The module `"app"`, when the app gives JS something.
+  app: Option<String>,
+  /// The line maps of the modules compiled, by name: what an error's stack is put back at the source's lines by.
+  maps: RefCell<HashMap<String, crate::errors::LineMap>>,
 }
 
 impl Sources {
-  pub(crate) fn new(dir: Option<PathBuf>, embedded: HashMap<String, String>) -> Self {
-    Self { dir, embedded }
+  pub(crate) fn new(dir: Option<PathBuf>, embedded: HashMap<String, String>, app: Option<String>) -> Self {
+    Self {
+      dir,
+      embedded,
+      app,
+      maps: RefCell::default(),
+    }
+  }
+
+  /// Where a line and column of a compiled module were in its source; `None` for a module loaded as it is.
+  pub(crate) fn source_of(&self, module: &str, line: u32, column: u32) -> Option<(u32, u32)> {
+    self.maps.borrow().get(module)?.source(line, column)
   }
 
   fn exists(&self, name: &str) -> bool {
@@ -145,10 +162,10 @@ impl Resolver for ModuleResolver {
     name: &str,
     _attributes: Option<ImportAttributes<'js>>,
   ) -> rquickjs::Result<String> {
-    if is_builtin(name) {
+    if is_builtin(name) || (name == APP && self.sources.app.is_some()) {
       return Ok(name.to_owned());
     }
-    let base = if is_builtin(base) { "" } else { base };
+    let base = if is_builtin(base) || base == APP { "" } else { base };
     let joined =
       join(base, name).ok_or_else(|| Error::new_resolving_message(base, name, "it leaves the module folder"))?;
     self
@@ -178,11 +195,21 @@ impl Loader for ModuleLoader {
     if let Some(source) = builtin(name) {
       return Module::declare(ctx.clone(), name, source);
     }
+    if let Some(source) = self.sources.app.as_ref().filter(|_| name == APP) {
+      return Module::declare(ctx.clone(), name, source.clone());
+    }
     let source = self
       .sources
       .read(name)
       .map_err(|why| Error::new_loading_message(name, why))?;
-    let code = compile(name, source).map_err(|why| Error::new_loading_message(name, why))?;
+    let code = match compile(name, source).map_err(|why| Error::new_loading_message(name, why))? {
+      #[cfg(feature = "compiler")]
+      Loaded::Compiled(compiled) => {
+        self.sources.maps.borrow_mut().insert(name.to_owned(), compiled.map);
+        compiled.code
+      }
+      Loaded::AsItIs(code) => code,
+    };
     Module::declare(ctx.clone(), name, code)
   }
 }
@@ -193,21 +220,27 @@ fn needs_compiling(name: &str) -> bool {
     .any(|extension| name.ends_with(extension))
 }
 
+enum Loaded {
+  #[cfg(feature = "compiler")]
+  Compiled(crate::compile::Compiled),
+  AsItIs(String),
+}
+
 #[cfg(feature = "compiler")]
-fn compile(name: &str, source: String) -> Result<String, String> {
+fn compile(name: &str, source: String) -> Result<Loaded, String> {
   if needs_compiling(name) {
-    crate::compile::compile(name, &source).map(|compiled| compiled.code)
+    crate::compile::compile(name, &source).map(Loaded::Compiled)
   } else {
-    Ok(source)
+    Ok(Loaded::AsItIs(source))
   }
 }
 
 #[cfg(not(feature = "compiler"))]
-fn compile(name: &str, source: String) -> Result<String, String> {
+fn compile(name: &str, source: String) -> Result<Loaded, String> {
   if needs_compiling(name) {
     Err("TypeScript and JSX need lurq_js's feature `compiler`; without it, only JavaScript loads".into())
   } else {
-    Ok(source)
+    Ok(Loaded::AsItIs(source))
   }
 }
 

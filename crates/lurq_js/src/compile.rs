@@ -14,6 +14,8 @@ use oxc::{
 
 pub(crate) struct Compiled {
   pub(crate) code: String,
+  /// Where each place of `code` was in the source.
+  pub(crate) map: crate::errors::LineMap,
 }
 
 pub(crate) fn compile(name: &str, source: &str) -> Result<Compiled, String> {
@@ -33,8 +35,33 @@ pub(crate) fn compile(name: &str, source: &str) -> Result<Compiled, String> {
   if !transformed.diagnostics.is_empty() {
     return Err(describe(name, source, &transformed.diagnostics));
   }
-  let generated = Codegen::new().with_options(CodegenOptions::default()).build(&program);
-  Ok(Compiled { code: generated.code })
+  let options = CodegenOptions {
+    source_map_path: Some(name.into()),
+    ..CodegenOptions::default()
+  };
+  let generated = Codegen::new().with_options(options).build(&program);
+  let map = generated
+    .map
+    .map(|map| {
+      crate::errors::LineMap::new(
+        map
+          .get_tokens()
+          .map(|token| {
+            (
+              token.get_dst_line(),
+              token.get_dst_col(),
+              token.get_src_line(),
+              token.get_src_col(),
+            )
+          })
+          .collect(),
+      )
+    })
+    .unwrap_or_default();
+  Ok(Compiled {
+    code: generated.code,
+    map,
+  })
 }
 
 /// Each diagnostic as `name:line:column: message`.

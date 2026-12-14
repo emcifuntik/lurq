@@ -193,7 +193,7 @@ fn a_wrong_property_is_drawn_in_the_components_place_with_the_element_and_proper
   );
   let error = error_of(&tree);
   assert!(
-    error.starts_with("screen.tsx \u{203a} Screen: <Column>: <Column>: padding takes a number"),
+    error.starts_with("screen.tsx \u{203a} Screen\n<Column>: <Column>: padding takes a number"),
     "{error}"
   );
 
@@ -256,7 +256,7 @@ fn the_lurq_module_exports_every_intrinsic() {
     .iter()
     .map(|intrinsic| intrinsic.name)
     .collect();
-  expected.extend(["Fragment", "component", "createContext"]);
+  expected.extend(["ErrorBoundary", "Fragment", "component", "createContext"]);
   expected.sort_unstable();
   assert_eq!(texts(&tree), [expected.join(" ")]);
 }

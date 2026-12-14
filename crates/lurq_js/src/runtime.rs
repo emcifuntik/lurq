@@ -17,6 +17,7 @@ use crate::{
   Prop, console,
   handles::{Handles, JsRef},
   modules,
+  scheduler::Scheduler,
 };
 
 const INTERNALS: &str = include_str!("../js/internals.js");
@@ -50,6 +51,8 @@ pub struct Runtime {
   sources: HashMap<String, String>,
   console: Option<ConsoleSink>,
   pub(crate) contexts: HashMap<String, ContextReader>,
+  given: Vec<crate::given::Given>,
+  pub(crate) components: crate::given::Components,
 }
 
 impl Default for Runtime {
@@ -63,6 +66,7 @@ impl fmt::Debug for Runtime {
     f.debug_struct("Runtime")
       .field("dir", &self.dir)
       .field("sources", &self.sources.keys().collect::<Vec<_>>())
+      .field("given", &self.given.iter().map(|given| &given.name).collect::<Vec<_>>())
       .finish_non_exhaustive()
   }
 }
@@ -74,7 +78,81 @@ impl Runtime {
       sources: HashMap::new(),
       console: None,
       contexts: HashMap::new(),
+      given: Vec::new(),
+      components: HashMap::new(),
     }
+  }
+
+  fn give(mut self, given: crate::given::Given) -> Self {
+    self.given.retain(|old| old.name != given.name);
+    self.given.push(given);
+    self
+  }
+
+  /// A Rust function JS imports from `"app"` by `name`: `import { saveNote } from "app"`. Its arguments are
+  /// [`FromJs`](crate::FromJs) and its result [`IntoJs`](crate::IntoJs) (a `Result`'s `Err` thrown with its text), or a
+  /// future of one, which JS gets as a promise. What it needs of the app, it captures.
+  ///
+  /// A synchronous one runs at once on the UI thread, so it is quick; disk and network are async. A future runs on
+  /// the UI thread, polled when it is woken: work that blocks goes to a thread of its own, its result sent back (a
+  /// channel's receiver awaited). A panic is thrown as an `Error`; the app goes on.
+  ///
+  /// ```no_run
+  /// # let mut app = lurq::app::App::new();
+  /// lurq_js::Runtime::new()
+  ///   .function("add", |a: f64, b: f64| a + b)
+  ///   .function("load", |name: String| async move { format!("hello {name}") })
+  ///   .install(&mut app);
+  /// ```
+  pub fn function<Args, F: crate::JsFunction<Args>>(self, name: impl Into<String>, f: F) -> Self {
+    let name = name.into();
+    let call: crate::given::Call = Rc::new(move |arguments| f.call(arguments));
+    let types = Rc::new(|declarations: &mut crate::Declarations, name: &str| {
+      let (parameters, returns) = F::ts(declarations);
+      format!("  export function {name}({}): {returns}\n", parameters.join(", "))
+    });
+    self.give(crate::given::Given::function(name, call, types))
+  }
+
+  /// A Rust value JS imports from `"app"` by `name`, with the methods `#[lurq_js::methods]` gave its type: one
+  /// living value, not a copy. The runtime keeps it; an app that keeps a clone (its data in an `Arc`, its state in
+  /// signals) sees what JS does to it.
+  pub fn object<T: crate::JsMethods>(self, name: impl Into<String>, value: T) -> Self {
+    self.give(crate::given::Given::object(name.into(), value))
+  }
+
+  /// A Rust type JS makes instances of with `new`, imported from `"app"` by `name`: `#[lurq_js::class]` on it, and
+  /// `#[lurq_js::methods]` with a `#[constructor]`. An instance's value is dropped when JS's collector frees it.
+  pub fn class<T: crate::JsClass>(self, name: impl Into<String>) -> Self {
+    self.give(crate::given::Given::class::<T>(name.into()))
+  }
+
+  /// A Rust component JS places as an element, imported from `"app"` by `name`: `<SalesChart data={rows} />`. Its
+  /// props are made from JSX's by their [`FromJs`](crate::FromJs) (`#[derive(lurq_js::FromJs)]`), keys in camelCase.
+  pub fn component<C>(mut self, name: impl Into<String>) -> Self
+  where
+    C: lurq::app::component::Component,
+    C::Props: crate::FromJs + Clone,
+  {
+    let (given, build) = crate::given::Given::component::<C>(name.into());
+    self.components.insert(given.name.as_str().into(), build);
+    self.give(given)
+  }
+
+  /// The TypeScript of the module `"app"`: what [`function`](Self::function), [`object`](Self::object),
+  /// [`class`](Self::class) and [`component`](Self::component) gave, and the types they take and return.
+  pub fn types(&self) -> String {
+    crate::given::types(&self.given)
+  }
+
+  /// Writes [`types`](Self::types) to `path` (`ui/app.d.ts`), for an app's `tsconfig.json` to include: run in
+  /// development, or from a test. Writes only when it changed.
+  pub fn write_types(&self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
+    let text = self.types();
+    if std::fs::read_to_string(path.as_ref()).is_ok_and(|old| old == text) {
+      return Ok(());
+    }
+    std::fs::write(path, text)
   }
 
   /// The folder an app's modules are read from. A module is named by its path in it (`"settings.tsx"`,
@@ -83,6 +161,11 @@ impl Runtime {
   pub fn modules(mut self, dir: impl Into<PathBuf>) -> Self {
     self.dir = Some(dir.into());
     self
+  }
+
+  #[cfg(feature = "app")]
+  pub(crate) fn has_modules(&self) -> bool {
+    self.dir.is_some()
   }
 
   /// A module given as its source, under the name it is imported by: what the app embeds
@@ -158,10 +241,14 @@ thread_local! {
 
 /// QuickJS, started. Field order is drop order: the handles' values go before the context and the runtime.
 pub(crate) struct Engine {
+  pub(crate) scheduler: Scheduler,
+  /// Promises rejected with nothing to handle them yet: told of once the jobs ran, if still nothing handles them.
+  rejected: RefCell<Vec<(JsRef, String)>>,
   pub(crate) handles: Handles,
   /// What lurq_js's own JS (`js/internals.js`) gives it: `makeEvent`, `instantiate`, `shallowEqual`.
   internals: Option<JsRef>,
   pub(crate) config: Rc<Runtime>,
+  pub(crate) sources: Rc<modules::Sources>,
   /// The context of the `Context::with` running on this thread, while one runs: what JS that Rust code called from
   /// JS runs in again, without locking the runtime a second time (QuickJS's lock is not reentrant).
   current: Cell<Option<NonNull<rquickjs::qjs::JSContext>>>,
@@ -172,24 +259,37 @@ pub(crate) struct Engine {
 impl Engine {
   fn start(config: Rc<Runtime>) -> rquickjs::Result<Self> {
     let runtime = rquickjs::Runtime::new()?;
-    let sources = Rc::new(modules::Sources::new(config.dir.clone(), config.sources.clone()));
+    let app = (!config.given.is_empty()).then(|| crate::given::module_source(&config.given));
+    let sources = Rc::new(modules::Sources::new(config.dir.clone(), config.sources.clone(), app));
     runtime.set_loader(
       modules::ModuleResolver::new(sources.clone()),
-      modules::ModuleLoader::new(sources),
+      modules::ModuleLoader::new(sources.clone()),
     );
+    runtime.set_host_promise_rejection_tracker(Some(Box::new(|_ctx, promise, reason, handled| {
+      if let Some(engine) = running() {
+        engine.track_rejection(promise, reason, handled);
+      }
+    })));
     let context = Context::full(&runtime)?;
     let sink = config.console.clone().unwrap_or_else(|| Arc::new(console::to_tracing));
-    context.with(|ctx| console::install(&ctx, sink))?;
+    context.with(|ctx| {
+      console::install(&ctx, sink)?;
+      crate::globals::install(&ctx)
+    })?;
     let handles = Handles::default();
     let internals = context.with(|ctx| {
+      crate::given::install(&ctx, &config.given)?;
       let make: Function = ctx.eval(INTERNALS)?;
       let internals: Value = make.call((crate::native::natives(&ctx)?,))?;
       Ok::<_, rquickjs::Error>(handles.save(internals))
     })?;
     Ok(Self {
+      scheduler: Scheduler::default(),
+      rejected: RefCell::default(),
       handles,
       internals: Some(internals),
       config,
+      sources,
       current: Cell::new(None),
       context,
       runtime,
@@ -214,7 +314,29 @@ impl Engine {
   }
 
   fn shut_down(&self) {
+    self.scheduler.clear();
+    self.rejected.borrow_mut().clear();
     self.handles.clear();
+  }
+
+  fn track_rejection(&self, promise: Value<'_>, reason: Value<'_>, handled: bool) {
+    if handled {
+      let ctx = promise.ctx().clone();
+      self
+        .rejected
+        .borrow_mut()
+        .retain(|(rejected, _)| self.handles.get(&ctx, rejected) != promise);
+    } else {
+      let why = crate::errors::thrown(&reason);
+      self.rejected.borrow_mut().push((self.handles.save(promise), why));
+    }
+  }
+
+  /// Tells of the promises rejected that nothing handled by the time the jobs ran.
+  fn tell_rejections(&self) {
+    for (_, why) in self.rejected.borrow_mut().drain(..) {
+      tracing::error!(target: "lurq_js", "a promise was rejected and nothing handled it: {why}");
+    }
   }
 
   /// Runs `f` in the engine's context, then the jobs (promise continuations) it left. Called again from inside (Rust
@@ -237,9 +359,11 @@ impl Engine {
       self.current.set(Some(ctx.as_raw()));
       let leave = Leave(&self.current);
       let result = f(self, ctx.clone());
-      if let Err(error) = ctx.drain_jobs() {
+      // A job that throws stops the drain; the next call goes on with the rest.
+      while let Err(error) = ctx.drain_jobs() {
         tracing::error!(target: "lurq_js", "a promise job threw: {error:?}");
       }
+      self.tell_rejections();
       drop(leave);
       result
     })
@@ -248,6 +372,8 @@ impl Engine {
 
 impl Drop for Engine {
   fn drop(&mut self) {
+    self.scheduler.clear();
+    self.rejected.get_mut().clear();
     self.internals = None;
     self.handles.collect();
     self.handles.clear();

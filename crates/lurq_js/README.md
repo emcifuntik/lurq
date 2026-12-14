@@ -21,8 +21,36 @@ export function Hello() {
 }
 ```
 
-`cargo run -p lurq_js --example hello` shows it in a window.
+What the app gives JS comes from the module `"app"`:
+
+```rust
+#[derive(lurq_js::FromJs, lurq_js::IntoJs)]
+struct Note { title: String, pinned: bool }
+
+lurq_js::Runtime::new()
+  .modules("ui")
+  .function("saveNote", |note: Note| -> Result<u64, String> { Ok(1) })
+  .object("db", db.clone())          // its methods from #[lurq_js::methods]
+  .class::<Recorder>("Recorder")     // #[lurq_js::class], made with `new` in JS
+  .component::<SalesChart>("SalesChart")
+  .install(&mut app);
+```
+
+```tsx
+import { saveNote, db } from "app"
+const id = saveNote({ title: "Hi", pinned: false })
+const found = await db.search("hi")
+```
+
+An app in JS alone:
+
+```rust
+lurq_js::App::new("app/main.tsx").title("Todos").run();
+```
+
+Examples: `cargo run -p lurq_js --example hello`, `--example notes` (a Rust app with a TSX panel sharing a signal and
+an object), `--example todos --features fetch` (JS alone).
 
 Not released yet. What it is to become, and in what stages, is in
-[design/js-bindings.md](../../design/js-bindings.md); this is its first stage. TypeScript, TSX and JSX are compiled in
+[design/js-bindings.md](../../design/js-bindings.md); this is its fifth stage. TypeScript, TSX and JSX are compiled in
 the process by oxc (feature `compiler`, on by default), which needs Rust 1.98.

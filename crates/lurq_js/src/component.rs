@@ -1,24 +1,25 @@
 //! A JS component in a Rust tree (design/js-bindings.md §4.2), and the one Rust component every JS component is (§2).
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use lurq::{
   app::{
     component::{Component, DevtoolsFormatter, DevtoolsInspectable, IntoComponent},
     ctx::Ctx as LurqCtx,
   },
-  components::Text,
   dynamic::DynValue,
   node::Element,
 };
 use rquickjs::{Ctx, Function, Module, Object, Value};
 
 use crate::{
+  errors::{describe, error_box},
   handles::JsRef,
   modules::normalize_name,
   native,
   props::{self, Callback, Prop},
   runtime::{self, Engine},
+  scheduler::{self, PumpGuard},
   signals::JsSignal,
 };
 
@@ -201,6 +202,10 @@ impl DevtoolsInspectable for JsProps {
 pub struct JsComponent {
   name: String,
   instance: Result<Instance, String>,
+  /// What errors below a JS `ErrorBoundary` go to.
+  boundary: Option<native::Boundary>,
+  /// The runtime's timers and frames are driven through a JS component placed from Rust: kept while it is.
+  _pump: Option<PumpGuard>,
 }
 
 struct Instance {
@@ -232,17 +237,30 @@ impl Component for JsComponent {
       .map_err(|unavailable| unavailable.to_string())
       .and_then(|made| made)
     });
-    let instance = instance.map_err(|why| format!("{name}: {why}"));
-    if let Err(why) = &instance {
-      tracing::error!(target: "lurq_js", "{why}");
+    let boundary = ctx.use_context::<native::Boundary>();
+    let pump = matches!(props.source, Source::Module { .. })
+      .then(|| {
+        let timeout = ctx.create_timeout(Duration::ZERO, scheduler::turn);
+        let frame = ctx.on_frame(|_| scheduler::frame());
+        runtime::running().map(|engine| engine.scheduler.pump(timeout, frame))
+      })
+      .flatten();
+    let component = Self {
+      name,
+      instance,
+      boundary,
+      _pump: pump,
+    };
+    if let Err(why) = &component.instance {
+      component.report(why);
     }
-    Self { name, instance }
+    component
   }
 
   fn render(&self, ctx: &mut LurqCtx) -> impl Into<Element> {
     let instance = match &self.instance {
       Ok(instance) => instance,
-      Err(why) => return failure(why),
+      Err(why) => return error_box(&self.name, why),
     };
     let props = ctx.props::<JsProps>().clone();
     let outcome = runtime::with(|engine, js| {
@@ -256,9 +274,8 @@ impl Component for JsComponent {
     {
       Ok(element) => element,
       Err(why) => {
-        let why = format!("{}: {why}", self.name);
-        tracing::error!(target: "lurq_js", "{why}");
-        failure(&why)
+        self.report(&why);
+        error_box(&self.name, &why)
       }
     }
   }
@@ -279,6 +296,14 @@ impl Component for JsComponent {
 }
 
 impl JsComponent {
+  /// Tells what went wrong: to the `ErrorBoundary` above, or the log.
+  fn report(&self, why: &str) {
+    match &self.boundary {
+      Some(boundary) if boundary.catch(&self.name, why) => {}
+      _ => tracing::error!(target: "lurq_js", "{}: {why}", self.name),
+    }
+  }
+
   fn lifecycle(&self, name: &str) {
     let Ok(instance) = &self.instance else { return };
     let outcome = runtime::with(|engine, js| method(engine, &js, &instance.handle, name, ()).map(drop));
@@ -344,36 +369,4 @@ fn method<'js>(
     .and_then(|object| object.get(name).ok())
     .ok_or_else(|| format!("the instance has no {name}"))?;
   function.call(args).map_err(|error| describe(ctx, error))
-}
-
-/// A JS error as a line to show: its message and where it was thrown.
-pub(crate) fn describe(ctx: &Ctx<'_>, error: rquickjs::Error) -> String {
-  if !error.is_exception() {
-    return error.to_string();
-  }
-  let caught = ctx.catch();
-  match caught.as_exception() {
-    Some(exception) => {
-      let message = exception.message().unwrap_or_default();
-      match exception.stack().filter(|stack| !stack.trim().is_empty()) {
-        Some(stack) => format!("{message}\n{}", stack.trim_end()),
-        None => message,
-      }
-    }
-    None => format!("threw {}", show(&caught)),
-  }
-}
-
-fn show(value: &Value<'_>) -> String {
-  value
-    .as_string()
-    .and_then(|text| text.to_string().ok())
-    .or_else(|| value.as_number().map(|number| number.to_string()))
-    .unwrap_or_else(|| format!("{:?}", value.type_of()))
-}
-
-/// What the component draws in its place when it cannot draw itself. The error box of design/js-bindings.md §3.8
-/// takes its place in stage 5.
-fn failure(why: &str) -> Element {
-  Text::new(why).foreground("#b91c1c").into()
 }

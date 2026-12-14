@@ -49,3 +49,22 @@ function controlled(intrinsic) {
 
 export const Input = controlled("Input")
 export const TextInput = controlled("TextInput")
+
+// What a component below it throws in its create or its render is drawn as `fallback` instead of the error box:
+// `fallback(error, reset)` with `error` as `{ message, stack, component }`, or an element. `reset()` tries again.
+export const ErrorBoundary = component({
+  name: "ErrorBoundary",
+  create(ctx) {
+    const error = ctx.signal(null, { kind: "value" })
+    ctx.catchErrors((thrown) => {
+      if (error.getUntracked() === null) error.set(thrown)
+    })
+    return error
+  },
+  render(error, ctx) {
+    const thrown = error.get()
+    if (thrown === null) return ctx.props.children ?? null
+    const { fallback } = ctx.props
+    return typeof fallback === "function" ? fallback(thrown, () => error.set(null)) : (fallback ?? null)
+  },
+})
