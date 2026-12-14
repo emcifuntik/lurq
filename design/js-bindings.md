@@ -608,12 +608,12 @@ works.
 4. **Inputs and the design system** (done on 2026-12-14, §13). `TextInput`, `Checkbox`, `Slider`, `Select` on signals
    and on `value` / `onChange`; the `ui` components the gallery shows, starting with Button, Input, Field, Checkbox,
    Switch, Select, Card.
-5. **Async, errors and what an app gives JS.** `createTimeout`, `createInterval`, `future`, `futureAction`, `stream`,
-   the timer globals, promises, `fetch`, `requestAnimationFrame`, error boxes with `.tsx` lines, `ErrorBoundary`,
-   `Runtime::component` (§4.3), `Runtime::function`, `object` and `class` with their derives and macros and
-   `app.d.ts` (§4.5), `lurq_js::App` (§4.4). Two examples in `crates/lurq_js/examples`: a Rust app with a JS panel
-   sharing a signal and a `Db` object with its Rust side, and a todo list with a fetch in JS alone, written in both
-   forms. First release.
+5. **Async, errors and what an app gives JS** (done on 2026-12-14, but for the release: §14). `createTimeout`,
+   `createInterval`, `future`, `futureAction`, `stream`, the timer globals, promises, `fetch`,
+   `requestAnimationFrame`, error boxes with `.tsx` lines, `ErrorBoundary`, `Runtime::component` (§4.3),
+   `Runtime::function`, `object` and `class` with their derives and macros and `app.d.ts` (§4.5), `lurq_js::App`
+   (§4.4). Two examples in `crates/lurq_js/examples`: a Rust app with a JS panel sharing a signal and a `Db` object
+   with its Rust side, and a todo list with a fetch in JS alone, written in both forms. First release.
 6. **Registry and plugins.** `JsRuntimeHandle` and registering from any thread, the reactive registry, `Dynamic`,
    `registry.component` / `list`, `Js::named`, JS `register`, owners and extension points, `load`, `load_source`,
    `unload` with everything a module left freed, plugins in their own runtimes with grants, memory and time limits
@@ -829,3 +829,57 @@ app uses (the engine's styled ones are deprecated for them, design/decisions.md 
 
 Found while building it: a `ui::Field` shows its error in its description's place, by design; `ui::Input::name` is
 behind the feature `form`, and the binding does not offer it yet.
+
+## 14. Stage 5: async, errors and what an app gives JS
+
+Built on `feat/js`, 2026-12-14 (`crates/lurq_js/tests/async.rs` 11 tests, `errors.rs` 4, `app.rs` 6, `examples.rs` 3;
+the crate's suite is 68 tests and 5 doctests). A new crate, `crates/lurq_js_macros`, holds the derives and attributes.
+
+- **Later.** `setTimeout`, `setInterval`, their `clear*`, `requestAnimationFrame` and `cancelAnimationFrame` are
+  globals; `queueMicrotask`, `Promise` and `performance.now` are QuickJS's own. lurq's timers and frame callbacks
+  belong to components, so the runtime's are driven through a pump: a timeout and a frame callback each JS component
+  placed from Rust makes in its `create`, armed for the earliest timer (`lurq::dynamic::arm` and `timer_now`, on
+  lurq's timer clock, so a test drives them as it drives a component's). The job queue is drained after every turn;
+  a job that throws stops nothing after it. A promise rejected that nothing handled by the end of the drain is logged.
+- **`ctx`.** `createTimeout`, `createInterval` (lurq's, started with `start()`), `onFrame` (lurq's `on_frame`), and in
+  JS on `ctx.signal` and `onEffect`: `future(factory)` (the signals it reads before its first `await` run it again),
+  `futureAction(f)` with `run(..)`, and `stream(factory)` over an async iterator. Their state is lurq's
+  `FutureState`: `{ status, data, error }`, `data` the last value that succeeded. A late result of an older run is
+  dropped, and nothing is set after unmount.
+- **`fetch`** (feature `fetch`, ureq as lurq's `http`): a request on a thread of its own, the promise settled on the UI
+  thread through the scheduler's inbox. `Response` with `ok`, `status`, `statusText`, `headers.get`, `text()`,
+  `json()`. Text bodies only.
+- **Errors.** oxc writes a source map; a stack's `(module:line:column)` is put back at the `.tsx`'s. A component that
+  throws in `create` or a render draws the error box (where, what, the stack) in its place. `<ErrorBoundary
+  fallback={(error, reset) => ..}>` (a component of `js/lurq.js` over `ctx.catchErrors`) takes what is thrown below it
+  in a `create` or a render instead. What a handler, an effect or a timer throws is logged.
+- **What an app gives JS**, imported from the module `"app"`: `Runtime::function(name, f)` (a closure or function of
+  up to six `FromJs` arguments returning an `IntoJs`, a `Result`, or a future of one: a promise), `object(name,
+  value)` and `class::<T>(name)` with `#[lurq_js::methods]` (`&self`, `&mut self`, async with a clone, `#[get]`,
+  `#[set]`, `#[static_method]`, `#[constructor]`, `#[js(skip)]`) and `#[lurq_js::class]`, `component::<C>(name)` (a
+  Rust component placed as `<Name ..props />`, its props by `FromJs`). `#[derive(FromJs, IntoJs)]` for structs with
+  named fields (keys in camelCase) and enums of unit variants (strings). Data goes through `Prop`; a signal passes as
+  itself, a JS function as a `Callback`. An argument that does not fit is a `TypeError` with its path (`shout:
+  argument 1: mood: expected "calm" or "inAHurry", got "angry"`); `Err` is thrown with its text; a panic is thrown
+  and the app goes on; calling into a value that is in use throws (`RefCell`). An instance's value is dropped when
+  JS's collector frees it.
+- **`app.d.ts`.** `Runtime::types()` and `write_types(path)` write the module `"app"`: the derived types, functions
+  (arguments named `arg1`..), objects, classes and components.
+- **`lurq_js::App`** (feature `app`, on by default): `App::new("app/main.tsx").title(..).size(..).runtime(..).run()`.
+- Examples: `notes` (a Rust app with a TSX panel: a shared filter signal and a `Db` object, its `app.d.ts` written at
+  start) and `todos` (JS alone, `fetch` of its first items, a component in each form). Run for 8 s each: no panic,
+  `todos` logged `loaded 5 todos`. `tests/examples.rs` draws their modules without a window.
+
+Changed from the plan:
+
+- A Rust future JS awaits runs on `lurq_js`'s own executor on the UI thread, not lurq's or Tokio's: it needs no
+  `Send`, and work that blocks goes to a thread of its own. Tokio's handle is for later.
+- The runtime's timers wait for a JS component placed from Rust to be mounted (the pump); a test that drives the
+  timer clock sees what another thread arms on the wall clock (the clock is per thread).
+- What a handler, an effect or a timer throws is logged, not drawn: nothing ties it to a component yet.
+- A class instance does not pass between Rust and JS yet (an argument `&Recorder`, a `Recorder` returned):
+  `Prop` is `Send` and an instance is not. `JsRef<T>` comes with it.
+- A component's type in `app.d.ts` is `(props: Props) => unknown` until the JSX types of stage 7.
+
+Not done in this stage: the first release. It waits for Ivan's merge of `feat/js` into `master`; `lurq_js` and
+`lurq_js_macros` are `publish = false` until then.
