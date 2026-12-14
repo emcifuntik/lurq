@@ -292,7 +292,11 @@ fn runtime(db: &Db) -> Runtime {
     .class::<Counter>("Counter")
     .class::<Take>("Take")
     .function("longest", |a: &Take, b: &Take| {
-      if a.seconds >= b.seconds { a.name.clone() } else { b.name.clone() }
+      if a.seconds >= b.seconds {
+        a.name.clone()
+      } else {
+        b.name.clone()
+      }
     })
     .function("trim", |take: &mut Take, by: f64| take.seconds -= by)
     .function("record", |name: String| Take { name, seconds: 2.0 })
@@ -512,7 +516,9 @@ fn instances_pass_between_rust_and_js_borrowed_kept_and_made() {
   let kept: Arc<Mutex<Vec<lurq_js::JsRef<Take>>>> = Arc::default();
   let (keeping, giving) = (kept.clone(), kept.clone());
   let runtime = runtime(&db())
-    .function("keep", move |take: lurq_js::JsRef<Take>| keeping.lock().unwrap().push(take))
+    .function("keep", move |take: lurq_js::JsRef<Take>| {
+      keeping.lock().unwrap().push(take)
+    })
     .function("kept", move || giving.lock().unwrap()[0].clone());
   let screen = Screen::show(
     runtime,
@@ -555,7 +561,9 @@ fn instances_pass_between_rust_and_js_borrowed_kept_and_made() {
   assert_eq!(kept.with(|take| take.seconds), Ok(4.0));
   let made = lurq_js::JsRef::new(Take::new("rust".into(), 1.0)).expect("made on the UI thread");
   assert_eq!(made.with(|take| take.name.clone()), Ok("rust".to_owned()));
-  let other = std::thread::spawn(move || kept.with(|take| take.seconds)).join().unwrap();
+  let other = std::thread::spawn(move || kept.with(|take| take.seconds))
+    .join()
+    .unwrap();
   assert!(
     matches!(other, Err(lurq_js::JsRefError::Unavailable(_))),
     "off the UI thread: {other:?}"

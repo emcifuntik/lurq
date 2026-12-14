@@ -848,7 +848,7 @@ the crate's suite is 68 tests and 5 doctests). A new crate, `crates/lurq_js_macr
   dropped, and nothing is set after unmount.
 - **`fetch`** (feature `fetch`, ureq as lurq's `http`): a request on a thread of its own, the promise settled on the UI
   thread through the scheduler's inbox. `Response` with `ok`, `status`, `statusText`, `headers.get`, `text()`,
-  `json()`. Text bodies only.
+  `json()`; text bodies only as first built, bytes too since §14.1.
 - **Errors.** oxc writes a source map; a stack's `(module:line:column)` is put back at the `.tsx`'s. A component that
   throws in `create` or a render draws the error box (where, what, the stack) in its place. `<ErrorBoundary
   fallback={(error, reset) => ..}>` (a component of `js/lurq.js` over `ctx.catchErrors`) takes what is thrown below it
@@ -881,7 +881,7 @@ Changed from the plan, as the stage was first built (§14.1 fixes all but the la
 ### 14.1 The deviations fixed
 
 Built on `feat/js`, 2026-12-14, on Ivan's word to fix them rather than document them (decisions.md). The crate's
-suite is 71 tests and 6 doctests with `fetch` and `tokio`; lurq's `dynamic_tests` gain one.
+suite is 72 tests and 6 doctests with `fetch` and `tokio`; lurq's `dynamic_tests` gain one.
 
 - **Timers without a mounted component.** lurq has a thread's own timeout and frame callback beside a component's
   and a window's: `lurq::dynamic::thread_timeout(f)` and `thread_frame(f)` (`app/ctx/thread_work.rs`). Every tree of
@@ -906,6 +906,10 @@ suite is 71 tests and 6 doctests with `fetch` and `tokio`; lurq's `dynamic_tests
   the handle). A function returns `lurq_js::on_tokio(future)`, an async method is marked `#[on_tokio]`: the future,
   `Send`, runs on that runtime (or the one the UI thread is in); its output is made into JS on the UI thread, a
   panic rejects the promise. Other futures stay on the UI thread's executor and need no `Send`.
+- **`fetch` with bytes.** A request's body is a string (sent in UTF-8, with `Content-Type: text/plain;charset=UTF-8`
+  unless the headers say one), an `ArrayBuffer` or a typed array's view. A response's body is bytes:
+  `arrayBuffer()`, `bytes()` (a `Uint8Array`), and `text()` and `json()` read in UTF-8 in Rust (QuickJS has no
+  `TextDecoder`), a byte that is not UTF-8 a replacement character. Still read whole: no streams.
 
 Not done in this stage: the first release. It waits for Ivan's merge of `feat/js` into `master`; `lurq_js` and
 `lurq_js_macros` are `publish = false` until then.

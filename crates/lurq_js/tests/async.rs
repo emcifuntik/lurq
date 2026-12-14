@@ -368,8 +368,16 @@ fn timers_and_frames_run_with_no_js_component_mounted() {
     tree.tick_timers_at(now);
     tree.pass_headless(&mut app);
   }
-  assert_eq!(ticks.load(Ordering::Relaxed), 3, "the interval runs on with no JS component");
-  assert_eq!(frames.load(Ordering::Relaxed), 3, "each frame runs the callback it asked for, three times");
+  assert_eq!(
+    ticks.load(Ordering::Relaxed),
+    3,
+    "the interval runs on with no JS component"
+  );
+  assert_eq!(
+    frames.load(Ordering::Relaxed),
+    3,
+    "each frame runs the callback it asked for, three times"
+  );
 }
 
 #[test]
@@ -467,4 +475,99 @@ fn a_fetch_that_cannot_connect_rejects() {
   let texts = screen.until(|texts| texts != ["pending"]);
   assert_eq!(texts, ["failed"]);
   assert_eq!(screen.lines(), ["fetch failed"]);
+}
+
+/// A server on this machine that answers `/bin` with bytes that are not UTF-8, and `/echo` with the body it was sent
+/// and its `Content-Type` in `X-Got-Type`.
+#[cfg(feature = "fetch")]
+fn byte_server(connections: usize) -> u16 {
+  use std::io::{Read, Write};
+  let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+  let port = server.local_addr().unwrap().port();
+  std::thread::spawn(move || {
+    for stream in server.incoming().take(connections) {
+      let mut stream = stream.unwrap();
+      let mut request = Vec::new();
+      let mut chunk = [0u8; 4096];
+      // The head, then as much body as it says.
+      let (head, body) = loop {
+        let read = stream.read(&mut chunk).unwrap();
+        request.extend_from_slice(&chunk[..read]);
+        if let Some(end) = request.windows(4).position(|window| window == b"\r\n\r\n") {
+          let head = String::from_utf8_lossy(&request[..end]).into_owned();
+          let length = head
+            .lines()
+            .find_map(|line| {
+              line
+                .to_ascii_lowercase()
+                .strip_prefix("content-length:")
+                .map(|n| n.trim().parse::<usize>().unwrap())
+            })
+            .unwrap_or(0);
+          while request.len() < end + 4 + length {
+            let read = stream.read(&mut chunk).unwrap();
+            request.extend_from_slice(&chunk[..read]);
+          }
+          break (head, request[end + 4..end + 4 + length].to_vec());
+        }
+      };
+      let (body, got_type) = if head.starts_with("GET /bin") {
+        (vec![0u8, 1, 2, 255, 254], String::from("none"))
+      } else {
+        let got_type = head
+          .lines()
+          .find_map(|line| {
+            line
+              .to_ascii_lowercase()
+              .strip_prefix("content-type:")
+              .map(|t| t.trim().to_owned())
+          })
+          .unwrap_or_else(|| "none".into());
+        (body, got_type)
+      };
+      let mut answer = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nX-Got-Type: {got_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+      )
+      .into_bytes();
+      answer.extend_from_slice(&body);
+      stream.write_all(&answer).unwrap();
+    }
+  });
+  port
+}
+
+#[cfg(feature = "fetch")]
+#[test]
+fn fetch_carries_bytes_each_way_and_text_in_utf8() {
+  let port = byte_server(4);
+  let source = r#"
+      import { Text } from "lurq"
+      export function Screen(ctx) {
+        const result = ctx.future(async () => {
+          const url = "http://127.0.0.1:PORT"
+          const lines = []
+          const bin = await fetch(`${url}/bin`)
+          lines.push([...new Uint8Array(await bin.arrayBuffer())].join(","))
+          await bin.text().catch((error) => lines.push(error.constructor.name))
+          const bytes = await fetch(`${url}/echo`, { method: "POST", body: new Uint8Array([7, 8, 9, 200]).subarray(1) })
+          lines.push(`${[...(await bytes.bytes())].join(",")} ${bytes.headers.get("x-got-type")}`)
+          const text = await fetch(`${url}/echo`, { method: "POST", body: "héllo ✓" })
+          lines.push(`${await text.text()} ${text.headers.get("x-got-type")}`)
+          const broken = await fetch(`${url}/bin`)
+          lines.push(JSON.stringify(await broken.text()))
+          return lines.join(" | ")
+        })
+        return () => <Text>{result.get().data ?? result.get().error?.message ?? result.get().status}</Text>
+      }
+    "#
+  .replace("PORT", &port.to_string());
+  let mut screen = Screen::show(&source);
+  let texts = screen.until(|texts| texts != ["pending"]);
+  assert_eq!(
+    texts,
+    [
+      "0,1,2,255,254 | TypeError | 8,9,200 none | héllo ✓ text/plain;charset=utf-8 | \"\\u0000\\u0001\\u0002\u{fffd}\u{fffd}\""
+    ]
+  );
 }

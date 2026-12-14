@@ -1,13 +1,13 @@
 //! `fetch`, as a JS writer knows it: each request on a thread of its own, its promise settled on the UI thread
-//! (design/js-bindings.md §3.6). Text bodies only; no streams, no `AbortController`.
+//! (design/js-bindings.md §3.6). A body is text or bytes, each way, read whole: no streams, no `AbortController`.
 
-use rquickjs::{Array, Ctx, Exception, Function, Object, Value};
+use rquickjs::{Array, ArrayBuffer, Ctx, Exception, Function, Object, Value};
 
 use crate::{handles::Handle, runtime};
 
 /// The `Response` and `fetch` JS sees, over the native request.
 const FETCH: &str = r#"
-(request) => {
+(request, decode) => {
   class Headers {
     constructor(entries) { this.entries_ = entries.map(([name, value]) => [name.toLowerCase(), value]) }
     get(name) {
@@ -29,11 +29,14 @@ const FETCH: &str = r#"
       this.body_ = raw.body
       this.bodyUsed = false
     }
-    text() {
+    consume_() {
       if (this.bodyUsed) return Promise.reject(new TypeError("the body of this response was read already"))
       this.bodyUsed = true
       return Promise.resolve(this.body_)
     }
+    arrayBuffer() { return this.consume_() }
+    bytes() { return this.consume_().then((buffer) => new Uint8Array(buffer)) }
+    text() { return this.consume_().then((buffer) => decode(buffer)) }
     json() { return this.text().then((text) => JSON.parse(text)) }
   }
   const headerList = (headers) => {
@@ -42,11 +45,26 @@ const FETCH: &str = r#"
     if (Array.isArray(headers)) return headers.map(([name, value]) => [String(name), String(value)])
     return Object.entries(headers).map(([name, value]) => [name, String(value)])
   }
+  // Bytes as they are; anything else as its text, in UTF-8, said so unless the headers say otherwise.
+  const bodyOf = (body, headers) => {
+    if (body === undefined || body === null) return null
+    if (body instanceof ArrayBuffer) return body
+    if (ArrayBuffer.isView(body)) return body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength)
+    if (!headers.some(([name]) => name.toLowerCase() === "content-type")) {
+      headers.push(["Content-Type", "text/plain;charset=UTF-8"])
+    }
+    return String(body)
+  }
   return function fetch(input, init = {}) {
-    const url = typeof input === "string" ? input : String(input?.url ?? input)
-    const method = String(init.method ?? "GET").toUpperCase()
-    const body = init.body === undefined || init.body === null ? null : String(init.body)
-    return request(url, method, headerList(init.headers), body).then((raw) => new Response(raw))
+    try {
+      const url = typeof input === "string" ? input : String(input?.url ?? input)
+      const method = String(init.method ?? "GET").toUpperCase()
+      const headers = headerList(init.headers)
+      const body = bodyOf(init.body, headers)
+      return request(url, method, headers, body).then((raw) => new Response(raw))
+    } catch (error) {
+      return Promise.reject(error)
+    }
   }
 }
 "#;
@@ -56,10 +74,10 @@ struct Answer {
   status: u16,
   status_text: String,
   headers: Vec<(String, String)>,
-  body: String,
+  body: Vec<u8>,
 }
 
-fn send(url: &str, method: &str, headers: &[(String, String)], body: Option<String>) -> Result<Answer, String> {
+fn send(url: &str, method: &str, headers: &[(String, String)], body: Option<Vec<u8>>) -> Result<Answer, String> {
   let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
   let mut request = ureq::http::Request::builder().method(method).uri(url);
   for (name, value) in headers {
@@ -86,7 +104,7 @@ fn send(url: &str, method: &str, headers: &[(String, String)], body: Option<Stri
     status: status.as_u16(),
     status_text: status.canonical_reason().unwrap_or_default().to_owned(),
     headers,
-    body: String::from_utf8_lossy(&bytes).into_owned(),
+    body: bytes,
   })
 }
 
@@ -103,7 +121,7 @@ fn answer_to_js<'js>(ctx: &Ctx<'js>, answer: Answer) -> rquickjs::Result<Value<'
     headers.set(index, pair)?;
   }
   raw.set("headers", headers)?;
-  raw.set("body", answer.body)?;
+  raw.set("body", ArrayBuffer::new(ctx.clone(), answer.body)?)?;
   Ok(raw.into_value())
 }
 
@@ -129,10 +147,28 @@ fn settle(resolve: Handle, reject: Handle, outcome: Result<Answer, String>) {
   }
 }
 
+/// The bytes of a request's body: the text in UTF-8, or the buffer's bytes.
+fn body_bytes(js: &Ctx<'_>, body: &Value<'_>) -> rquickjs::Result<Option<Vec<u8>>> {
+  if body.is_null() || body.is_undefined() {
+    return Ok(None);
+  }
+  if let Some(text) = body.as_string() {
+    return Ok(Some(text.to_string()?.into_bytes()));
+  }
+  match ArrayBuffer::from_value(body.clone()) {
+    // Safety: the bytes are copied out before any JS runs.
+    Some(buffer) => unsafe { buffer.as_bytes() }
+      .map(|bytes| Some(bytes.to_vec()))
+      .ok_or_else(|| Exception::throw_type(js, "fetch: the body's buffer is detached")),
+    None => Err(Exception::throw_type(js, "fetch: a body is a string or bytes")),
+  }
+}
+
 pub(crate) fn install<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
   let request = Function::new(
     ctx.clone(),
-    |js: Ctx<'js>, url: String, method: String, headers: Vec<Vec<String>>, body: Option<String>| {
+    |js: Ctx<'js>, url: String, method: String, headers: Vec<Vec<String>>, body: Value<'js>| {
+      let body = body_bytes(&js, &body)?;
       let engine = runtime::running().ok_or_else(|| Exception::throw_internal(&js, "lurq_js is not running"))?;
       let (promise, resolve, reject) = js.promise()?;
       let resolve = engine.handles.save(resolve.into_value());
@@ -155,7 +191,13 @@ pub(crate) fn install<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<()> {
       Ok::<_, rquickjs::Error>(promise.into_value())
     },
   )?;
+  // What `text()` reads bytes as: UTF-8, a byte that is not one a replacement character, as a browser does.
+  let decode = Function::new(ctx.clone(), |buffer: ArrayBuffer<'js>| -> String {
+    // Safety: the bytes are copied out before any JS runs.
+    let bytes = unsafe { buffer.as_bytes() }.unwrap_or_default();
+    String::from_utf8_lossy(bytes).into_owned()
+  })?;
   let make: Function = ctx.eval(FETCH)?;
-  let fetch: Value = make.call((request,))?;
+  let fetch: Value = make.call((request, decode))?;
   ctx.globals().set("fetch", fetch)
 }
