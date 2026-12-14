@@ -90,6 +90,7 @@ pub struct ChartSeries {
   color: Option<BackgroundColor>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl ChartSeries {
   /// A series of `values`, one for each category, in their order.
   pub fn new<V: Into<f64>>(name: &str, values: impl IntoIterator<Item = V>) -> Self {
@@ -164,6 +165,7 @@ pub struct ChartPoint {
 
 impl crate::app::component::DevtoolsInspectable for ChartPoint {}
 
+#[lurq_macros::dynamic_builder]
 impl ChartPoint {
   pub fn new(series: usize, index: usize) -> Self {
     Self { series, index }
@@ -171,7 +173,7 @@ impl ChartPoint {
 }
 
 /// How roomy a chart's frame is: the board's Bar Chart is `Md`, its others `Sm`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChartSize {
   /// Padded 20 with 16 between its rows, a title of 15 and a description of 12, a plot of 140.
   Sm,
@@ -187,7 +189,7 @@ names!(ChartSize {
 
 /// The parts of a chart's frame a recipe styles, which every chart has. A chart's own marks (a bar, a line, a
 /// slice) are parts of its own enum.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChartPart {
   /// The box: the card's fill, its edge, its corners, its shadow, its padding and the room between its rows.
   Root,
@@ -232,7 +234,7 @@ names!(ChartPart {
 });
 
 /// The states of a chart's frame a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChartState {
   /// It has no data: the plot says so.
   Empty,
@@ -279,6 +281,7 @@ pub struct ChartLook {
   pub value_text: ValueTextFn,
 }
 
+#[lurq_macros::dynamic_builder]
 impl ChartLook {
   /// The look of `series` in `recipe`'s theme.
   pub fn new(recipe: ResolvedRecipe, series: &[ChartSeries], value_text: ValueTextFn) -> Self {
@@ -363,7 +366,7 @@ pub struct ChartTick {
 
 /// What stands under the plot: nothing, the names of the categories each under its band, or texts spread from
 /// the plot's start to its end.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, lurq_macros::DynEnum)]
 pub enum ChartAxis {
   #[default]
   None,
@@ -389,6 +392,7 @@ pub struct ChartLabel {
   pub part: Name,
 }
 
+#[lurq_macros::dynamic_builder]
 impl ChartLabel {
   pub fn new(x: f32, y: f32, text: impl Into<String>, offset: (f32, f32)) -> Self {
     Self {
@@ -408,7 +412,7 @@ impl ChartLabel {
 }
 
 /// Where a plot's tooltip stands: [`ChartPlot::tip_place`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, lurq_macros::DynEnum)]
 pub enum TipPlace {
   /// Over the point, kept inside the plot; under it where there is no room over it.
   #[default]
@@ -652,7 +656,7 @@ pub fn bits(value: f64) -> u64 {
 }
 
 /// The end of a bar that is rounded: the one away from the line the bar stands on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BarEnd {
   Top,
   Bottom,

@@ -33,7 +33,7 @@ use crate::{
 
 /// The parts of a time picker a recipe styles. The field is an [`Input`] in the theme's dress; the panel a
 /// [`Popover`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TimePickerPart {
   /// What the picker says of the box that is typed in: rules over the input's control.
   Control,
@@ -63,7 +63,7 @@ names!(TimePickerPart {
 });
 
 /// The states of a time picker a recipe styles. The picker is in the field's states; an item in `Selected`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TimePickerState {
   /// Its panel is open.
   Open,
@@ -628,7 +628,7 @@ trait TimeModel: Send + Sync {
 }
 
 /// The columns of the panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, lurq_macros::DynEnum)]
 pub enum ColumnKind {
   Hour,
   Minute,

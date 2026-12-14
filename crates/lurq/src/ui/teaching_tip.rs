@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// The parts of a teaching tip a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TeachingTipPart {
   /// The panel and its arrow, and the room between them and what it points at.
   Root,
@@ -88,7 +88,7 @@ names!(TeachingTipPart {
 });
 
 /// How a teaching tip looks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TeachingTipVariant {
   /// In the popover's colors, with an edge: the design's.
   #[default]
@@ -104,7 +104,7 @@ names!(TeachingTipVariant {
 
 /// The states of a teaching tip a recipe styles. The side of what it points
 /// at it is on is a state too, by the names of [`TooltipSide`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TeachingTipState {
   /// It has an arrow.
   Arrow,
@@ -218,6 +218,7 @@ pub struct TeachingTip {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl TeachingTip {
   /// A teaching tip pointing at `anchor` while `open` is `true`: under it and
   /// centered on it (`Placement::Bottom`), with an arrow and a close control,
@@ -1080,6 +1081,7 @@ pub struct TourStep {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl TourStep {
   /// A step pointing at `anchor`, called `title`.
   pub fn new(anchor: impl Into<ElementRef>, title: &str) -> Self {
@@ -1204,6 +1206,7 @@ pub struct Tour {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Tour {
   /// A tour showing the step `current` says, counted from 0, none while it is `None`.
   pub fn new(current: Signal<Option<usize>>) -> Self {

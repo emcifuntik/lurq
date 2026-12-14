@@ -52,7 +52,7 @@ impl crate::app::component::DevtoolsInspectable for Shape {}
 
 /// The parts of steps a recipe styles. Each step's parts are styled in the
 /// states of that step: done, current or to come, in error, pressable.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StepsPart {
   /// The steps and the lines between them.
   Root,
@@ -104,7 +104,7 @@ names!(StepsPart {
 /// The states of a step a recipe styles, besides what the pointer and the
 /// keyboard do to it. A step is in exactly one of `Done`, `Current` and
 /// `Upcoming`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StepsState {
   /// A step before the current one.
   Done,
@@ -187,6 +187,7 @@ impl Default for Step {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl Step {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -320,6 +321,7 @@ pub struct Steps {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Steps {
   /// The steps of a process, of which the one `current` holds is current. A
   /// press of a step, where steps are pressed, sets it.

@@ -23,6 +23,7 @@ pub struct GroupKey {
 
 impl crate::app::component::DevtoolsInspectable for GroupKey {}
 
+#[lurq_macros::dynamic_builder]
 impl GroupKey {
   pub fn new<S: AsRef<str>>(values: impl IntoIterator<Item = S>) -> Self {
     Self {

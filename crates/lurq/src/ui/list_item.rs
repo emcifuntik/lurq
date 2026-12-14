@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// The parts of a list item a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ListItemPart {
   /// The row: what is pressed, selected and focused, with what is before, in and after it.
   Root,
@@ -98,7 +98,7 @@ names!(ListItemPart {
 });
 
 /// The states of a list item a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ListItemState {
   /// The row is the one selected, or one of them.
   Selected,
@@ -130,7 +130,7 @@ names!(ListItemState {
 
 /// Where what stands before the text stands across a row whose text is taller than it: in the middle of the text, at
 /// its top, or in the middle of its first line, by the title ([`ListItem::leading_align`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LeadingAlign {
   /// In the middle of the title and what is under it.
   #[default]
@@ -219,6 +219,7 @@ pub struct ListItem {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl ListItem {
   /// A row that says `title`, with nothing before or after it.
   pub fn new(title: &str) -> Self {
@@ -1351,7 +1352,7 @@ impl Themed for ListItem {
 }
 
 /// The parts of a list a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ListPart {
   /// The list: its rows, and in a contained list the box around them and its header.
   Root,
@@ -1377,7 +1378,7 @@ names!(ListPart {
 });
 
 /// The states of a list a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ListState {
   /// A contained list: its rows in a box, touching, with a line between each two, under a header.
   Contained,
@@ -1438,6 +1439,7 @@ impl Default for List {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl List {
   /// A list with no rows yet.
   pub fn new() -> Self {

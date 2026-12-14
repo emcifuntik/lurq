@@ -28,7 +28,7 @@ use crate::{
 const DRAG_START: f32 = 4.0;
 
 /// The parts of a selection marquee a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SelectionMarqueePart {
   /// The surface: what holds the app's content, and the rectangle over it.
   Root,
@@ -42,7 +42,7 @@ names!(SelectionMarqueePart {
 });
 
 /// The states of a selection marquee a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SelectionMarqueeState {
   /// A rectangle is being dragged.
   Active,
@@ -59,7 +59,7 @@ names!(SelectionMarqueeState {
 pub type SelectionMarqueeRenderer = Arc<dyn Fn(SelectionMarqueeView) -> Element + Send + Sync>;
 
 /// What a marquee does to what was selected before it, as the keys held at its press say.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MarqueeMode {
   /// What it touches is the selection: no key held.
   #[default]
@@ -208,6 +208,7 @@ pub struct SelectionMarquee {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl SelectionMarquee {
   /// A marquee over `child`, the app's surface.
   pub fn new(child: impl Into<Element>) -> Self {

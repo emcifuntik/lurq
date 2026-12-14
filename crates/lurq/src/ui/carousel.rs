@@ -34,7 +34,7 @@ use crate::{
 const DRAG_TURNS_AT: f32 = 0.2;
 
 /// The parts of a carousel a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CarouselPart {
   /// The carousel: the row of the slides and its buttons, and the dots under it.
   Root,
@@ -66,7 +66,7 @@ names!(CarouselPart {
 });
 
 /// The states of a carousel a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CarouselState {
   /// The dot of the place the carousel is at.
   Current,
@@ -147,6 +147,7 @@ pub struct Carousel {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Carousel {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does

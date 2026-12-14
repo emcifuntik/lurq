@@ -431,3 +431,30 @@ fn every_modifier_of_lurqs_nodes_is_in_the_table_generated_from_them() {
   .fails();
   assert!(wrong.to_string().contains("speed"), "{wrong}");
 }
+
+#[test]
+fn the_design_systems_components_are_built_by_name_from_their_own_setters() {
+  let coverage = lurq::ui::dynamic_coverage();
+  let built: Vec<&str> = coverage
+    .iter()
+    .filter(|(_, built, _)| *built)
+    .map(|(name, ..)| *name)
+    .collect();
+  let left: usize = coverage.iter().map(|(_, _, left)| left.len()).sum();
+  let mut report = String::new();
+  for (name, built, left) in &coverage {
+    report.push_str(&format!(
+      "{name}{}: {}\n",
+      if *built { "" } else { " (not built)" },
+      left.join(", ")
+    ));
+  }
+  println!(
+    "{} of {} components built by name, {left} setters left out\n{report}",
+    built.len(),
+    coverage.len()
+  );
+  for name in ["Badge", "Alert", "Avatar", "Tag", "Spinner", "Progress"] {
+    assert!(dynamic::intrinsic(name).is_some(), "{name} is built by name\n{report}");
+  }
+}

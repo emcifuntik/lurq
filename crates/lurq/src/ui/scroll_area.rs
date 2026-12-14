@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The parts of a scroll area a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ScrollAreaPart {
   /// The room the content scrolls in: its size, its corners, its ring of focus. Its bar is the theme's
   /// [`ScrollBarStyle`], or the one its style gives it ([`PartStyle::scrollbar`](super::PartStyle::scrollbar)), drawn
@@ -33,7 +33,7 @@ names!(ScrollAreaPart {
 });
 
 /// The states of a scroll area a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ScrollAreaState {
   /// It scrolls down: alone, or with across.
   Vertical,
@@ -50,7 +50,7 @@ names!(ScrollAreaState {
 });
 
 /// Which way a scroll area scrolls: down, across, or both.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ScrollAreaOrientation {
   /// Down, with a bar at its end.
   #[default]
@@ -71,7 +71,7 @@ impl From<Orientation> for ScrollAreaOrientation {
 }
 
 /// When the bars of a scroll area show.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ScrollAreaScrollbars {
   /// While the content is larger than the room: the design's bar.
   #[default]
@@ -146,6 +146,7 @@ impl Default for ScrollArea {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl ScrollArea {
   /// An empty area that scrolls down.
   pub fn new() -> Self {

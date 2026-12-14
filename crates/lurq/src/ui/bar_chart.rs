@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The parts of a bar chart a recipe styles, besides its frame's ([`ChartPart`](super::ChartPart)).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BarChartPart {
   /// A bar where the chart has a current category: the color of the others, which give way to it.
   Bar,
@@ -37,7 +37,7 @@ names!(BarChartPart {
 });
 
 /// The states of a bar chart a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BarChartState {
   /// Its series are stacked, one on another in each category.
   Stacked,
@@ -92,6 +92,7 @@ pub struct BarChart {
   props: ChartProps,
 }
 
+#[lurq_macros::dynamic_component]
 impl BarChart {
   /// A chart of `series`, each with a value for each of `categories`, in their order.
   pub fn new<S: AsRef<str>>(

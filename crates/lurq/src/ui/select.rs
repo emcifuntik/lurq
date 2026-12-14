@@ -31,7 +31,7 @@ use crate::{
 };
 
 /// The parts of a select a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SelectPart {
   /// The box that is pressed and focused, and that the list opens under: its size, its edge, its fill, its ring, and
   /// the type of what it says. Its gap is the room between what it says and the chevron.
@@ -120,7 +120,7 @@ pub type SelectSize = TextBoxSize;
 
 /// The states of a select a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SelectState {
   /// Its list is open. The engine says when; the recipe's rules for it are what the trigger looks like then.
   Open,

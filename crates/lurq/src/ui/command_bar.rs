@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a command bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandBarPart {
   /// The bar: its fill, its edge, its radius.
   Root,
@@ -53,7 +53,7 @@ names!(CommandBarPart {
 });
 
 /// The states of a command bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandBarState {
   /// Its tabs and its commands take no input.
   Disabled,
@@ -569,7 +569,7 @@ impl<T: Send + Sync + 'static> Themed for CommandBar<T> {
 }
 
 /// The parts of a command of a command bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandBarCommandPart {
   /// What is pressed: its fill, its radius, its height.
   Root,
@@ -590,7 +590,7 @@ names!(CommandBarCommandPart {
 
 /// The states of a command of a command bar a recipe styles, besides what
 /// the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandBarCommandState {
   /// Its icon over its label: a command a person reaches for first.
   Large,
@@ -638,6 +638,7 @@ pub struct CommandBarCommand {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl CommandBarCommand {
   /// A command called `label`, which does nothing until it is given [`on_select`](Self::on_select).
   pub fn new(label: &str) -> Self {

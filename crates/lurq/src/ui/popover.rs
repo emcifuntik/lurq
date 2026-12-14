@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// The parts of a popover a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PopoverPart {
   /// The panel: its fill, its edge, its shadow, and its text over its body.
   Panel,
@@ -123,6 +123,7 @@ pub struct Popover {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Popover {
   /// A popover shown beside `anchor` while `open` is `true`.
   pub fn new(open: Signal<bool>, anchor: impl Into<ElementRef>) -> Self {

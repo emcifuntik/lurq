@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// The parts of an accordion a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AccordionPart {
   /// The items, one under the other.
   Root,

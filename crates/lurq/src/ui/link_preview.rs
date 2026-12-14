@@ -43,7 +43,7 @@ const CARD_PICTURE_RATIO: f32 = LINK_PREVIEW_PICTURE_RATIO;
 const SQUARE_ENOUGH: f32 = 1.5;
 
 /// The forms of a link preview.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LinkPreviewVariant {
   /// A card of 360: the picture over the site, the title and a line of the description.
   #[default]
@@ -61,7 +61,7 @@ names!(LinkPreviewVariant {
 });
 
 /// The parts of a link preview a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LinkPreviewPart {
   /// The preview: one link, what is pressed.
   Root,
@@ -109,7 +109,7 @@ names!(LinkPreviewPart {
 });
 
 /// The states of a link preview a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LinkPreviewState {
   /// The page is being read: the skeleton stands for what is not known yet.
   Loading,
@@ -305,6 +305,7 @@ impl Clone for LinkPreview {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl LinkPreview {
   /// A preview of the page at `url`, which shows what the page says about itself.
   pub fn new(url: &str) -> Self {

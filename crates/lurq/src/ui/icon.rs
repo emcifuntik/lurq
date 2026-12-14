@@ -213,6 +213,7 @@ fn leads_along_a_line(name: &str) -> bool {
   )
 }
 
+#[lurq_macros::dynamic_component]
 impl Icon {
   /// The icon the theme has under `name`: a constant of [`icons`](super::icons), or a name the theme added.
   pub fn new(name: impl Into<Name>) -> Self {

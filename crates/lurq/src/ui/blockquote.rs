@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// The parts of a quote a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BlockquotePart {
   /// The quote: its line at the start and its padding.
   Root,
@@ -33,7 +33,7 @@ names!(BlockquotePart {
 });
 
 /// The states of a quote a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BlockquoteState {
   /// It holds elements under its text.
   Body,
@@ -67,6 +67,7 @@ pub struct Blockquote {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Blockquote {
   /// A quote that says `text`. An empty one says nothing, for a quote of elements alone.
   pub fn new(text: &str) -> Self {

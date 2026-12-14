@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// The parts of a dialog a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DialogPart {
   /// What covers the window behind the panel, and holds the panel in its middle.
   Veil,
@@ -84,7 +84,7 @@ names!(DialogPart {
 });
 
 /// Where the focus goes as a dialog opens.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DialogFocus {
   /// To the control marked to take it (a [`Button::autofocus`](super::Button::autofocus), the main action), else to
   /// the first stop of Tab in it: the close button, or what the body or the footer holds first.
@@ -96,7 +96,7 @@ pub enum DialogFocus {
 }
 
 /// The states of a dialog a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DialogState {
   /// Its body scrolls between a header and a footer that stay, each set off
   /// by a line.
@@ -118,7 +118,7 @@ names!(DialogState {
 
 /// How wide a dialog is, in the design's steps. A dialog given none is as
 /// wide as the board draws one, 420, which is none of these steps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DialogSize {
   /// 360: a question and two buttons.
   Sm,
@@ -231,6 +231,7 @@ type Dismiss = Arc<dyn Fn() + Send + Sync>;
 /// What runs as Enter confirms the dialog.
 type Confirm = Arc<dyn Fn() + Send + Sync>;
 
+#[lurq_macros::dynamic_component]
 impl Dialog {
   /// A dialog shown while `open` holds `true`.
   pub fn new(open: Signal<bool>) -> Self {

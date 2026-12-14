@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a notification center a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NotificationCenterPart {
   /// The panel: its width, fill, edge, corners and shadow.
   Panel,
@@ -71,7 +71,7 @@ names!(NotificationCenterPart {
 });
 
 /// The states of a notification center a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NotificationCenterState {
   /// It has the row at its bottom.
   Footer,
@@ -162,6 +162,7 @@ pub struct NotificationCenter {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl NotificationCenter {
   /// A notification center shown beside `anchor`, the bell, while `open` is `true`: under it, its end at the
   /// bell's end.

@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// The parts of a chip a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChipPart {
   /// The chip itself: what is pressed.
   Root,
@@ -36,7 +36,7 @@ names!(ChipPart {
 
 /// The states of a chip a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChipState {
   /// It is chosen.
   Selected,
@@ -86,6 +86,7 @@ pub struct Chip {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Chip {
   pub fn new(label: &str) -> Self {
     Self {
@@ -366,7 +367,7 @@ impl Themed for Chip {
 }
 
 /// The parts of a group of chips a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChipGroupPart {
   /// The row the chips are in, which goes on to the next line where it has no room.
   Root,
@@ -380,7 +381,7 @@ names!(ChipGroupPart {
 });
 
 /// The states of a group of chips a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChipGroupState {
   /// The whole group takes no input.
   Disabled,

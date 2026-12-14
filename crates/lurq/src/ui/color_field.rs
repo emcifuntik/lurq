@@ -35,7 +35,7 @@ use crate::{
 };
 
 /// The parts of a color field a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColorFieldPart {
   /// The field: its width, and what the picker opens under.
   Root,
@@ -67,7 +67,7 @@ names!(ColorFieldPart {
 
 /// The states of a color field a recipe styles, besides what the pointer and the keyboard do to it: a box's, and
 /// these.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColorFieldState {
   /// What it holds is wrong.
   Invalid,

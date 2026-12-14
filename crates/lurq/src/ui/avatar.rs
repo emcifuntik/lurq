@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// The sizes of an avatar: the side of its square, from 20 to 56.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AvatarSize {
   /// 20: beside a line of small text.
   Xs,
@@ -42,7 +42,7 @@ names!(AvatarSize {
 });
 
 /// The shape of an avatar.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AvatarShape {
   /// A circle: a person.
   #[default]
@@ -52,7 +52,7 @@ pub enum AvatarShape {
 }
 
 /// Whether the person an avatar shows is there: the dot at its corner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AvatarPresence {
   /// There, and free to answer.
   Online,
@@ -72,7 +72,7 @@ names!(AvatarPresence {
 });
 
 /// The parts of an avatar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AvatarPart {
   /// The avatar with its dot of presence: as large as its face, which the dot stands over.
   Root,
@@ -99,7 +99,7 @@ names!(AvatarPart {
 
 /// The states of an avatar a recipe styles. The [`AvatarPresence`] it has is
 /// one too, under its own name: `.state(AvatarPresence::Away, AvatarPart::Presence, ..)`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AvatarState {
   /// Its shape is [`AvatarShape::Square`].
   Square,
@@ -160,6 +160,7 @@ pub struct Avatar {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Avatar {
   /// The avatar of `name`: its initials on a fill. A name with no letters shows the icon of a person.
   pub fn new(name: &str) -> Self {
@@ -571,6 +572,7 @@ pub struct Presence {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Presence {
   /// The dot of `presence`, as large as on an avatar of 32.
   pub fn new(presence: AvatarPresence) -> Self {
@@ -673,7 +675,7 @@ impl From<Presence> for Element {
 }
 
 /// The parts of a group of avatars a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AvatarGroupPart {
   /// The row of avatars: how far each lies over the one before it, as a gap below nothing.
   Root,
@@ -723,6 +725,7 @@ pub struct AvatarGroup {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl AvatarGroup {
   pub fn new(avatars: impl IntoIterator<Item = Avatar>) -> Self {
     Self {

@@ -48,7 +48,7 @@ mod list;
 const DRAG_START: f32 = 4.0;
 
 /// The parts of window tabs a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WindowTabsPart {
   /// The strip: the tabs and the add button.
   Root,
@@ -145,7 +145,7 @@ names!(WindowTabsPart {
 });
 
 /// The states of window tabs a recipe styles, besides what the pointer and the keyboard do to them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WindowTabsState {
   /// Of a tab: it is the selected one, the tab of what the window shows.
   Selected,
@@ -178,7 +178,7 @@ names!(WindowTabsState {
 
 /// What window tabs do where they have less room than their tabs at their most: what
 /// [`WindowTabs::overflow`] takes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WindowTabsOverflow {
   /// The tabs share the room down to their least width, and past that the strip scrolls sideways. The default.
   #[default]
@@ -205,7 +205,7 @@ impl WindowTabsOverflow {
 }
 
 /// What the More button of the list mode opens: what [`WindowTabs::menu`] takes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WindowTabsMenu {
   /// A menu of the tabs that left the strip, in their order. The default.
   #[default]
@@ -216,7 +216,7 @@ pub enum WindowTabsMenu {
 }
 
 /// Where the dot of a tab with unsaved changes stands: what [`WindowTabs::dirty_mark`] takes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WindowTabsDirtyMark {
   /// In the close slot, the x in its place while the pointer is on the tab. The default.
   #[default]

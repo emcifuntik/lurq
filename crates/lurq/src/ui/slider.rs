@@ -21,7 +21,7 @@ use crate::{
 pub type SliderOrientation = Orientation;
 
 /// The parts of a slider a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SliderPart {
   /// The slider: what is dragged along, pressed and focused.
   Root,
@@ -43,7 +43,7 @@ names!(SliderPart {
 
 /// The states of a slider a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SliderState {
   /// It takes no input.
   Disabled,
@@ -228,6 +228,7 @@ pub struct Slider {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Slider {
   /// A slider bound to `value`: of whole numbers (`Signal<i32>`), from 0 to 100 in steps of 1, or of fractions
   /// (`Signal<f32>`), from 0 to 1 in steps of a hundredth. What a person does sets the signal.
@@ -796,6 +797,7 @@ macro_rules! as_slider {
   };
 }
 
+#[lurq_macros::dynamic_component]
 impl RangeSlider {
   /// A range slider bound to `values`, the low one first: of whole numbers (`Signal<(i32, i32)>`), from 0 to 100
   /// in steps of 1, or of fractions (`Signal<(f32, f32)>`), from 0 to 1 in steps of a hundredth.

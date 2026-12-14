@@ -97,7 +97,7 @@ fn put(signal: &Signal<bool>, value: bool) {
 }
 
 /// The parts of a tooltip a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TooltipPart {
   /// The box and its arrow, and the room between them and what they describe.
   Root,
@@ -127,7 +127,7 @@ names!(TooltipPart {
 /// [`Placement`], or the other one where there is no room on that side, its
 /// arrow turned with it. It is the recipe's variant of a tooltip, and the
 /// name of the side state of the other panels that point at an element.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TooltipSide {
   /// Above it, its arrow pointing down.
   #[default]
@@ -161,7 +161,7 @@ impl TooltipSide {
 }
 
 /// The states of a tooltip a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TooltipState {
   /// It has an arrow.
   Arrow,
@@ -266,6 +266,7 @@ pub struct Tooltip {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Tooltip {
   /// A tooltip that says `text`, above what it describes and centered on it
   /// (`Placement::Top`), with no arrow.

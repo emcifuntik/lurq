@@ -33,7 +33,7 @@ use crate::{
 };
 
 /// The parts of a hover card a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum HoverCardPart {
   /// The panel and its arrow, and the room between them and what the card is about.
   Root,
@@ -73,7 +73,7 @@ names!(HoverCardPart {
 /// The states of a hover card a recipe styles. The side of what it is about
 /// the card is on is a state too, by the names of [`TooltipSide`]: `"top"`,
 /// `"bottom"`, `"left"`, `"right"`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum HoverCardState {
   /// It has an arrow.
   Arrow,
@@ -164,6 +164,7 @@ impl Default for HoverCard {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl HoverCard {
   /// A hover card with nothing in it yet, under what it is about and
   /// centered on it (`Placement::Bottom`), with no arrow.

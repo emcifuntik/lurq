@@ -25,6 +25,7 @@ pub enum Children {
 }
 
 /// An element a binding builds by name.
+#[derive(Clone)]
 pub struct Intrinsic {
   pub name: &'static str,
   pub doc: &'static str,
@@ -43,13 +44,43 @@ impl std::fmt::Debug for Intrinsic {
   }
 }
 
-/// Every intrinsic.
+impl Intrinsic {
+  /// A component of `lurq::ui`, as `#[lurq_macros::dynamic_component]` generates it.
+  #[doc(hidden)]
+  pub fn generated(
+    name: &'static str,
+    doc: &'static str,
+    children: Children,
+    props: &'static [Property],
+    build: fn(&mut DynProps, Vec<Element>) -> Result<Element, DynError>,
+  ) -> Self {
+    Self {
+      name,
+      doc,
+      children,
+      props,
+      build,
+    }
+  }
+}
+
+/// Every intrinsic: the engine's own and the controls written here, then every component of `lurq::ui` generated
+/// from its own setters, but those written here.
 pub fn intrinsics() -> &'static [Intrinsic] {
-  INTRINSICS
+  static ALL: std::sync::OnceLock<Vec<Intrinsic>> = std::sync::OnceLock::new();
+  ALL.get_or_init(|| {
+    let mut all: Vec<Intrinsic> = INTRINSICS.to_vec();
+    for generated in crate::ui::dynamic_intrinsics() {
+      if !all.iter().any(|written| written.name == generated.name) {
+        all.push(generated);
+      }
+    }
+    all
+  })
 }
 
 pub fn intrinsic(name: &str) -> Option<&'static Intrinsic> {
-  INTRINSICS.iter().find(|intrinsic| intrinsic.name == name)
+  intrinsics().iter().find(|intrinsic| intrinsic.name == name)
 }
 
 /// Builds the intrinsic `name` with its properties and children: its own properties first, then every other one as a

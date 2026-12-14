@@ -18,6 +18,7 @@ pub struct MediaCue {
   pub text: Arc<str>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl MediaCue {
   /// A cue that says `text` from `start` to `end`, in seconds.
   pub fn new(start: f64, end: f64, text: &str) -> Self {
@@ -49,6 +50,7 @@ pub struct MediaCaptions {
   cues: Arc<[MediaCue]>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl MediaCaptions {
   /// A track of `cues`, put in the order they start. A cue that says nothing, or that does not end after it
   /// starts, is left out.

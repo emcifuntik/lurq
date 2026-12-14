@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The parts of a rating a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RatingPart {
   /// The stars in a row: what takes the focus and the keys, with the ring of the focus around it.
   Root,
@@ -43,7 +43,7 @@ names!(RatingPart {
 });
 
 /// The states of a rating a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RatingState {
   /// It is chosen from: a press and the keys change it.
   Interactive,
@@ -63,7 +63,7 @@ names!(RatingState {
 });
 
 /// The sizes of a rating's stars.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RatingSize {
   /// Stars of 16, 2 apart.
   Sm,
@@ -81,7 +81,7 @@ names!(RatingSize {
 });
 
 /// What a press and a key choose: whole stars, or halves of them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RatingPrecision {
   /// A whole star: 1, 2, 3.
   #[default]

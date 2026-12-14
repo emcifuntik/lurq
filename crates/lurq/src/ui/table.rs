@@ -85,7 +85,7 @@ use crate::{
 };
 
 /// The parts of a table a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TablePart {
   /// The box: its edge, its corners, its fill. It clips what scrolls in it.
   Root,
@@ -187,7 +187,7 @@ names!(TablePart {
 
 /// The states of a table, its rows and its cells a recipe styles, besides what the pointer and the
 /// keyboard do to them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TableState {
   /// Its rows are selected: it has a column of checkboxes.
   Selectable,
@@ -255,7 +255,7 @@ names!(TableState {
 pub type TableRenderer = Arc<dyn Fn(TableView) -> Element + Send + Sync>;
 
 /// Which way the rows are sorted by a column.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SortDirection {
   /// The least first: A to Z, 1 to 9, the oldest first.
   Ascending,
@@ -383,7 +383,7 @@ pub(super) fn sticky_end(inset: f32) -> Sticky {
 }
 
 /// Where a cell's content sits in its column.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColumnAlign {
   #[default]
   Start,
@@ -393,7 +393,7 @@ pub enum ColumnAlign {
 }
 
 /// Where a column stays while the rows scroll sideways under the others.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColumnPin {
   /// It scrolls with the rows.
   #[default]
@@ -5098,7 +5098,7 @@ fn second_press(index: usize, event: &MouseEvent) -> bool {
 
 /// What a person typed or chose in a cell of a [`DataGrid`](super::DataGrid), told to the app with the row and
 /// the column ([`CellEdit`]).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, lurq_macros::DynEnum)]
 pub enum CellValue {
   /// A text typed in.
   Text(String),

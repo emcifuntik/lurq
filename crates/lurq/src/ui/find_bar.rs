@@ -41,7 +41,7 @@ const ENTER_FROM_ABOVE: KeyframesId = KeyframesId::new(0xFF12);
 const LEAVE_UPWARD: KeyframesId = KeyframesId::new(0xFF14);
 
 /// The parts of a find bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FindBarPart {
   /// The room over the view the bar searches, which it hangs in: as large as that, and taking no press itself.
   Root,
@@ -85,7 +85,7 @@ names!(FindBarPart {
 });
 
 /// The states of a find bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FindBarState {
   /// The bar is closed: gone, or leaving.
   Closed,
@@ -251,6 +251,7 @@ pub struct FindBar {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl FindBar {
   /// The bar of what is typed in `query`: the app finds it, and gives the bar the count.
   pub fn new(query: Signal<String>) -> Self {

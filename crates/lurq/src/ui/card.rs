@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// The parts of a card a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CardPart {
   /// The surface: its fill, its edge, its corners, its shadow. What is
   /// pressed, where the card is.
@@ -62,7 +62,7 @@ names!(CardPart {
 
 /// The states of a card a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CardState {
   /// The card is pressed as a whole: it answers the pointer and the keyboard.
   Pressable,
@@ -79,7 +79,7 @@ names!(CardState {
 });
 
 /// How a card stands off the page.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CardVariant {
   /// A hairline edge and the faintest shadow: the card of most places.
   #[default]
@@ -97,7 +97,7 @@ names!(CardVariant {
 });
 
 /// How roomy a card is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CardSize {
   /// Padded 16, a title of 14 and a description of 13: a card of a grid, a
   /// choice, a tile.
@@ -197,6 +197,7 @@ impl Default for Card {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl Card {
   /// A card with nothing in it yet.
   pub fn new() -> Self {

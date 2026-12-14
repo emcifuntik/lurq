@@ -16,7 +16,7 @@ const SHARE_SLACK: f32 = 1e-4;
 const MAX_DEPTH: usize = 64;
 
 /// An edge: of the whole layout, of a group, or the strip a panel is hidden into.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DockSide {
   /// The left edge.
   Left,
@@ -156,7 +156,7 @@ pub struct DockFloat {
 }
 
 /// Where a panel (or a group) goes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, lurq_macros::DynEnum)]
 pub enum DockPlace {
   /// A tab of the group that holds the panel `of` (docked, hidden in it, or floating), after its tabs.
   Tab { of: String },
@@ -340,6 +340,7 @@ enum Location {
   Floating(usize),
 }
 
+#[lurq_macros::dynamic_builder]
 impl DockState {
   /// A state of `root` docked, nothing floating and nothing maximized.
   pub fn new(root: DockNode) -> Self {

@@ -6,7 +6,7 @@ use std::{hash::Hash, sync::Arc};
 use super::{Content, EditorKind, GridModel, TableColumn};
 
 /// The form of the text a grid's rows are written in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ExportFormat {
   /// Comma-separated values, as RFC 4180 has them: a field that holds a comma, a quote or a line break is quoted, its
   /// quotes doubled, and the lines end with CR LF.
@@ -68,7 +68,7 @@ fn csv_field(field: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// Which rows of a grid are written out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ExportScope {
   /// Every row the grid shows, filtered and sorted as it shows them, those not built or not in view too, in the
   /// columns it shows, in their order.

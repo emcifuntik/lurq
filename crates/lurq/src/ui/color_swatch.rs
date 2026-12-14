@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// The parts of a color swatch a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColorSwatchPart {
   /// The swatch: its side, its corners, its edge, what is pressed and focused.
   Root,
@@ -36,7 +36,7 @@ names!(ColorSwatchPart {
 });
 
 /// The states of a color swatch a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColorSwatchState {
   /// It is the one chosen: a ring in the foreground around it.
   Selected,
@@ -56,7 +56,7 @@ names!(ColorSwatchState {
 });
 
 /// The sizes of a color swatch: the side of the square.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColorSwatchSize {
   /// 20: the swatches of a color picker.
   Sm,
@@ -74,7 +74,7 @@ names!(ColorSwatchSize {
 });
 
 /// The shape of a color swatch.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColorSwatchShape {
   /// A square with the small radius: the board's swatch.
   #[default]
@@ -116,6 +116,7 @@ pub struct ColorSwatch {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl ColorSwatch {
   /// A swatch of `color`.
   pub fn new(color: impl Into<Color>) -> Self {

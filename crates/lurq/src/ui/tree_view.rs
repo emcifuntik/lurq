@@ -47,7 +47,7 @@ use crate::{
 };
 
 /// The parts of a tree view a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TreeViewPart {
   /// The rows, one under the other.
   Root,
@@ -98,7 +98,7 @@ names!(TreeViewPart {
 
 /// The states of a row of a tree view a recipe styles, besides what the
 /// pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TreeViewState {
   /// The row is selected.
   Selected,
@@ -122,7 +122,7 @@ names!(TreeViewState {
 
 /// Where a dragged row goes, by the row it is let go over: before it, into it (the last of what it holds), or after
 /// it, at its level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DropPosition {
   Before,
   Inside,

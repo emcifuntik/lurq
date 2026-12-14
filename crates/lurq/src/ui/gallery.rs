@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The parts of a gallery a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum GalleryPart {
   /// The gallery: its rows, one under another.
   Root,
@@ -40,7 +40,7 @@ names!(GalleryPart {
 });
 
 /// The states of a gallery a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum GalleryState {
   /// Its pictures can be chosen.
   Selectable,

@@ -40,7 +40,7 @@ fn plain(event: &KeyboardEvent) -> bool {
 }
 
 /// The parts of a menu a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MenuPart {
   /// The panel that floats over the window and holds the items.
   Panel,
@@ -69,7 +69,7 @@ names!(MenuPart {
 });
 
 /// The states of a menu a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MenuState {
   /// It is the submenu of an item of another menu, and opens beside it.
   Submenu,
@@ -83,7 +83,7 @@ names!(MenuState {
 pub type MenuRenderer = Arc<dyn Fn(MenuView) -> Element + Send + Sync>;
 
 /// What a menu holds, in order.
-#[derive(Clone)]
+#[derive(Clone, lurq_macros::DynEnum)]
 pub enum MenuEntry {
   /// A command.
   Item(MenuItem),
@@ -107,7 +107,7 @@ pub enum MenuEntry {
 }
 
 /// What opens the submenus of a menu's items ([`Menu::submenus`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, lurq_macros::DynEnum)]
 pub enum SubmenuOpen {
   /// The pointer coming onto an item opens its submenu and closes the others'; a press of it opens it too.
   #[default]
@@ -204,6 +204,7 @@ pub struct Menu {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Menu {
   /// A menu that is open while `open` is, the app's `Signal<bool>`, and hangs
   /// from `anchor`. Choosing an item, a press outside, Escape and Tab set the
@@ -1195,7 +1196,7 @@ impl Themed for Menu {
 }
 
 /// The parts of a menu item a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MenuItemPart {
   /// The item itself: what is pressed, and what is highlighted under the pointer or the keyboard.
   Root,
@@ -1231,7 +1232,7 @@ names!(MenuItemPart {
 
 /// The states of a menu item a recipe styles, besides what the pointer and
 /// the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MenuItemState {
   /// What it turns on is on: it has a check at its end.
   Checked,
@@ -1322,6 +1323,7 @@ pub struct MenuItem {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl MenuItem {
   /// An item called `label`.
   pub fn new(label: &str) -> Self {

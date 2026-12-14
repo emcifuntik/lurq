@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// The parts of a breadcrumb a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BreadcrumbPart {
   /// The row of the steps and what stands between them.
   Root,
@@ -69,7 +69,7 @@ names!(BreadcrumbPart {
 
 /// The states of a breadcrumb a recipe styles, besides what the pointer and
 /// the keyboard do to its steps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BreadcrumbState {
   /// Some steps are hidden behind the ellipsis.
   Collapsed,
@@ -83,7 +83,7 @@ names!(BreadcrumbState {
 });
 
 /// How a breadcrumb is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BreadcrumbVariant {
   /// Links in a line of text, the page one is on after them: the way through an app's pages.
   #[default]
@@ -160,6 +160,7 @@ pub struct BreadcrumbStep {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl BreadcrumbStep {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -469,6 +470,7 @@ impl Default for Breadcrumb {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl Breadcrumb {
   /// A breadcrumb of `steps`, in order: the last is the page one is on. A step is a [`BreadcrumbStep`], or the
   /// text of one.

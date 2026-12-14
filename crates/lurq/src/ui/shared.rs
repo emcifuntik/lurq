@@ -28,7 +28,7 @@ use crate::{
 /// assert_eq!(Orientation::default(), Orientation::Horizontal);
 /// assert_eq!(Orientation::Vertical.as_str(), "vertical");
 /// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum Orientation {
   /// Along a row.
   #[default]

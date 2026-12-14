@@ -24,7 +24,7 @@ use crate::{
 /// The parts of a checkbox card or a radio card a recipe styles. The box of a checkbox card is the
 /// [`Checkbox`](super::Checkbox)'s own box and mark, and the mark of a radio card the [`Radio`](super::Radio)'s own
 /// mark and dot: a theme that styles those styles them here too.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChoiceCardPart {
   /// The card: its fill, its edge, its corners. What is pressed and focused.
   Root,
@@ -63,7 +63,7 @@ names!(ChoiceCardPart {
 
 /// The states of a checkbox card or a radio card a recipe styles, besides what the pointer and the keyboard do to
 /// it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChoiceCardState {
   /// A checkbox card that is checked: its edge is the primary color.
   Checked,
@@ -89,7 +89,7 @@ names!(ChoiceCardState {
 });
 
 /// Which of the two a card is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChoiceCardKind {
   /// A [`CheckboxCard`]: a choice made or not, among others a form takes at once.
   Checkbox,
@@ -344,6 +344,7 @@ pub struct CheckboxCard {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl CheckboxCard {
   /// A checkbox card called `title`.
   pub fn new(title: &str) -> Self {
@@ -446,6 +447,7 @@ pub struct RadioCard {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl RadioCard {
   /// A radio card called `title`.
   pub fn new(title: &str) -> Self {
@@ -853,7 +855,7 @@ impl Themed for RadioCard {
 }
 
 /// The parts of a group of checkbox cards or radio cards a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChoiceCardGroupPart {
   /// The group: the cards one under the other, or side by side.
   Root,
@@ -868,7 +870,7 @@ names!(ChoiceCardGroupPart {
 
 /// The states of a group of checkbox cards or radio cards a recipe styles. One of `Horizontal` and `Vertical` is
 /// on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChoiceCardGroupState {
   /// Its cards stand side by side.
   Horizontal,

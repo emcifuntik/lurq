@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// The parts of a sparkline a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SparklinePart {
   /// The canvas the line is drawn on: its width and its height.
   Root,
@@ -79,6 +79,7 @@ pub struct Sparkline {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Sparkline {
   /// A sparkline of `values`, the first at the start.
   pub fn new(values: impl IntoIterator<Item = impl Into<f64>>) -> Self {

@@ -30,7 +30,7 @@ use crate::{
 };
 
 /// The parts of a cascader a recipe styles. Those it shares with a select have their names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CascaderPart {
   /// The box that is pressed and focused, and that the columns open under: a select's.
   Trigger,

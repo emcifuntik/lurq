@@ -17,6 +17,7 @@ pub mod handlers;
 mod intrinsics;
 mod media;
 pub(crate) mod modifiers;
+pub mod probe;
 mod value;
 
 use std::{fmt, sync::Arc};
@@ -25,6 +26,7 @@ pub use clock::{arm, thread_frame, thread_timeout, timer_now};
 pub use from_dyn::FromDyn;
 pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
 pub use modifiers::modifiers;
+pub use probe::ToDyn;
 pub use value::{Arg, Bound};
 
 use crate::{
@@ -198,6 +200,30 @@ impl fmt::Display for DynError {
 
 impl std::error::Error for DynError {}
 
+/// The props of a value built from a map: what [`DynType::Props`] holds.
+#[derive(Clone, Copy)]
+pub struct PropsOf(pub fn() -> &'static [Property]);
+
+impl PropsOf {
+  pub fn props(self) -> &'static [Property] {
+    (self.0)()
+  }
+}
+
+impl PartialEq for PropsOf {
+  fn eq(&self, other: &Self) -> bool {
+    std::ptr::eq(self.props(), other.props())
+  }
+}
+
+impl Eq for PropsOf {}
+
+impl fmt::Debug for PropsOf {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "{} props", self.props().len())
+  }
+}
+
 /// What a modifier or an intrinsic's own property takes, for a binding to write its language's types from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DynType {
@@ -236,6 +262,12 @@ pub enum DynType {
   Args(&'static [DynType]),
   /// A map of these keys, each of its type, any of them left out.
   Struct(&'static [(&'static str, DynType)]),
+  /// An element a binding describes (JSX), or a list of them.
+  Element,
+  /// A map of these props: a value built as a component is (a menu's item, a part's style).
+  Props(PropsOf),
+  /// A list of values of this type.
+  List(&'static DynType),
   /// What a picture, a video or a sound is read from: an address (`http://`, `https://`), a path of a file, or a
   /// source the binding made ([`DynValue::Source`]: bytes, a path it resolved, an address with headers).
   Source,
@@ -257,6 +289,8 @@ pub enum EventKind {
   Value(ValueKind),
   /// Called with a map of these keys, each with its type in TypeScript (`"number"`, `"string | null"`).
   Fields(&'static [(&'static str, &'static str)]),
+  /// Called with a value of this type, or with a list of them for more than one.
+  Values(&'static [DynType]),
   /// A video or a sound opened: `duration` (seconds, or nothing for what has no end), `width` and `height` of its
   /// picture (or nothing), `sound`.
   Media,
@@ -302,6 +336,32 @@ impl DynProps {
   pub fn new<K: Into<Arc<str>>>(entries: impl IntoIterator<Item = (K, DynValue)>) -> Self {
     Self {
       entries: entries.into_iter().map(|(key, value)| (key.into(), value)).collect(),
+    }
+  }
+
+  /// The props a binding gave as a map, for a value built from them (`FromDyn` of a component or a builder): the
+  /// name to say in an error, and the props.
+  pub fn of(arg: Arg, expected: &str) -> Result<(String, Self), DynError> {
+    let error = arg.error(expected);
+    let name = arg.name().to_owned();
+    match arg.into_value() {
+      DynValue::Map(entries) => Ok((name, Self { entries })),
+      _ => Err(error),
+    }
+  }
+
+  /// Every prop was taken: one left is a prop the value does not have.
+  pub fn done(self, name: &str) -> Result<(), DynError> {
+    match self
+      .entries
+      .into_iter()
+      .find(|(_, value)| !matches!(value, DynValue::Null))
+    {
+      None => Ok(()),
+      Some((key, _)) => Err(DynError::UnknownModifier {
+        element: name.to_owned(),
+        modifier: key.to_string(),
+      }),
     }
   }
 

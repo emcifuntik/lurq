@@ -39,7 +39,7 @@ use crate::{
 const DRAG_START: f32 = 4.0;
 
 /// The parts of document tabs a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DocumentTabsPart {
   /// The bar: its height.
   Root,
@@ -90,7 +90,7 @@ names!(DocumentTabsPart {
 
 /// The states of document tabs a recipe styles, besides what the pointer and the keyboard do to them. All but
 /// `Overflowing` are a tab's own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DocumentTabsState {
   /// The tab of the document shown.
   Selected,

@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// The parts of a month picker and of a year picker a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MonthPickerPart {
   /// The panel: its fill, its edge, its corners, its shadow, its padding, and the room between the heading and the
   /// grid.
@@ -63,7 +63,7 @@ names!(MonthPickerPart {
 
 /// The states of a month picker and of a year picker a recipe styles. The picker is in `Disabled`; a cell in the
 /// others.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MonthPickerState {
   /// The picker takes no input.
   Disabled,

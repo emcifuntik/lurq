@@ -70,7 +70,7 @@ fn kept(binding: usize, chosen: &[usize]) -> (Signal<Option<usize>>, Arc<()>, bo
 
 /// The parts of a multi select a recipe styles. Those it shares with a select and a combobox have their names, and
 /// the engine draws its list as it draws theirs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MultiSelectPart {
   /// The box that holds the tags and is typed in, and that the list opens under: its width, its least height, its
   /// edge, its fill, its ring, its padding, and the type of what is typed. Its gap is the room between the tags and

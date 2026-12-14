@@ -34,7 +34,7 @@ use crate::{
 };
 
 /// The parts of a column view a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColumnViewPart {
   /// The box around the columns: its size, its fill, its edge and its corners.
   Root,
@@ -73,7 +73,7 @@ names!(ColumnViewPart {
 });
 
 /// The states of a column view a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColumnViewState {
   /// Of an item: it is on the path chosen, and what it holds is the next column.
   Selected,

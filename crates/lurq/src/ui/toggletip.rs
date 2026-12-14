@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// The parts of a toggletip a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToggletipPart {
   /// The panel and its arrow, and the room between them and the button.
   Root,
@@ -62,7 +62,7 @@ names!(ToggletipPart {
 
 /// The states of a toggletip a recipe styles. The side of the button the
 /// panel is on is a state too, by the names of [`TooltipSide`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToggletipState {
   /// It is open.
   Open,
@@ -144,6 +144,7 @@ pub struct Toggletip {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Toggletip {
   /// A toggletip whose button is called `label` to tooling, "What is a
   /// workspace?", with an "i" for its icon, its panel above it and centered

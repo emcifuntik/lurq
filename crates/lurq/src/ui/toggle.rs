@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// The parts of a toggle a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TogglePart {
   /// The toggle itself: what is pressed.
   Root,
@@ -35,7 +35,7 @@ names!(TogglePart {
 
 /// The states of a toggle a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToggleState {
   /// It is on.
   On,
@@ -89,6 +89,7 @@ pub struct Toggle {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Toggle {
   pub fn new(label: &str) -> Self {
     Self {

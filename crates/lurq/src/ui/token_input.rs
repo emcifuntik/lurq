@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// The parts of a token input a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TokenInputPart {
   /// The place the input takes: its width.
   Root,
@@ -57,7 +57,7 @@ pub type TokenInputSize = TextBoxSize;
 /// The states of a token input a recipe styles, besides what the pointer and the keyboard do to its box. The
 /// two last are a token's own: its parts are resolved in them for the token the pointer is on and the tokens
 /// the selection covers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TokenInputState {
   /// What it holds is wrong: its edge is in the destructive color.
   Invalid,
@@ -120,6 +120,7 @@ pub struct Token {
   atomic: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl Token {
   /// The token over `range` of the text, in UTF-8 bytes: one thing to the caret, with a cross that takes it away.
   pub fn new(range: Range<usize>) -> Self {
@@ -315,6 +316,7 @@ pub struct TokenInput {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl TokenInput {
   /// A token input bound to `value`: it shows what the signal holds, and what is typed is set on it.
   pub fn new(value: Signal<String>) -> Self {

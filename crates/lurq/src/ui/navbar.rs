@@ -33,7 +33,7 @@ use crate::{
 type Handler = Arc<dyn Fn() + Send + Sync>;
 
 /// The parts of a navbar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NavbarPart {
   /// The bar: its height, its fill, the line along its bottom, the room between what it holds.
   Root,
@@ -59,7 +59,7 @@ names!(NavbarPart {
 });
 
 /// The states of a navbar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NavbarState {
   /// The window is narrow: the links are behind the menu button.
   Narrow,
@@ -106,6 +106,7 @@ pub struct NavbarBrand {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl NavbarBrand {
   /// A brand called `name`.
   pub fn new(name: &str) -> Self {
@@ -319,6 +320,7 @@ impl Default for Navbar {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl Navbar {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does

@@ -5,6 +5,7 @@ use syn::{
   PathArguments, Type,
 };
 
+mod component;
 mod dynamic;
 mod mutation;
 mod query;
@@ -40,6 +41,112 @@ pub fn dynamic_table(args: TokenStream, input: TokenStream) -> TokenStream {
   dynamic::expand(item)
     .unwrap_or_else(syn::Error::into_compile_error)
     .into()
+}
+
+/// A `lurq::ui` component as an element a binding builds by name (`lurq::dynamic`), generated from its `new` and its
+/// setters: see `component.rs`. For lurq itself.
+#[doc(hidden)]
+#[proc_macro_attribute]
+pub fn dynamic_component(args: TokenStream, input: TokenStream) -> TokenStream {
+  let name = if args.is_empty() {
+    None
+  } else {
+    match syn::parse::<syn::LitStr>(args) {
+      Ok(name) => Some(name.value()),
+      Err(error) => return error.into_compile_error().into(),
+    }
+  };
+  let item = parse_macro_input!(input as syn::ItemImpl);
+  component::expand(name, item, component::Kind::Component)
+    .unwrap_or_else(syn::Error::into_compile_error)
+    .into()
+}
+
+/// A builder of a value (a part's style) a binding gives as a map of its setters (`lurq::dynamic::FromDyn`),
+/// generated as `dynamic_component` generates a component's. For lurq itself.
+#[doc(hidden)]
+#[proc_macro_attribute]
+pub fn dynamic_builder(args: TokenStream, input: TokenStream) -> TokenStream {
+  if !args.is_empty() {
+    return syn::Error::new(proc_macro2::Span::call_site(), "#[dynamic_builder] takes nothing")
+      .into_compile_error()
+      .into();
+  }
+  let item = parse_macro_input!(input as syn::ItemImpl);
+  component::expand(None, item, component::Kind::Builder)
+    .unwrap_or_else(syn::Error::into_compile_error)
+    .into()
+}
+
+/// `lurq::dynamic::FromDyn` for an enum: a binding gives a variant without fields by its name in snake case
+/// (`InAHurry` is `in_a_hurry`). For lurq itself; under its feature `dynamic`.
+#[doc(hidden)]
+#[proc_macro_derive(DynEnum)]
+pub fn derive_dyn_enum(input: TokenStream) -> TokenStream {
+  let input = parse_macro_input!(input as DeriveInput);
+  let name = &input.ident;
+  let Data::Enum(data) = &input.data else {
+    return syn::Error::new(proc_macro2::Span::call_site(), "DynEnum is for an enum")
+      .into_compile_error()
+      .into();
+  };
+  let mut names = Vec::new();
+  let mut variants = Vec::new();
+  let mut told = Vec::new();
+  for variant in &data.variants {
+    if !matches!(variant.fields, Fields::Unit) {
+      continue;
+    }
+    let cfgs: Vec<_> = variant
+      .attrs
+      .iter()
+      .filter(|attribute| attribute.path().is_ident("cfg"))
+      .collect();
+    if !cfgs.is_empty() {
+      continue;
+    }
+    let ident = &variant.ident;
+    let mut snake = String::new();
+    for (index, letter) in ident.to_string().chars().enumerate() {
+      if letter.is_uppercase() && index > 0 {
+        snake.push('_');
+      }
+      snake.extend(letter.to_lowercase());
+    }
+    names.push(snake.clone());
+    variants.push(quote!(#snake => ::std::result::Result::Ok(#name::#ident),));
+    told.push(quote!(#name::#ident => crate::dynamic::DynValue::string(#snake),));
+  }
+  let expected = format!("one of {}", names.join(", "));
+  quote! {
+    #[cfg(feature = "dynamic")]
+    impl crate::dynamic::FromDyn for #name {
+      const TY: crate::dynamic::DynType = crate::dynamic::DynType::Enum(&[#(#names),*]);
+
+      fn from_dyn(arg: crate::dynamic::Arg) -> ::std::result::Result<Self, crate::dynamic::DynError> {
+        let error = arg.error(#expected);
+        let name = arg.string().map_err(|_| error.clone())?;
+        match &*name {
+          #(#variants)*
+          _ => ::std::result::Result::Err(error),
+        }
+      }
+    }
+
+    #[cfg(feature = "dynamic")]
+    impl crate::dynamic::ToDyn for #name {
+      const TY: crate::dynamic::DynType = crate::dynamic::DynType::Enum(&[#(#names),*]);
+
+      #[allow(unreachable_patterns)]
+      fn to_dyn(&self) -> crate::dynamic::DynValue {
+        match self {
+          #(#told)*
+          _ => crate::dynamic::DynValue::Null,
+        }
+      }
+    }
+  }
+  .into()
 }
 
 #[proc_macro_derive(Accessors)]

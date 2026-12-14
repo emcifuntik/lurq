@@ -9,7 +9,7 @@ use std::sync::Arc;
 use crate::core::Date;
 
 /// How a filter of text matches a cell's text, whatever its case.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TextMatch {
   /// The text is anywhere in it.
   #[default]
@@ -123,6 +123,7 @@ pub struct TableFilters {
 
 impl crate::app::component::DevtoolsInspectable for TableFilters {}
 
+#[lurq_macros::dynamic_builder]
 impl TableFilters {
   pub fn new() -> Self {
     Self::default()

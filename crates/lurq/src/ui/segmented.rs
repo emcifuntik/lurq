@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// The parts of a segmented control a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SegmentedControlPart {
   /// The track the segments are on.
   Root,
@@ -56,7 +56,7 @@ names!(SegmentedControlPart {
 });
 
 /// The states of a segmented control a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SegmentedControlState {
   /// Of a segment: it is the one that is chosen.
   Selected,

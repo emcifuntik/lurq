@@ -30,7 +30,7 @@ use crate::{
 const HELD: Duration = Duration::from_millis(250);
 
 /// The parts of a table of contents a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TableOfContentsPart {
   /// The list: its width, and the room between its entries.
   Root,
@@ -54,7 +54,7 @@ names!(TableOfContentsPart {
 
 /// The states of a table of contents a recipe styles, besides what the pointer and the keyboard do to it. Each is
 /// an entry's own, resolved on its parts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TableOfContentsState {
   /// The entry's section is the one being read.
   Current,
@@ -89,6 +89,7 @@ pub struct TableOfContentsEntry {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl TableOfContentsEntry {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -227,6 +228,7 @@ pub struct TableOfContents {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl TableOfContents {
   /// A list of `entries`: [`TableOfContentsEntry`]s, or pairs of a label and the ref of a section.
   pub fn new(entries: impl IntoIterator<Item = impl Into<TableOfContentsEntry>>) -> Self {

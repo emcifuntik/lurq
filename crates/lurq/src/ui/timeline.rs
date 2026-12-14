@@ -31,7 +31,7 @@ use crate::{
 };
 
 /// The tone of an item of a timeline: the color of its mark.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TimelineVariant {
   /// What happened, with no weight of its own: the board's dot in the primary color.
   #[default]
@@ -73,7 +73,7 @@ impl TimelineVariant {
 }
 
 /// How large a timeline is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TimelineSize {
   /// A log: a dot of 8, a title of 13 with its time beside it, items as close as rows, which follow the theme's
   /// density.
@@ -89,7 +89,7 @@ names!(TimelineSize {
 });
 
 /// Where an item's text stands about the line.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TimelineAlign {
   /// After the line, every item: the board's.
   #[default]
@@ -111,7 +111,7 @@ names!(TimelineAlign {
 });
 
 /// The parts of a timeline a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TimelinePart {
   /// The column of the items, or the row of them across.
   Root,
@@ -169,7 +169,7 @@ names!(TimelinePart {
 
 /// The states of a timeline and of its items a recipe styles, besides what the pointer and the keyboard do to an
 /// item that is pressed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TimelineState {
   /// Of the timeline: its items one under another, the line down. One of `Vertical` and `Horizontal` is on.
   Vertical,
@@ -263,6 +263,7 @@ pub struct TimelineItem<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl TimelineItem {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does

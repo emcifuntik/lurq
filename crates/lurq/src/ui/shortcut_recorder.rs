@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// The parts of a shortcut recorder a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ShortcutRecorderPart {
   /// The box with what is said under it: as wide as the box.
   Root,
@@ -59,7 +59,7 @@ names!(ShortcutRecorderPart {
 /// The states of a shortcut recorder a recipe styles, besides what the pointer and the keyboard do to it. Those of
 /// every box that is typed in (`Invalid`, `Warning`, `Valid`, `ReadOnly`, `Disabled`) are a box's
 /// ([`TextBoxState`](super::TextBoxState)), by the same names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ShortcutRecorderState {
   /// It takes the next combination pressed.
   Recording,

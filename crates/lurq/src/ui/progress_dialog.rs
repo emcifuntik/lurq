@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// The parts of a progress dialog a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ProgressDialogPart {
   /// What covers the window behind the panel, laid over the dialog's veil.
   Veil,
@@ -102,7 +102,7 @@ names!(ProgressDialogPart {
 });
 
 /// The states of a progress dialog a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ProgressDialogState {
   /// How far the work is is not known.
   Indeterminate,
@@ -174,6 +174,7 @@ pub struct ProgressDialog {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl ProgressDialog {
   /// A progress dialog shown while `open` holds `true`.
   pub fn new(open: Signal<bool>) -> Self {

@@ -35,7 +35,7 @@ use crate::{
 
 /// The parts of a command palette a recipe styles. Its rows are a menu's items ([`MenuItemPart`]), laid over by what
 /// the palette's recipe has for [`CommandPalettePart::Row`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandPalettePart {
   /// What covers the window behind the panel, and holds the panel near its top.
   Veil,
@@ -88,7 +88,7 @@ names!(CommandPalettePart {
 });
 
 /// The states of a command palette a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandPaletteState {
   /// More commands are on their way: the list ends with a spinner.
   Loading,
@@ -136,6 +136,7 @@ pub struct CommandItem {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl CommandItem {
   /// A command called `label`: what it does, "Open file", or where it goes, "Settings".
   pub fn new(label: &str) -> Self {
@@ -359,6 +360,7 @@ pub struct CommandPalette {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl CommandPalette {
   /// A palette shown while `open` holds `true`. Running a command, Escape on an empty input and a press on the veil set
   /// it to `false`.

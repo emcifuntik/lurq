@@ -30,7 +30,7 @@ const SHORTCUT_MAX: f32 = 112.0;
 
 /// The parts of a search field a recipe styles. The box, its text, its placeholder and its icon are an
 /// [`Input`]'s: what the field says of them is laid over the theme's recipe for an input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SearchFieldPart {
   /// What the field says of the input's root: its width.
   Root,
@@ -53,7 +53,7 @@ names!(SearchFieldPart {
 });
 
 /// The states of a search field a recipe styles, besides an input's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SearchFieldState {
   /// It holds something: the clear button is shown.
   Filled,
@@ -115,6 +115,7 @@ pub struct SearchField {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl SearchField {
   /// A search field bound to `value`: it shows what the signal holds, and what is typed is set on it.
   pub fn new(value: Signal<String>) -> Self {

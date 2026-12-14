@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// The parts of a radio a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RadioPart {
   /// The radio and its label, side by side.
   Root,
@@ -46,7 +46,7 @@ names!(RadioPart {
 
 /// The states of a radio a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RadioState {
   /// It is the one of several that is selected.
   Selected,
@@ -107,6 +107,7 @@ pub struct Radio {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Radio {
   /// A radio called `label`, with the label beside it.
   pub fn new(label: &str) -> Self {
@@ -585,7 +586,7 @@ impl Themed for Radio {
 }
 
 /// The parts of a group of radios a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RadioGroupPart {
   /// The group: the radios one under the other, or side by side.
   Root,
@@ -599,7 +600,7 @@ names!(RadioGroupPart {
 });
 
 /// The states of a group of radios a recipe styles. One of `Horizontal` and `Vertical` is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RadioGroupState {
   /// Its radios stand side by side.
   Horizontal,

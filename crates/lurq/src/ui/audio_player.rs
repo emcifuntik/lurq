@@ -38,7 +38,7 @@ use crate::{
 };
 
 /// The forms of an audio player.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AudioPlayerVariant {
   /// The card of 360: the artwork, the title and who it is by, the seek bar with the times under its ends, the
   /// transport (shuffle, previous, play, next, repeat), and the volume and the speed under it.
@@ -71,7 +71,7 @@ impl AudioPlayerVariant {
 }
 
 /// What plays after the end of what plays: nothing, the whole list again, or the same track again.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AudioRepeat {
   #[default]
   Off,
@@ -120,7 +120,7 @@ pub fn audio_rate_text(rate: f64) -> String {
 }
 
 /// The parts of an audio player a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AudioPlayerPart {
   /// The player.
   Root,
@@ -218,7 +218,7 @@ names!(AudioPlayerPart {
 });
 
 /// The states of an audio player a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AudioPlayerState {
   /// It plays.
   Playing,
@@ -453,6 +453,7 @@ pub struct AudioPlayer {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl AudioPlayer {
   fn blank(position: f64, duration: f64) -> Self {
     Self {

@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The parts of a drawer a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DrawerPart {
   /// The room the drawer takes in the layout: none while it is closed, and
   /// the panel's while it is open, with a transition between the two.
@@ -41,7 +41,7 @@ names!(DrawerPart {
 });
 
 /// The states of a drawer a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DrawerState {
   /// It is open: its room is the panel's.
   Open,
@@ -99,6 +99,7 @@ pub struct Drawer {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Drawer {
   /// A drawer open while `open` holds `true`, at the start of its layout.
   pub fn new(open: Signal<bool>) -> Self {

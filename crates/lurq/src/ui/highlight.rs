@@ -35,7 +35,7 @@ use crate::{
 };
 
 /// The parts of a highlight a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum HighlightPart {
   /// The text: its type and its color.
   Root,
@@ -92,6 +92,7 @@ pub struct Highlight {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Highlight {
   /// `text`, with no marks yet.
   pub fn new(text: &str) -> Self {
@@ -522,7 +523,7 @@ pub struct FindOptions {
 }
 
 /// Why [`find_matches`] found nothing to search for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, lurq_macros::DynEnum)]
 pub enum FindError {
   /// The query is not a regular expression: what is wrong with it.
   InvalidPattern(String),

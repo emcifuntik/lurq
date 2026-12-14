@@ -66,7 +66,7 @@ macro_rules! field_values {
 field_values!(Date, Time, YearMonth, i32);
 
 /// The parts of a date field and of a time field a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DateFieldPart {
   /// The box: its edge, its fill, its height, its padding, and the room between its segments and its glyph.
   Root,
@@ -91,7 +91,7 @@ names!(DateFieldPart {
 
 /// The states of a date field and of a time field a recipe styles. The field is in its judgment, `ReadOnly`,
 /// `Disabled` and `FullWidth`; a segment in `Focused` and `Placeholder`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DateFieldState {
   /// What it holds is wrong.
   Invalid,

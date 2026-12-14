@@ -79,7 +79,7 @@ pub(crate) fn keyframes() -> [Keyframes; 2] {
 }
 
 /// What a spinner draws.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SpinnerKind {
   /// A ring with a gap that turns: the design's spinner, and what a button turns while it loads.
   #[default]
@@ -91,7 +91,7 @@ pub enum SpinnerKind {
 }
 
 /// The color of a spinner.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SpinnerVariant {
   /// The color of the text around it: the ring, the dots and the bars are drawn in it, so a spinner in a
   /// button is the color of the button's label.
@@ -111,7 +111,7 @@ names!(SpinnerVariant {
 
 /// How large a spinner is: the design's 16, 24 and 32. A spinner is 16 where
 /// nothing says otherwise, the side of an icon beside a line of text.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SpinnerSize {
   #[default]
   Sm,
@@ -126,7 +126,7 @@ names!(SpinnerSize {
 });
 
 /// The parts of a spinner a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SpinnerPart {
   /// The spinner and its label, side by side.
   Root,
@@ -149,7 +149,7 @@ names!(SpinnerPart {
 });
 
 /// The states of a spinner a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SpinnerState {
   /// It is [`SpinnerKind::Dots`].
   Dots,
@@ -199,6 +199,7 @@ pub struct Spinner {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Spinner {
   /// A ring of 16 in the color of the text around it, called "Loading".
   pub fn new() -> Self {
@@ -577,7 +578,7 @@ impl Themed for Spinner {
 }
 
 /// The parts of a loading overlay a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LoadingOverlayPart {
   /// The content and the veil over it, in one cell: as large as the content. It clips the veil to its corners.
   Root,
@@ -598,7 +599,7 @@ names!(LoadingOverlayPart {
 });
 
 /// The states of a loading overlay a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LoadingOverlayState {
   /// The content is loading: the veil is over it.
   Loading,
@@ -637,6 +638,7 @@ pub struct LoadingOverlay {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl LoadingOverlay {
   /// `content`, with the veil over it while `loading` is true.
   pub fn new(loading: bool, content: impl Into<Element>) -> Self {
@@ -862,7 +864,7 @@ impl Themed for LoadingOverlay {
 }
 
 /// The parts of a page loader a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PageLoaderPart {
   /// The loader: as large as the room it is given, with what it holds in its middle.
   Root,
@@ -885,7 +887,7 @@ names!(PageLoaderPart {
 });
 
 /// The states of a page loader a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PageLoaderState {
   /// It has a description under its title.
   Description,
@@ -928,6 +930,7 @@ pub struct PageLoader {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl PageLoader {
   /// A loader that says `title` under a ring of 28.
   pub fn new(title: &str) -> Self {

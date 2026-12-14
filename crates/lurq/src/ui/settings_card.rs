@@ -26,7 +26,7 @@ use crate::{
 
 /// The parts of a settings card a recipe styles. Its rows are [`ListItem`]s in their `Setting` state, styled by
 /// the list item's recipe.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SettingsCardPart {
   /// The card: its fill, its edge, its corners, and what it holds one under another.
   Root,
@@ -46,7 +46,7 @@ names!(SettingsCardPart {
 });
 
 /// The states of a settings card a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SettingsCardState {
   /// The rows under its own row are shown.
   Open,
@@ -135,6 +135,7 @@ pub struct SettingsCard {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl SettingsCard {
   /// The card of one setting: `setting` is its row, with its icon, its title, its description and the control
   /// that sets it at its end. Rows given with [`item`](Self::item) are what it opens to.

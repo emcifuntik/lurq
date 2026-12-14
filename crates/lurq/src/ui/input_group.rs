@@ -26,7 +26,7 @@ use crate::{
 
 /// The parts of an input group a recipe styles. What the group says of the input, a button and a select in it is
 /// laid over the theme's recipes for them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InputGroupPart {
   /// The one box: its width, its edge, its corners, its fill.
   Root,
@@ -59,7 +59,7 @@ names!(InputGroupPart {
 
 /// The states of an input group a recipe styles. The group is in the input's judgment, size and read only too, by
 /// their names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InputGroupState {
   /// Nothing in it takes input.
   Disabled,
@@ -161,6 +161,7 @@ pub struct InputGroup {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl InputGroup {
   /// A group around `input`, with nothing before or after it yet.
   pub fn new(input: Input) -> Self {

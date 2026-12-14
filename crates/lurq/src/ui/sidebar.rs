@@ -53,7 +53,7 @@ use crate::{
 };
 
 /// The parts of a sidebar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SidebarPart {
   /// The sidebar: its width, its fill and the line along the edge it shows the page. Its width moves between the
   /// sidebar's and the rail's.
@@ -143,7 +143,7 @@ names!(SidebarPart {
 
 /// The states of a sidebar a recipe styles, besides what the pointer and the
 /// keyboard do to its items.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SidebarState {
   /// It is the rail: its items' icons alone.
   Collapsed,
@@ -169,7 +169,7 @@ names!(SidebarState {
 });
 
 /// The kinds of [`SidebarHeading`], as the board draws them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, lurq_macros::DynEnum)]
 pub enum SidebarHeadingVariant {
   /// The header's: a workspace or the app, its title in the strong weight.
   #[default]
@@ -236,6 +236,7 @@ pub struct SidebarItem {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl SidebarItem {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -404,6 +405,7 @@ pub struct SidebarGroup {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl SidebarGroup {
   /// A group under the label `label`; an empty one has none.
   pub fn new(label: &str) -> Self {
@@ -549,6 +551,7 @@ impl Default for Sidebar {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl Sidebar {
   /// A sidebar with nothing in it, open beside the page.
   pub fn new() -> Self {
@@ -1646,6 +1649,7 @@ pub struct SidebarHeading {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl SidebarHeading {
   /// A heading of `title`.
   pub fn new(title: &str) -> Self {
@@ -1896,6 +1900,7 @@ pub struct SidebarTrigger {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl SidebarTrigger {
   /// A button that turns `collapsed`, the sidebar's.
   pub fn new(collapsed: Signal<bool>) -> Self {

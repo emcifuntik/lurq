@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// The parts of a tray popover a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TrayPopoverPart {
   /// The panel: its width, fill, edge, corners and shadow, and the room between what it holds.
   Panel,
@@ -79,7 +79,7 @@ names!(TrayPopoverPart {
 });
 
 /// How an app says it is doing in its tray popover: the color of the dot before the words.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TrayStatusVariant {
   /// Nothing to say of it: "Idle".
   Neutral,
@@ -103,7 +103,7 @@ names!(TrayStatusVariant {
 });
 
 /// The states of a tray popover a recipe styles, besides what the pointer and the keyboard do to its rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TrayPopoverState {
   /// The row takes no input. Resolved on the row's part.
   Disabled,
@@ -136,6 +136,7 @@ pub struct TrayAction {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl TrayAction {
   /// A row that says `label`.
   pub fn new(label: &str) -> Self {
@@ -193,6 +194,7 @@ pub struct TrayToggle {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl TrayToggle {
   /// A row that says `label`, its switch off.
   pub fn new(label: &str) -> Self {
@@ -246,7 +248,7 @@ impl TrayToggle {
 }
 
 /// What a tray popover holds under its header: a command, a switch, a line, or something of the app's.
-#[derive(Clone)]
+#[derive(Clone, lurq_macros::DynEnum)]
 pub enum TrayItem {
   /// A row that runs a command.
   Action(TrayAction),
@@ -330,6 +332,7 @@ pub struct TrayPopover {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl TrayPopover {
   /// A tray popover of the app called `title`, with nothing under its header yet.
   pub fn new(title: &str) -> Self {

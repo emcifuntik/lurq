@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The parts of a group of toggles a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToggleGroupPart {
   /// The group: its corners and its line.
   Root,
@@ -50,7 +50,7 @@ struct Item {
 }
 
 /// The states of a group of toggles a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToggleGroupState {
   /// Its toggles run along a row.
   Horizontal,

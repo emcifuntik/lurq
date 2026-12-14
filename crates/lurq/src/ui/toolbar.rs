@@ -82,6 +82,7 @@ pub struct ToolbarCommand {
   pub(crate) key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl ToolbarCommand {
   /// An item called `label`, which does nothing until it is given [`on_select`](Self::on_select).
   pub fn new(label: &str) -> Self {
@@ -163,7 +164,7 @@ impl ToolbarCommand {
 }
 
 /// How a toolbar is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToolbarVariant {
   /// No fill and no edge: a bar in a header, a pane's title, a bar of its own.
   Plain,
@@ -181,7 +182,7 @@ names!(ToolbarVariant {
 });
 
 /// The parts of a toolbar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToolbarPart {
   /// The bar: its fill, its edge, its padding and the room between its controls.
   Root,
@@ -222,7 +223,7 @@ names!(ToolbarPart {
 });
 
 /// The states of a toolbar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToolbarState {
   /// Its controls take no input.
   Disabled,
@@ -404,6 +405,7 @@ pub struct ToolbarGroup {
   label: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl ToolbarGroup {
   pub fn new() -> Self {
     Self::default()
@@ -496,6 +498,7 @@ impl Default for Toolbar {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl Toolbar {
   pub fn new() -> Self {
     Self {

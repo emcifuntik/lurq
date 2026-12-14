@@ -35,7 +35,7 @@ use crate::{
 pub const BACK_TO_TOP_THRESHOLD: f32 = 300.0;
 
 /// The parts of a back to top button a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BackToTopPart {
   /// What holds the button, whoever draws it: how it comes as it shows and goes as it is taken out. It clips
   /// nothing of the button's shadow.
@@ -54,7 +54,7 @@ names!(BackToTopPart {
 
 /// The states of a back to top button a recipe styles, besides what the
 /// pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BackToTopState {
   /// It takes no input.
   Disabled,
@@ -125,6 +125,7 @@ pub struct BackToTop {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl BackToTop {
   /// A button that takes the container `scroll` is the state of back to its top.
   pub fn new(scroll: &ScrollState) -> Self {

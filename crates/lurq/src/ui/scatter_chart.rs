@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The parts of a scatter chart a recipe styles, besides its frame's ([`ChartPart`](super::ChartPart)).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ScatterChartPart {
   /// A point: its opacity over its series' color.
   Point,
@@ -40,7 +40,7 @@ names!(ScatterChartPart {
 });
 
 /// The states of a scatter chart a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ScatterChartState {
   /// It draws the line of its trend.
   Trend,
@@ -88,6 +88,7 @@ pub struct ScatterChart {
   props: ChartProps,
 }
 
+#[lurq_macros::dynamic_component]
 impl ScatterChart {
   /// A chart of `series`, each of points by an x and a y.
   pub fn new(series: impl IntoIterator<Item = ChartSeries>) -> Self {

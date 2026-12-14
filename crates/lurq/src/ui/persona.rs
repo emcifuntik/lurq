@@ -21,7 +21,7 @@ use crate::{
 pub type PersonaSize = AvatarSize;
 
 /// The parts of a persona a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PersonaPart {
   /// The avatar and the text, side by side.
   Root,
@@ -44,7 +44,7 @@ names!(PersonaPart {
 });
 
 /// The states of a persona a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PersonaState {
   /// It has a line under its name.
   Description,
@@ -95,6 +95,7 @@ pub struct Persona {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Persona {
   /// The persona of `name`: the avatar of the name, and the name beside it.
   pub fn new(name: &str) -> Self {

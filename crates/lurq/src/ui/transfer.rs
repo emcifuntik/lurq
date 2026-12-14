@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// The parts of a transfer a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TransferPart {
   /// The two lists and the buttons between them: the room between them.
   Root,
@@ -67,7 +67,7 @@ names!(TransferPart {
 });
 
 /// The states of a transfer a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TransferState {
   /// It takes no input.
   Disabled,

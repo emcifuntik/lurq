@@ -42,7 +42,7 @@ pub const PICTURE_SMALLEST_UP_TO: f32 = 40.0;
 const WIDE: f32 = 16.0 / 9.0;
 
 /// The forms of a picture, by the room it has: what it keeps of what lies over it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PictureSize {
   /// As small as an avatar, 40 wide and under: the picture, or a glyph where there is none.
   Xs,
@@ -102,7 +102,7 @@ impl PictureSize {
 }
 
 /// How a picture's pixels fill its box.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PictureFit {
   /// As small as fills the box, at its own ratio: what does not fit is cut.
   #[default]
@@ -116,7 +116,7 @@ pub enum PictureFit {
 }
 
 /// The shape of a picture's box.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PictureShape {
   /// The corners of a surface.
   #[default]
@@ -126,7 +126,7 @@ pub enum PictureShape {
 }
 
 /// What a picture's box shows while its pixels are on their way.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, lurq_macros::DynEnum)]
 pub enum PicturePlaceholder {
   /// The skeleton's sheen over the box.
   #[default]
@@ -176,7 +176,7 @@ const BLUR: f32 = 24.0;
 const BLUR_OVERDRAW: f32 = 1.25;
 
 /// The parts of a picture a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PicturePart {
   /// The picture with its caption under it: a figure. Its gap is between the two.
   Figure,
@@ -286,7 +286,7 @@ names!(PicturePart {
 });
 
 /// The forms of a picture as a whole.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, lurq_macros::DynEnum)]
 pub enum PictureVariant {
   /// For a pointer: the bar comes in under it, with its buttons.
   #[default]
@@ -303,7 +303,7 @@ names!(PictureVariant {
 });
 
 /// The states of a picture a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PictureState {
   /// It is the box alone: no fill, no corners, no line around it.
   Bare,
@@ -506,6 +506,7 @@ pub struct Picture {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Picture {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does

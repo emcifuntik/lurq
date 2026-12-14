@@ -35,7 +35,7 @@ use crate::{
 };
 
 /// The parts of a splitter a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SplitterPart {
   /// The splitter: its panes and the dividers between them.
   Root,
@@ -67,7 +67,7 @@ names!(SplitterPart {
 
 /// The states of a splitter a recipe styles, besides what the pointer and the
 /// keyboard do to its dividers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SplitterState {
   /// Its panes are side by side, its dividers stand between them.
   Horizontal,
@@ -137,6 +137,7 @@ pub struct SplitterPane {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl SplitterPane {
   /// A pane holding `content`, laid out in its whole width from its top: content with a height of
   /// `Dimension::Pct(100.0)` fills it. A pane given no size takes what the others leave.
@@ -342,6 +343,7 @@ pub struct Splitter {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Splitter {
   /// A splitter of panes side by side: [`Splitter::orientation`] lays them one over the other.
   pub fn new() -> Self {

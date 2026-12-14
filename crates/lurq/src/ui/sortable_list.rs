@@ -39,7 +39,7 @@ const DRAG_START: f32 = 4.0;
 pub const SORTABLE_LIST_TILT: f32 = -2.0;
 
 /// The parts of a sortable list a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SortableListPart {
   /// The rows, one under the other: the room between them.
   Root,
@@ -87,7 +87,7 @@ names!(SortableListPart {
 });
 
 /// The states of a sortable list a recipe styles, besides what the pointer and the keyboard do to its rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SortableListState {
   /// Of a row: it is selected.
   Selected,

@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// What a summary of a column of numbers is: the grid computes it from the rows it sums up.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SummaryKind {
   /// The numbers added up.
   Sum,

@@ -151,7 +151,7 @@ fn described(control: Element, description: Arc<str>) -> Element {
 type Unfinished = Box<dyn FnOnce(&InField, Option<&mut Ctx>) -> Element>;
 
 /// The parts of a field a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FieldPart {
   /// The field: its label, its control and its description, one under another, or the label beside the rest.
   Root,
@@ -186,7 +186,7 @@ names!(FieldPart {
 });
 
 /// The states of a field a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FieldState {
   /// What its control holds is wrong: its description says so in the destructive color.
   Invalid,
@@ -283,6 +283,7 @@ pub struct Field {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Field {
   /// A field called `label` that holds `control`, which the field finishes: see [`FieldControl`]. An element of
   /// the engine's goes in with `.into()`. A field with an empty label draws none above its control, and gives the

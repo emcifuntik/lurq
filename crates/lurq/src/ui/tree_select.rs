@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// The parts of a tree select a recipe styles. Those it shares with a select have their names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TreeSelectPart {
   /// The box that is pressed and focused, and that the tree opens under: its size, its edge, its fill, its ring,
   /// and the type of what it says. Its gap is the room between what it says and the chevron.

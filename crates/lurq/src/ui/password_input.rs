@@ -28,7 +28,7 @@ use crate::{
 
 /// The parts of a password input a recipe styles. The box, its text and its placeholder are an
 /// [`Input`]'s, styled by the theme's recipe for an input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PasswordInputPart {
   /// The input, and the meter and what it says under it.
   Root,
@@ -57,7 +57,7 @@ names!(PasswordInputPart {
 });
 
 /// The states of a password input a recipe styles, besides an input's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PasswordInputState {
   /// The password is shown as it is typed.
   Revealed,
@@ -78,7 +78,7 @@ names!(PasswordInputState {
 });
 
 /// How strong the app judges a password to be: what the meter under the input shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PasswordStrength {
   /// One bar in the destructive color.
   Weak,
@@ -176,6 +176,7 @@ pub struct PasswordInput {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl PasswordInput {
   /// A password input bound to `value`: what is typed is set on it.
   pub fn new(value: Signal<String>) -> Self {

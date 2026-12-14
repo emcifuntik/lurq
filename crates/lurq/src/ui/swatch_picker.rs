@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// The parts of a swatch picker a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SwatchPickerPart {
   /// The panel: its fill, its edge, its corners, its shadow, its padding, and the room between its rows.
   Root,
@@ -40,7 +40,7 @@ names!(SwatchPickerPart {
 
 /// The states of a swatch picker a recipe styles, besides what the pointer and the keyboard do to its swatches. A
 /// swatch's own (`Selected`, `Disabled`) are [`ColorSwatchState`]'s, resolved on the swatch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SwatchPickerState {
   /// It is a panel of its own: a fill, an edge, a shadow, the padding. Out of it, the bare grid, to stand in a
   /// popover or a picker that frames it.

@@ -37,7 +37,7 @@ use crate::{
 };
 
 /// The parts of a listbox a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ListboxPart {
   /// The box: its fill, its edge, its corners, its width, and the most it is high, past which its options scroll.
   Root,
@@ -75,7 +75,7 @@ names!(ListboxPart {
 });
 
 /// The states of a listbox a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ListboxState {
   /// Of an option: it is chosen, or one of those chosen.
   Chosen,

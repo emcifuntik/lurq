@@ -31,7 +31,7 @@ use crate::{
 };
 
 /// The parts of a path field a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PathFieldPart {
   /// The field and its button, side by side: its width, and the room between the two.
   Root,
@@ -54,7 +54,7 @@ names!(PathFieldPart {
 });
 
 /// The states of a path field a recipe styles: an input's, which it shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PathFieldState {
   /// What it holds is wrong.
   Invalid,
@@ -83,7 +83,7 @@ names!(PathFieldState {
 pub type PathFieldSize = TextBoxSize;
 
 /// What a path field's path is the path of, and so what the system's dialog chooses when its button opens one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PathKind {
   /// A folder that is there.
   #[default]
@@ -154,6 +154,7 @@ pub struct PathField {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl PathField {
   /// A path field bound to `value`: it shows the path the signal holds, and what is typed or chosen is set on it.
   pub fn new(value: Signal<String>) -> Self {

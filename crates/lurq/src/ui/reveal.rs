@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The parts of a reveal a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RevealPart {
   /// What opens and closes: of no height while closed, of its content's while open, with a transition of its height
   /// between the two in the base time; it clips what it holds on the way.
@@ -35,7 +35,7 @@ names!(RevealPart {
 });
 
 /// The states of a reveal a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RevealState {
   /// It is open: its height is its content's.
   Open,
@@ -72,6 +72,7 @@ pub struct Reveal {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Reveal {
   /// `content`, shown where `open` is, and closed over otherwise.
   pub fn new(open: bool, content: impl Into<Element>) -> Self {

@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The parts of an input a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InputPart {
   /// The place the input takes: its width, and the room between its icon and its text.
   Root,
@@ -54,7 +54,7 @@ pub type InputSize = TextBoxSize;
 
 /// The states of an input a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InputState {
   /// What it holds is wrong: its edge is in the destructive color.
   Invalid,
@@ -132,6 +132,7 @@ pub struct Input {
 /// What hears Enter in a box: what it holds.
 pub(crate) type SubmitHandler = Arc<dyn Fn(&str) + Send + Sync>;
 
+#[lurq_macros::dynamic_component]
 impl Input {
   /// An input bound to `value`: it shows what the signal holds, and what is typed is set on it.
   pub fn new(value: Signal<String>) -> Self {

@@ -58,7 +58,6 @@ from_arg! {
       _ => Err(error),
     }
   };
-  Vec<Arc<str>> => DynType::Strings, |arg| arg.strings();
   Color => DynType::Color, |arg| arg.color();
   BackgroundColor => DynType::Color, |arg| arg.color().map(BackgroundColor::from);
   TextColor => DynType::Color, |arg| arg.color().map(TextColor::from);
@@ -73,6 +72,40 @@ from_arg! {
   CursorIcon => DynType::Enum(&super::modifiers::CURSOR_NAMES), |arg| arg.cursor();
   Alignment => DynType::Enum(&super::modifiers::ALIGNMENT_NAMES), |arg| arg.one_of(&super::modifiers::ALIGNMENTS);
   ElementRef => DynType::Ref, |arg| arg.element_ref();
+}
+
+impl FromDyn for crate::app::theme::RoleName {
+  const TY: DynType = DynType::String;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    arg.string().map(|name| crate::app::theme::RoleName::from(&*name))
+  }
+}
+
+impl FromDyn for crate::node::Element {
+  const TY: DynType = DynType::Element;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    arg.element()
+  }
+}
+
+/// A list of values, each read by its own type: a single value is a list of one, nothing an empty list.
+impl<T: FromDyn> FromDyn for Vec<T> {
+  const TY: DynType = DynType::List(&T::TY);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let name = arg.name().to_owned();
+    match arg.into_value() {
+      DynValue::Array(items) => items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| T::from_dyn(Arg::new(format!("{name}[{index}]"), item)))
+        .collect(),
+      DynValue::Null => Ok(Vec::new()),
+      value => T::from_dyn(Arg::new(name, value)).map(|item| vec![item]),
+    }
+  }
 }
 
 impl<T: FromDyn> FromDyn for Option<T> {
@@ -383,25 +416,6 @@ mod structs {
     };
   }
 
-  impl FromDyn for Vec<f32> {
-    const TY: DynType = DynType::Point;
-
-    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
-      let error = arg.error("a number or a list of numbers");
-      match arg.into_value() {
-        DynValue::Number(value) => Ok(vec![value as f32]),
-        DynValue::Array(items) => items
-          .into_iter()
-          .map(|item| match item {
-            DynValue::Number(value) => Ok(value as f32),
-            _ => Err(error.clone()),
-          })
-          .collect(),
-        _ => Err(error),
-      }
-    }
-  }
-
   struct_from_dyn!(Sticky, "a map of top, right, bottom, left", Sticky::default(), {
     "top": f32 => |sticky, at| Sticky { top: Some(at), ..sticky },
     "right": f32 => |sticky, at| Sticky { right: Some(at), ..sticky },
@@ -603,23 +617,6 @@ mod gradients {
     }
   }
 
-  impl FromDyn for Vec<GradientStop> {
-    const TY: DynType = DynType::Strings;
-
-    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
-      let error = arg.error("a list of colors, or of [color, position]");
-      let name = arg.name().to_owned();
-      match arg.into_value() {
-        DynValue::Array(items) => items
-          .into_iter()
-          .enumerate()
-          .map(|(index, item)| GradientStop::from_dyn(Arg::new(format!("{name}[{index}]"), item)))
-          .collect(),
-        _ => Err(error),
-      }
-    }
-  }
-
   impl FromDyn for Gradient {
     const TY: DynType = DynType::Struct(&[
       ("kind", DynType::Enum(&["linear", "radial", "conic"])),
@@ -647,6 +644,228 @@ mod gradients {
         );
       }
       Ok(gradient)
+    }
+  }
+}
+
+mod ui_types {
+  use std::time::Duration;
+
+  use super::*;
+  use crate::{
+    app::{
+      ctx::{CollisionStrategy, Placement},
+      theme::{ControlSize, Density, IconSize, MotionDuration},
+    },
+    core::Signal,
+    dynamic::{DynSignal, ValueKind},
+    ui::{IconChoice, Length, TransitionDuration},
+  };
+
+  enum_from_dyn! {
+    ControlSize { "sm" => ControlSize::Sm, "md" => ControlSize::Md, "lg" => ControlSize::Lg }
+    IconSize { "xs" => IconSize::Xs, "sm" => IconSize::Sm, "md" => IconSize::Md, "lg" => IconSize::Lg, "xl" => IconSize::Xl }
+    Density { "compact" => Density::Compact, "default" => Density::Default, "comfortable" => Density::Comfortable,
+      "touch" => Density::Touch }
+    MotionDuration { "fast" => MotionDuration::Fast, "base" => MotionDuration::Base, "slow" => MotionDuration::Slow,
+      "slower" => MotionDuration::Slower }
+    CollisionStrategy { "none" => CollisionStrategy::None, "clamp" => CollisionStrategy::Clamp,
+      "flip" => CollisionStrategy::Flip, "flip_then_clamp" => CollisionStrategy::FlipThenClamp }
+    Placement { "top_start" => Placement::TopStart, "top" => Placement::Top, "top_end" => Placement::TopEnd,
+      "bottom_start" => Placement::BottomStart, "bottom" => Placement::Bottom, "bottom_end" => Placement::BottomEnd,
+      "left_start" => Placement::LeftStart, "left" => Placement::Left, "left_end" => Placement::LeftEnd,
+      "right_start" => Placement::RightStart, "right" => Placement::Right, "right_end" => Placement::RightEnd }
+  }
+
+  /// Milliseconds.
+  impl FromDyn for Duration {
+    const TY: DynType = DynType::Number;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      arg.number().map(|ms| Duration::from_secs_f64(ms.max(0.0) / 1000.0))
+    }
+  }
+
+  /// Pixels, `"fill"`, `"auto"`, or a size of the theme: `"control_md"`, `"density_compact"`, `"icon_sm"`.
+  impl FromDyn for Length {
+    const TY: DynType = DynType::Length;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      if let DynValue::Number(px) = arg.value() {
+        return Ok(Length::Px(*px as f32));
+      }
+      let error = arg.error("pixels, \"fill\", \"auto\", or control_*, density_*, icon_* of the theme");
+      let name = arg.string()?;
+      let role = |prefix: &str| {
+        name
+          .strip_prefix(prefix)
+          .map(|role| Arg::new("length", DynValue::string(role)))
+      };
+      Ok(match &*name {
+        "fill" => Length::Fill,
+        "auto" => Length::Auto,
+        _ => {
+          if let Some(role) = role("control_") {
+            Length::Control(ControlSize::from_dyn(role).map_err(|_| error.clone())?)
+          } else if let Some(role) = role("density_") {
+            Length::Density(Density::from_dyn(role).map_err(|_| error.clone())?)
+          } else if let Some(role) = role("icon_") {
+            Length::Icon(IconSize::from_dyn(role).map_err(|_| error.clone())?)
+          } else {
+            return Err(error);
+          }
+        }
+      })
+    }
+  }
+
+  /// An icon by its name; nothing is no icon.
+  impl FromDyn for IconChoice {
+    const TY: DynType = DynType::String;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      match arg.value() {
+        DynValue::Bool(false) | DynValue::Null => Ok(IconChoice(None)),
+        _ => crate::app::theme::RoleName::from_dyn(arg).map(|name| IconChoice(Some(name))),
+      }
+    }
+  }
+
+  /// Milliseconds, or a duration of the theme by name.
+  impl FromDyn for TransitionDuration {
+    const TY: DynType = DynType::Number;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      if let DynValue::String(_) = arg.value() {
+        return MotionDuration::from_dyn(arg).map(TransitionDuration::Role);
+      }
+      Duration::from_dyn(arg).map(TransitionDuration::Set)
+    }
+  }
+
+  macro_rules! signal_from_dyn {
+    ($($ty:ty => $kind:ident, $value:ident);*) => {$(
+      /// The signal a binding shares: the same one, set by both sides.
+      impl FromDyn for Signal<$ty> {
+        const TY: DynType = DynType::Value(ValueKind::$value);
+
+        fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+          let error = arg.error(concat!("a signal of ", stringify!($ty)));
+          match arg.into_value() {
+            DynValue::Signal(DynSignal::$kind(signal)) => Ok(signal),
+            _ => Err(error),
+          }
+        }
+      }
+    )*};
+  }
+
+  signal_from_dyn!(bool => Flag, Flag; f64 => Number, Number; String => Text, Text);
+}
+
+/// Signals of the kinds a binding has not, mirrored both ways from one it has: a number's as an `f32`'s or an
+/// index's. One mirror for each signal while it is held, so a render that gives the same signal gives the same one.
+mod mirrors {
+  use std::{any::Any, cell::RefCell, collections::HashMap};
+
+  use super::*;
+  use crate::{
+    core::{Signal, signal::SignalValue},
+    dynamic::{DynSignal, ValueKind},
+  };
+
+  thread_local! {
+    static MIRRORS: RefCell<HashMap<(usize, &'static str), Box<dyn Any>>> = RefCell::new(HashMap::new());
+  }
+
+  fn mirror<A, B>(source: Signal<A>, kind: &'static str, to: fn(&A) -> B, from: fn(&B) -> A) -> Signal<B>
+  where
+    A: SignalValue + Clone + PartialEq + Send + Sync + 'static,
+    B: SignalValue + Clone + PartialEq + Send + Sync + 'static,
+  {
+    let key = (source.id(), kind);
+    let held = MIRRORS.with(|mirrors| {
+      mirrors
+        .borrow()
+        .get(&key)
+        .and_then(|held| held.downcast_ref::<crate::core::signal::WeakSignal<B>>())
+        .and_then(crate::core::signal::WeakSignal::upgrade)
+    });
+    if let Some(held) = held {
+      return held;
+    }
+    let target = Signal::new(to(&source.get_untracked()));
+    let weak = target.downgrade();
+    // Held as long as each signal is: the source's tells a target that may be gone, the target's keeps the source.
+    std::mem::forget(source.subscribe(move |value| {
+      if let Some(target) = weak.upgrade() {
+        let mirrored = to(value);
+        if target.get_untracked() != mirrored {
+          target.set(mirrored);
+        }
+      }
+    }));
+    let back = source.clone();
+    std::mem::forget(target.subscribe(move |value| {
+      if to(&back.get_untracked()) != *value {
+        back.set(from(value));
+      }
+    }));
+    MIRRORS.with(|mirrors| {
+      let mut mirrors = mirrors.borrow_mut();
+      mirrors.retain(|_, held| {
+        held
+          .downcast_ref::<crate::core::signal::WeakSignal<B>>()
+          .is_none_or(|held| held.upgrade().is_some())
+      });
+      mirrors.insert(key, Box::new(target.downgrade()));
+    });
+    target
+  }
+
+  fn number(arg: Arg, expected: &str) -> Result<Signal<f64>, DynError> {
+    let error = arg.error(expected);
+    match arg.into_value() {
+      DynValue::Signal(DynSignal::Number(signal)) => Ok(signal),
+      _ => Err(error),
+    }
+  }
+
+  impl FromDyn for Signal<f32> {
+    const TY: DynType = DynType::Value(ValueKind::Number);
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      let source = number(arg, "a signal of a number")?;
+      Ok(mirror(source, "f32", |value| *value as f32, |value| f64::from(*value)))
+    }
+  }
+
+  impl FromDyn for Signal<usize> {
+    const TY: DynType = DynType::Value(ValueKind::Number);
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      let source = number(arg, "a signal of a whole number")?;
+      Ok(mirror(
+        source,
+        "usize",
+        |value| value.max(0.0) as usize,
+        |value| *value as f64,
+      ))
+    }
+  }
+
+  /// A signal of a number, `-1` (or any number below 0) for none.
+  impl FromDyn for Signal<Option<usize>> {
+    const TY: DynType = DynType::Value(ValueKind::Number);
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      let source = number(arg, "a signal of a whole number, -1 for none")?;
+      Ok(mirror(
+        source,
+        "option_usize",
+        |value| (*value >= 0.0).then_some(*value as usize),
+        |value| value.map_or(-1.0, |value| value as f64),
+      ))
     }
   }
 }

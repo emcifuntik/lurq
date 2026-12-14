@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a calendar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalendarPart {
   /// The panel: its fill, its edge, its corners, its padding, and the room between the headings and the days.
   Root,
@@ -75,7 +75,7 @@ names!(CalendarPart {
 
 /// The states of a calendar a recipe styles, besides what the pointer and the keyboard do to it. The calendar is in
 /// `Disabled` and `Bare`; a day is in the others that are its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalendarState {
   /// The calendar takes no input.
   Disabled,
@@ -121,7 +121,7 @@ names!(CalendarState {
 });
 
 /// How a calendar's heading is laid out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalendarHeading {
   /// The month between the button before and the button after, as the design draws it.
   #[default]
@@ -132,7 +132,7 @@ pub enum CalendarHeading {
 }
 
 /// Where a calendar's keys are read.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalendarKeys {
   /// The days are one stop of Tab, and the keys move the focus from day to day.
   #[default]
@@ -242,6 +242,7 @@ pub struct DateMemory {
   pub(crate) seen: Arc<Mutex<Option<String>>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl DateMemory {
   pub fn new() -> Self {
     Self {
