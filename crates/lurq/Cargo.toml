@@ -1,6 +1,6 @@
 [package]
 name = "lurq"
-version = "0.82.0"
+version = "0.83.0"
 edition = "2024"
 description = "A Rust UI toolkit with typed components, retained state, reactive signals, GPU rendering, and DevTools."
 license = "MIT"
@@ -185,7 +185,7 @@ inventory = { version = "0.3", optional = true }
 serde_json = { version = "1", optional = true, features = ["float_roundtrip"] }
 tokio = { version = "1.52.3", optional = true, features = ["rt", "rt-multi-thread", "sync"] }
 tracing.workspace = true
-lurq_macros = { version = "0.1.4", path = "../lurq_macros" }
+lurq_macros = { version = "0.1.5", path = "../lurq_macros" }
 
 # MCP server (feature `mcp`); all optional so the default build stays lean.
 rmcp = { version = "3.9", features = ["server", "transport-streamable-http-server"], optional = true }

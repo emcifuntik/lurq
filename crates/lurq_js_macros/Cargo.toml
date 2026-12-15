@@ -8,8 +8,7 @@ repository = "https://github.com/ivanzaida/lurq"
 homepage = "https://ivanzaida.github.io/lurq/"
 keywords = ["javascript", "quickjs", "lurq", "macros"]
 categories = ["development-tools::procedural-macro-helpers"]
-# Released with lurq_js (design/js-bindings.md, stage 5).
-publish = false
+documentation = "https://docs.rs/lurq_js_macros"
 
 [lib]
 proc-macro = true

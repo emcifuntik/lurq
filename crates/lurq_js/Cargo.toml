@@ -1,16 +1,21 @@
 [package]
 name = "lurq_js"
-version = "0.1.0"
+version = "0.83.0"
 edition = "2024"
+# oxc (the feature `compiler`) needs it.
+rust-version = "1.98"
 description = "JavaScript and TypeScript components for lurq, on QuickJS."
 license = "MIT"
 repository = "https://github.com/ivanzaida/lurq"
 homepage = "https://ivanzaida.github.io/lurq/"
+documentation = "https://docs.rs/lurq_js"
 readme = "README.md"
 keywords = ["ui", "javascript", "quickjs", "jsx", "lurq"]
 categories = ["gui"]
-# Not published before its first release (design/js-bindings.md, stage 5), from when it is versioned with lurq.
-publish = false
+# Versioned with lurq: each release of lurq_js is built against the lurq of its version.
+
+[package.metadata.docs.rs]
+features = ["fetch", "tokio", "svg", "markdown", "storage"]
 
 [features]
 default = ["compiler", "app", "image", "router", "form", "query"]
@@ -40,8 +45,8 @@ media = ["lurq/media"]
 tokio = ["dep:tokio", "lurq/tokio"]
 
 [dependencies]
-lurq = { path = "../lurq", default-features = false, features = ["dynamic"] }
-lurq_js_macros = { path = "../lurq_js_macros", version = "0.1.0" }
+lurq = { version = "=0.83.0", path = "../lurq", default-features = false, features = ["dynamic"] }
+lurq_js_macros = { version = "0.1.0", path = "../lurq_js_macros" }
 oxc = { version = "0.163", default-features = false, features = ["transformer", "codegen", "semantic"], optional = true }
 rquickjs = { version = "0.15", features = ["loader", "macro"] }
 tokio = { version = "1.52.3", optional = true, default-features = false, features = ["rt"] }

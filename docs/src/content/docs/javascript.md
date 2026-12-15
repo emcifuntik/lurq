@@ -17,7 +17,7 @@ runs again when a signal it read changes, as in Rust.
 
 ```toml
 [dependencies]
-lurq_js = { version = "0.1", features = ["fetch"] }
+lurq_js = { version = "0.83.0", features = ["fetch"] }
 ```
 
 Install the runtime once, then place a JS component wherever an element goes:
@@ -406,10 +406,10 @@ built:
 
 ```toml
 [dependencies]
-lurq_js = { version = "0.1", default-features = false, features = ["app", "image"] }
+lurq_js = { version = "0.83.0", default-features = false, features = ["app", "image"] }
 
 [build-dependencies]
-lurq_js = "0.1"
+lurq_js = "0.83.0"
 ```
 
 ```rust
