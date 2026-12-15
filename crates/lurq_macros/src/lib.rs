@@ -89,6 +89,12 @@ pub fn dynamic_setters(args: TokenStream, input: TokenStream) -> TokenStream {
   };
   let mut item = parse_macro_input!(input as syn::ItemImpl);
   let mut out = proc_macro2::TokenStream::new();
+  // A block without type parameters is one instance of itself.
+  let sets: Vec<Types> = if sets.is_empty() {
+    vec![Types(Vec::new())]
+  } else {
+    sets.into_iter().collect()
+  };
   for set in sets {
     let options = component::Options {
       concrete: set.0,

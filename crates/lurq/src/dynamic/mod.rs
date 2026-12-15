@@ -363,6 +363,8 @@ pub enum DynType {
   Source,
   /// A function called with the event, given as a map of the event's kind.
   Handler(EventKind),
+  /// An event of the kind, as a map: what a callback of more than one value is given beside its value.
+  Event(EventKind),
 }
 
 /// The kinds of event a handler is called with, and the maps they are given as.

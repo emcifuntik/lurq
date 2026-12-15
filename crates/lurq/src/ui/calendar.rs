@@ -383,6 +383,7 @@ pub struct Calendar<V: Picked = Date> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(V = Date, setters)]
 impl<V: Picked> Calendar<V> {
   pub(crate) fn with(selection: Selection) -> Self {
     Self {
@@ -818,6 +819,7 @@ impl<V: Picked> Calendar<V> {
   }
 }
 
+#[lurq_macros::dynamic_setters]
 impl Calendar<Date> {
   /// The other end of a range this calendar's date is one end of: a day the calendar marks, in the state
   /// [`CalendarState::OtherEnd`], tinted as the days inside a range are, while a person chooses this end. A range

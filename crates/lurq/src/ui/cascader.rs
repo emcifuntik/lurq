@@ -195,6 +195,7 @@ pub struct Cascader<T: 'static = (), V: ?Sized + 'static = T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Cascader<T, T> {
   /// A cascader of `items` bound to `value`: the path to its item is what the trigger says, and choosing another
   /// sets it.
@@ -223,6 +224,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Cascader<T, T> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = optional, name = "CascaderOptional", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Cascader<T, Option<T>> {
   /// A cascader bound to `value`, which may hold none: the trigger shows the placeholder while it is `None`, and
   /// choosing an option sets it to that option's value.
@@ -246,6 +248,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Cascader<T, Option<T>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = crate::dynamic::DynKey, V = crate::dynamic::DynKey; T = crate::dynamic::DynKey, V = Option<crate::dynamic::DynKey>)]
 impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Cascader<T, V> {
   fn of(
     items: impl IntoIterator<Item = TreeItem<T>>,

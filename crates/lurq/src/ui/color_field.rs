@@ -209,6 +209,7 @@ pub struct ColorField<V: FieldColor = Color> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl ColorField<Color> {
   /// A field bound to `value`: what it shows, and what is typed or chosen sets.
   pub fn new(value: Signal<Color>) -> Self {
@@ -217,6 +218,7 @@ impl ColorField<Color> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "ColorFieldOptional", setters)]
 impl ColorField<Option<Color>> {
   /// A field bound to `value`, which may hold no color: `None` shows the placeholder, and emptying the field makes it
   /// none.
@@ -226,6 +228,7 @@ impl ColorField<Option<Color>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = Color; V = Option<Color>)]
 impl<V: FieldColor> ColorField<V> {
   /// A field of the app's `value`, which the app holds: each change is told to `on_change`, and the field shows what
   /// the app answers with. Two built at the one place in the app's code, in a loop, are told apart by their `id` or

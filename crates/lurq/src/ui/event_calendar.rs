@@ -235,6 +235,7 @@ impl CalendarEvent<()> {
   }
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> CalendarEvent<T> {
   /// An event called `title` on `date`. `value` is what the calendar's [`EventCalendar::on_select`] is told when it
   /// is pressed: its id, the record it is of.
@@ -414,6 +415,7 @@ impl EventCalendar<()> {
   pub const MONTH_DAY_LEAST: f32 = 80.0;
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + Send + Sync + 'static> EventCalendar<T> {
   /// A calendar of `events` bound to `value`, the chosen day, which a press of a day sets. None is chosen to begin
   /// with where it holds none.

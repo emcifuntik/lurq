@@ -8,7 +8,7 @@
 use std::{fmt, str::FromStr};
 
 /// A day of the week.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, lurq_macros::DynEnum)]
 pub enum Weekday {
   Monday,
   Tuesday,

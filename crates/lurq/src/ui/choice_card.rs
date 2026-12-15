@@ -1058,6 +1058,7 @@ pub struct RadioCardGroup<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> RadioCardGroup<T> {
   fn of(
     selected: Option<T>,
@@ -1212,6 +1213,7 @@ pub struct CheckboxCardGroup<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxCardGroup<T> {
   fn of(checked: Vec<T>, bound: Option<Turn<T>>, cards: impl IntoIterator<Item = (T, CheckboxCard)>) -> Self {
     Self {

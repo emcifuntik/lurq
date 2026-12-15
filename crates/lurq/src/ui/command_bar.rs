@@ -88,6 +88,7 @@ pub struct CommandBarTab<T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> CommandBarTab<T> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -213,6 +214,7 @@ pub struct CommandBar<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> CommandBar<T> {
   fn of(selected: T, tabs: impl IntoIterator<Item = CommandBarTab<T>>, make_tabs: MakeTabs<T>) -> Self {
     Self {

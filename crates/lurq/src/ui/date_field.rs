@@ -1145,6 +1145,7 @@ pub struct DateField<V: FieldValue<Date> = Date> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl DateField<Date> {
   /// A field bound to `value`: it shows the signal's date, and a date typed whole is set on it.
   pub fn new(value: Signal<Date>) -> Self {
@@ -1165,6 +1166,7 @@ impl DateField<Date> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "DateFieldOptional", setters)]
 impl DateField<Option<Date>> {
   /// A field bound to `value`, which may hold no date: it is none while a segment is empty.
   pub fn optional(value: Signal<Option<Date>>) -> Self {
@@ -1184,6 +1186,7 @@ impl DateField<Option<Date>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = Date; V = Option<Date>)]
 impl<V: FieldValue<Date>> DateField<V> {
   segment_methods!(Date);
 

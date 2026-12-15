@@ -834,6 +834,7 @@ pub struct MonthPicker<V: FieldValue<YearMonth> = YearMonth> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl MonthPicker<YearMonth> {
   /// A picker bound to `value`, which a choice sets.
   pub fn new(value: Signal<YearMonth>) -> Self {
@@ -853,6 +854,7 @@ impl MonthPicker<YearMonth> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "MonthPickerOptional", setters)]
 impl MonthPicker<Option<YearMonth>> {
   /// A picker bound to `value`, which holds no month until one is chosen.
   pub fn optional(value: Signal<Option<YearMonth>>) -> Self {
@@ -875,6 +877,7 @@ impl MonthPicker<Option<YearMonth>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = YearMonth; V = Option<YearMonth>)]
 impl<V: FieldValue<YearMonth>> MonthPicker<V> {
   period_methods!(YearMonth);
 

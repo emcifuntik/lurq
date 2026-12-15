@@ -297,7 +297,13 @@ impl TimelineItem {
   }
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey, new = keyed)]
 impl<T> TimelineItem<T> {
+  /// An item titled `title` whose value is `value`: `TimelineItem::new(title).value(value)`, in one call.
+  pub fn keyed(value: T, title: &str) -> Self {
+    TimelineItem::new(title).value(value)
+  }
+
   /// The item with `value`, which a timeline's [`on_select`](Timeline::on_select) is told when it is pressed: the
   /// id of the event, of the commit, of the step.
   pub fn value<V>(self, value: V) -> TimelineItem<V> {
@@ -495,6 +501,7 @@ pub struct Timeline<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Send + Sync + 'static> Timeline<T> {
   /// The least width across which a mounted timeline keeps the two sides of [`TimelineAlign::Alternate`]: in less,
   /// they fold to one. Each side then has some 220 for its text.

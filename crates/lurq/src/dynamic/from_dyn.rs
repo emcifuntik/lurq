@@ -44,6 +44,7 @@ from_arg! {
   f32 => DynType::Number, |arg| arg.f32();
   f64 => DynType::Number, |arg| arg.number();
   i32 => DynType::Number, |arg| arg.whole().map(|value| value as i32);
+  u8 => DynType::Number, |arg| arg.whole().map(|value| value.clamp(0, 255) as u8);
   u32 => DynType::Number, |arg| arg.whole().map(|value| value.max(0) as u32);
   u64 => DynType::Number, |arg| arg.whole().map(|value| value.max(0) as u64);
   usize => DynType::Number, |arg| arg.whole().map(|value| value.max(0) as usize);
@@ -105,6 +106,15 @@ impl<T: FromDyn> FromDyn for Vec<T> {
       DynValue::Null => Ok(Vec::new()),
       value => T::from_dyn(Arg::new(name, value)).map(|item| vec![item]),
     }
+  }
+}
+
+/// A list, shared.
+impl<T: FromDyn> FromDyn for Arc<[T]> {
+  const TY: DynType = DynType::List(&T::TY);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    Vec::<T>::from_dyn(arg).map(Arc::from)
   }
 }
 
@@ -958,6 +968,81 @@ impl FromDyn for crate::core::DateRange {
 
   fn from_dyn(arg: Arg) -> Result<Self, DynError> {
     <(crate::core::Date, crate::core::Date)>::from_dyn(arg).map(|(start, end)| crate::core::DateRange::new(start, end))
+  }
+}
+
+/// What a check answers: nothing (or `true`) where it passes, why it does not as a string (or `false`).
+impl FromDyn for Result<(), String> {
+  const TY: DynType = DynType::String;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let error = arg.error("nothing where it passes, or why it does not as a string");
+    match arg.into_value() {
+      DynValue::Null | DynValue::Bool(true) => Ok(Ok(())),
+      DynValue::Bool(false) => Ok(Err(String::new())),
+      DynValue::String(why) => Ok(Err(why.to_string())),
+      _ => Err(error),
+    }
+  }
+}
+
+/// Rich text as its Markdown.
+#[cfg(feature = "markdown")]
+impl FromDyn for crate::components::RichText {
+  const TY: DynType = DynType::String;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    arg
+      .string()
+      .map(|text| crate::components::RichText::from_markdown(&text))
+  }
+}
+
+/// `HH:MM` or `HH:MM:SS`, in 24 hours.
+impl FromDyn for crate::core::Time {
+  const TY: DynType = DynType::String;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let error = arg.error("a time as HH:MM or HH:MM:SS");
+    let text = arg.string()?;
+    let parts: Vec<&str> = text.split(':').collect();
+    let number = |part: Option<&&str>| part.and_then(|part| part.parse::<u8>().ok());
+    let (Some(hour), Some(minute)) = (number(parts.first()), number(parts.get(1))) else {
+      return Err(error);
+    };
+    let second = if parts.len() > 2 { number(parts.get(2)) } else { Some(0) };
+    match (parts.len() <= 3, second) {
+      (true, Some(second)) => crate::core::Time::new(hour, minute, second).ok_or(error),
+      _ => Err(error),
+    }
+  }
+}
+
+/// `YYYY-MM`.
+impl FromDyn for crate::core::YearMonth {
+  const TY: DynType = DynType::String;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let error = arg.error("a month as YYYY-MM");
+    let text = arg.string()?;
+    let Some((year, month)) = text.rsplit_once('-') else {
+      return Err(error);
+    };
+    let (Ok(year), Ok(month)) = (year.parse::<i32>(), month.parse::<u8>()) else {
+      return Err(error);
+    };
+    crate::core::YearMonth::new(year, month).ok_or(error)
+  }
+}
+
+/// A combination as a person writes it: `Ctrl+Shift+P`, `Mod+K`.
+impl FromDyn for crate::app::Accelerator {
+  const TY: DynType = DynType::String;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let error = arg.error("a shortcut such as \"Ctrl+Shift+P\" or \"Mod+K\"");
+    let text = arg.string()?;
+    crate::app::Accelerator::parse(&text).ok_or(error)
   }
 }
 

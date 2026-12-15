@@ -156,6 +156,7 @@ pub struct ColumnView<T: 'static = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> ColumnView<T> {
   /// A column view of `items` bound to `path`: the items whose values the signal has, from the top down, are
   /// chosen, and choosing another sets it to the path that ends at that item.

@@ -162,6 +162,7 @@ pub struct TreeItem<T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> TreeItem<T> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -406,6 +407,7 @@ pub struct TreeView<T: 'static, M: RowSelection<T> = OneSelected> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> TreeView<T, OneSelected> {
   /// A tree of `items`, each with what it holds, of which one row is selected at most, bound to `selected`: a click
   /// or Space selects a row, and sets the signal. None is open until the app says.
@@ -435,6 +437,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> TreeView<T, OneSelected> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = multiple, name = "TreeViewMultiple", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> TreeView<T, ManySelected> {
   /// A tree of `items` of which any number of rows are selected, with Ctrl and Shift as a list of files has them,
   /// bound to `selected`. The last of it is where a range selected with Shift starts.
@@ -464,6 +467,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> TreeView<T, ManySelected> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = crate::dynamic::DynKey, M = OneSelected; T = crate::dynamic::DynKey, M = ManySelected)]
 impl<T: Clone + PartialEq + Send + Sync + 'static, M: RowSelection<T>> TreeView<T, M> {
   fn of(items: impl IntoIterator<Item = TreeItem<T>>) -> Self {
     Self {

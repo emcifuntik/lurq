@@ -156,6 +156,7 @@ pub struct Transfer<T: 'static = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Transfer<T> {
   /// A transfer of `items` bound to `value`: the items of its values are on the right, and a move sets it.
   pub fn new(value: Signal<Vec<T>>, items: impl IntoIterator<Item = impl Into<SelectOption<T>>>) -> Self

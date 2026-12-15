@@ -143,6 +143,15 @@ fn param_of(ty: &Type) -> Option<Param> {
                 _ => return None,
               },
               Type::Path(_) => item,
+              // Pairs of values: `(T, RadioCard)`, each side read by its type.
+              Type::Tuple(tuple) if tuple.elems.len() == 2 => {
+                let side = |ty: &Type| match param_of(ty)? {
+                  Param::Value { ty, .. } => Some(ty),
+                  _ => None,
+                };
+                let (first, second) = (side(&tuple.elems[0])?, side(&tuple.elems[1])?);
+                syn::parse_quote!((#first, #second))
+              }
               _ => return None,
             };
             return Some(Param::Value {
@@ -270,8 +279,8 @@ fn read(param: &Param, arg: &syn::Ident, value: &syn::Ident, prop: &str) -> (Tok
       let (answers, answer) = match ret {
         None => (quote!(true), quote!(let _ = answer;)),
         Some(ty) => (
-          quote!((&crate::dynamic::probe::Probe::<#ty>::new()).answers()),
-          quote!((&crate::dynamic::probe::Probe::<#ty>::new()).answer(answer, #prop)),
+          quote!((&&crate::dynamic::probe::Probe::<#ty>::new()).answers()),
+          quote!((&&crate::dynamic::probe::Probe::<#ty>::new()).answer(answer, #prop)),
         ),
       };
       let params = args.iter().zip(&names).map(|(ty, name)| quote!(#name: #ty));
@@ -399,9 +408,60 @@ fn substitute(ty: &Type, map: &[(syn::Ident, Type)]) -> Type {
   ty
 }
 
+thread_local! {
+  /// The trait each of the impl's type parameters is bound by, while a block is expanded: what `M::Value` is
+  /// qualified by (`<OneSelected as RowSelection<T>>::Value`) once `M` is given its type.
+  static BOUNDS: std::cell::RefCell<Vec<(syn::Ident, syn::Path)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The bounds of `generics`' type parameters, for `substitute` while `f` runs.
+fn with_bounds<R>(generics: &syn::Generics, f: impl FnOnce() -> R) -> R {
+  let mut bounds = Vec::new();
+  for param in &generics.params {
+    let syn::GenericParam::Type(param) = param else {
+      continue;
+    };
+    let first = param.bounds.iter().find_map(|bound| match bound {
+      TypeParamBound::Trait(bound) => Some(bound.path.clone()),
+      _ => None,
+    });
+    if let Some(path) = first {
+      bounds.push((param.ident.clone(), path));
+    }
+  }
+  let before = BOUNDS.with(|held| std::mem::replace(&mut *held.borrow_mut(), bounds));
+  let made = f();
+  BOUNDS.with(|held| *held.borrow_mut() = before);
+  made
+}
+
 fn substitute_in(ty: &mut Type, map: &[(syn::Ident, Type)]) {
   match ty {
     Type::Path(path) => {
+      if let Some(qself) = &mut path.qself {
+        substitute_in(&mut qself.ty, map);
+      }
+      // `M::Value`, `M` given a type: `<Given as Bound>::Value`.
+      if path.qself.is_none() && path.path.segments.len() >= 2 && path.path.segments[0].arguments.is_none() {
+        let first = path.path.segments[0].ident.clone();
+        let bound = BOUNDS.with(|held| {
+          held
+            .borrow()
+            .iter()
+            .find(|(ident, _)| *ident == first)
+            .map(|(_, bound)| bound.clone())
+        });
+        if let (Some(bound), Some((_, with))) = (bound, map.iter().find(|(ident, _)| *ident == first)) {
+          let mut bound_ty = Type::Path(syn::TypePath {
+            qself: None,
+            path: bound,
+          });
+          substitute_in(&mut bound_ty, map);
+          let rest: Vec<&syn::PathSegment> = path.path.segments.iter().skip(1).collect();
+          *ty = syn::parse_quote!(<#with as #bound_ty>::#(#rest)::*);
+          return;
+        }
+      }
       if path.qself.is_none() && path.path.segments.len() == 1 {
         if let Some((_, with)) = map.iter().find(|(ident, _)| path.path.is_ident(ident)) {
           *ty = with.clone();
@@ -558,7 +618,12 @@ pub struct Options {
   pub setters: bool,
 }
 
-pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<TokenStream> {
+pub fn expand(options: Options, item: ItemImpl, kind: Kind) -> syn::Result<TokenStream> {
+  let generics = item.generics.clone();
+  with_bounds(&generics, || expand_inner(options, item, kind))
+}
+
+fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<TokenStream> {
   let Options {
     name,
     skip,
@@ -899,7 +964,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
         /// The setters of this block a binding cannot give yet.
         #[doc(hidden)]
         pub(crate) fn dynamic_setters_left_out() -> ::std::vec::Vec<&'static str> {
-          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
           let mut left: ::std::vec::Vec<&'static str> = ::std::vec![#(#unread),*];
           #(#left_out)*
           left
@@ -907,7 +972,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
 
         #[doc(hidden)]
         pub(crate) fn dynamic_setter_props() -> &'static [crate::dynamic::Property] {
-          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
           static TABLE: ::std::sync::OnceLock<::std::vec::Vec<crate::dynamic::Property>> = ::std::sync::OnceLock::new();
           TABLE.get_or_init(|| {
             let mut table = ::std::vec::Vec::new();
@@ -922,7 +987,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
           mut component: Self,
           props: &mut crate::dynamic::DynProps,
         ) -> ::std::result::Result<Self, crate::dynamic::DynError> {
-          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
           #(#applies)*
           Ok(component)
         }
@@ -1011,7 +1076,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
         /// `None` where its `new` takes what lurq cannot read from a binding.
         #[doc(hidden)]
         pub(crate) fn dynamic_intrinsic() -> ::std::option::Option<crate::dynamic::Intrinsic> {
-          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
           let needed: ::std::vec::Vec<::std::option::Option<crate::dynamic::DynType>> = ::std::vec![#(#needed_tys),*];
           if !needed.iter().all(::std::option::Option::is_some) {
             return ::std::option::Option::None;
@@ -1056,7 +1121,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       /// The setters a binding cannot give yet: their types have no conversion.
       #[doc(hidden)]
       pub(crate) fn dynamic_left_out() -> ::std::vec::Vec<&'static str> {
-        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
         let mut left: ::std::vec::Vec<&'static str> = ::std::vec![#(#unread),*];
         #(#left_out)*
         #setters_left_out
@@ -1064,7 +1129,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       }
 
       pub(crate) fn dynamic_props() -> &'static [crate::dynamic::Property] {
-        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
         static TABLE: ::std::sync::OnceLock<::std::vec::Vec<crate::dynamic::Property>> = ::std::sync::OnceLock::new();
         TABLE.get_or_init(|| {
           let mut table = ::std::vec::Vec::new();
@@ -1078,7 +1143,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       pub(crate) fn dynamic_make(
         props: &mut crate::dynamic::DynProps,
       ) -> ::std::result::Result<Self, crate::dynamic::DynError> {
-        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
         #(#reads)*
         let mut component = Self::#constructor_ident(#(#passes),*);
         #(#applies)*

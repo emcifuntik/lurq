@@ -163,6 +163,7 @@ impl<K: Clone> Clone for Gallery<K> {
   }
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl Gallery<usize> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -193,6 +194,8 @@ impl Gallery<usize> {
   }
 }
 
+#[lurq_macros::dynamic_setters(K = usize)]
+#[lurq_macros::dynamic_component(K = crate::dynamic::DynKey, new = keyed, name = "GalleryKeyed")]
 impl<K: GalleryKey> Gallery<K> {
   /// A gallery of pictures, each with the key the app tells it by: what is chosen is a list of those keys.
   pub fn keyed(items: impl IntoIterator<Item = (K, Picture)>) -> Self {

@@ -223,6 +223,7 @@ impl<V: RatingValue> Rating<V> {
   }
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl Rating<f64> {
   /// A rating of the stars the signal holds, `0.0` for none; a press or a key sets the signal.
   pub fn new(stars: Signal<f64>) -> Self {
@@ -242,6 +243,7 @@ impl Rating<f64> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "RatingOptional", setters)]
 impl Rating<Option<f64>> {
   /// A rating of the stars the signal holds, none while it holds `None`: one that has not been given.
   pub fn optional(stars: Signal<Option<f64>>) -> Self {
@@ -255,6 +257,7 @@ impl Rating<Option<f64>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = f64; V = Option<f64>)]
 impl<V: RatingValue> Rating<V> {
   /// How many stars there are: 5 unless told.
   pub fn max(mut self, max: u32) -> Self {

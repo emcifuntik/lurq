@@ -50,6 +50,7 @@ to_dyn! {
   f64 => DynType::Number, |value| DynValue::Number(*value);
   f32 => DynType::Number, |value| DynValue::Number(f64::from(*value));
   usize => DynType::Number, |value| DynValue::Number(*value as f64);
+  u8 => DynType::Number, |value| DynValue::Number(f64::from(*value));
   u32 => DynType::Number, |value| DynValue::Number(f64::from(*value));
   u64 => DynType::Number, |value| DynValue::Number(*value as f64);
   i32 => DynType::Number, |value| DynValue::Number(f64::from(*value));
@@ -156,6 +157,25 @@ impl<R: FromDyn + Default> Answers<R> for Probe<R> {
   }
 }
 
+/// Reads what a binding's function answered as an `R` without a default: what nothing reads as where the answer does
+/// not fit (a check's pass).
+pub trait AnswersOrNothing<R> {
+  fn answers(&self) -> bool;
+  fn answer(&self, answer: DynValue, name: &str) -> R;
+}
+
+impl<R: FromDyn> AnswersOrNothing<R> for &Probe<R> {
+  fn answers(&self) -> bool {
+    true
+  }
+
+  fn answer(&self, answer: DynValue, name: &str) -> R {
+    R::from_dyn(Arg::new(name.to_owned(), answer))
+      .or_else(|_| R::from_dyn(Arg::new(name.to_owned(), DynValue::Null)))
+      .unwrap_or_else(|why| panic!("{name}: an answer of no default must read nothing: {why}"))
+  }
+}
+
 pub trait AnswersNot<R> {
   fn answers(&self) -> bool {
     false
@@ -166,13 +186,22 @@ pub trait AnswersNot<R> {
   }
 }
 
-impl<R> AnswersNot<R> for &Probe<R> {}
+impl<R> AnswersNot<R> for &&Probe<R> {}
 
 impl<T: ToDyn> ToDyn for [T] {
   const TY: DynType = DynType::List(&T::TY);
 
   fn to_dyn(&self) -> DynValue {
     DynValue::Array(self.iter().map(ToDyn::to_dyn).collect())
+  }
+}
+
+/// A press or a move of the pointer, as a mouse handler is given it.
+impl ToDyn for crate::app::events::MouseEvent {
+  const TY: DynType = DynType::Event(super::EventKind::Mouse);
+
+  fn to_dyn(&self) -> DynValue {
+    super::events::mouse(self)
   }
 }
 
@@ -204,6 +233,144 @@ impl ToDyn for crate::app::events::DragEvent {
       ("total_delta_y", number(self.total_delta_y)),
       ("outside_window", DynValue::Bool(self.outside_window)),
     ])
+  }
+}
+
+/// A link of Markdown: where it goes, its title and the words it shows.
+#[cfg(feature = "markdown")]
+impl ToDyn for crate::components::MarkdownLink {
+  const TY: DynType = DynType::Struct(&[
+    ("destination", DynType::String),
+    ("title", DynType::String),
+    ("text", DynType::String),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("destination", DynValue::string(self.destination())),
+      ("title", DynValue::string(self.title())),
+      ("text", DynValue::string(self.text())),
+    ])
+  }
+}
+
+/// A fenced block of Markdown: its code and the language its fence names.
+#[cfg(feature = "markdown")]
+impl ToDyn for crate::components::MarkdownCode<'_> {
+  const TY: DynType = DynType::Struct(&[("code", DynType::String), ("language", DynType::String)]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("code", DynValue::string(self.code)),
+      ("language", self.language.map_or(DynValue::Null, DynValue::string)),
+    ])
+  }
+}
+
+/// The block lurq would draw is Rust's: a function given it builds its own from the code (`MarkdownCode`).
+impl ToDyn for crate::ui::CodeBlock {
+  const TY: DynType = DynType::Struct(&[]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::Null
+  }
+}
+
+/// Where the caret is: its byte, the other end of the selection's, its line and its column, from 1.
+impl ToDyn for crate::components::CaretInfo {
+  const TY: DynType = DynType::Struct(&[
+    ("caret", DynType::Number),
+    ("anchor", DynType::Number),
+    ("line", DynType::Number),
+    ("column", DynType::Number),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("caret", self.selection.caret.to_dyn()),
+      ("anchor", self.selection.anchor.to_dyn()),
+      ("line", self.line.to_dyn()),
+      ("column", self.column.to_dyn()),
+    ])
+  }
+}
+
+/// A picture or a kept block in rich text: what it is, its byte, its source and its words.
+#[cfg(feature = "markdown")]
+impl ToDyn for crate::components::InlineObject {
+  const TY: DynType = DynType::Struct(&[
+    ("kind", <crate::components::InlineObjectKind as ToDyn>::TY),
+    ("at", DynType::Number),
+    ("source", DynType::String),
+    ("label", DynType::String),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("kind", self.kind.to_dyn()),
+      ("at", self.at.to_dyn()),
+      ("source", DynValue::String(self.source.clone())),
+      ("label", DynValue::String(self.label.clone())),
+    ])
+  }
+}
+
+/// A picture on the clipboard: its size, and its pixels (RGBA, a row after another) as bytes.
+impl ToDyn for crate::app::events::ClipboardImage {
+  const TY: DynType = DynType::Struct(&[
+    ("width", DynType::Number),
+    ("height", DynType::Number),
+    ("rgba", DynType::Source),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("width", self.width().to_dyn()),
+      ("height", self.height().to_dyn()),
+      (
+        "rgba",
+        DynValue::Source(crate::resources::Source::bytes(std::sync::Arc::<[u8]>::from(
+          self.rgba(),
+        ))),
+      ),
+    ])
+  }
+}
+
+/// Rich text as its Markdown, as it is read.
+#[cfg(feature = "markdown")]
+impl ToDyn for crate::components::RichText {
+  const TY: DynType = DynType::String;
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::string(self.to_markdown())
+  }
+}
+
+/// `HH:MM:SS`, as a time is read.
+impl ToDyn for crate::core::Time {
+  const TY: DynType = DynType::String;
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::string(format!("{:02}:{:02}:{:02}", self.hour(), self.minute(), self.second()))
+  }
+}
+
+/// `YYYY-MM`, as a month is read.
+impl ToDyn for crate::core::YearMonth {
+  const TY: DynType = DynType::String;
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::string(format!("{:04}-{:02}", self.year(), self.month()))
+  }
+}
+
+/// As it is written and read: `Ctrl+Shift+P`.
+impl ToDyn for crate::app::Accelerator {
+  const TY: DynType = DynType::String;
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::string(self.to_string())
   }
 }
 

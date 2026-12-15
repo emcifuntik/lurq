@@ -220,6 +220,7 @@ impl<V: ShortcutValue> ShortcutRecorder<V> {
   }
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl ShortcutRecorder<Accelerator> {
   /// A recorder of the shortcut the signal holds; a combination pressed sets it.
   pub fn new(shortcut: Signal<Accelerator>) -> Self {
@@ -236,6 +237,7 @@ impl ShortcutRecorder<Accelerator> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "ShortcutRecorderOptional", setters)]
 impl ShortcutRecorder<Option<Accelerator>> {
   /// A recorder of the shortcut the signal holds, none while it holds `None`; a combination pressed sets it, and
   /// Backspace or the cross empty it.
@@ -256,6 +258,7 @@ impl ShortcutRecorder<Option<Accelerator>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = Accelerator; V = Option<Accelerator>)]
 impl<V: ShortcutValue> ShortcutRecorder<V> {
   /// Called with the value a combination pressed and taken sets, or an emptying, after the signal it is bound to
   /// is set. Not for a combination that is already its shortcut, nor when the app sets the signal. A second handler

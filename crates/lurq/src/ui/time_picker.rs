@@ -156,6 +156,7 @@ pub struct TimePicker<V: FieldValue<Time> = Time> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl TimePicker<Time> {
   /// A picker bound to `value`: it shows the signal's time, and what is typed or chosen is set on it.
   pub fn new(value: Signal<Time>) -> Self {
@@ -168,6 +169,7 @@ impl TimePicker<Time> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "TimePickerOptional", setters)]
 impl TimePicker<Option<Time>> {
   /// A picker bound to `value`, which may hold no time: an emptied field holds none.
   pub fn optional(value: Signal<Option<Time>>) -> Self {
@@ -180,6 +182,7 @@ impl TimePicker<Option<Time>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = Time; V = Option<Time>)]
 impl<V: FieldValue<Time>> TimePicker<V> {
   fn with(value: Signal<V>, controlled: bool) -> Self {
     Self {
