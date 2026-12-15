@@ -1,12 +1,12 @@
 //! Stage 7 of design/js-bindings.md: `lurq.d.ts` and `jsx-runtime.d.ts` are written from lurq's tables and checked in at
 //! `crates/lurq_js/types`; `tsc --noEmit -p crates/lurq_js/examples` checks the examples against them in CI.
 
-#[cfg(all(feature = "media", feature = "svg", feature = "fetch"))]
+#[cfg(all(feature = "media", feature = "svg", feature = "fetch", feature = "markdown"))]
 const TYPES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/types");
 
 /// The typings describe lurq with every feature a binding reaches (a video's source is `media`'s): they are checked, and
 /// written, with those, as CI runs this.
-#[cfg(all(feature = "media", feature = "svg", feature = "fetch"))]
+#[cfg(all(feature = "media", feature = "svg", feature = "fetch", feature = "markdown"))]
 #[test]
 fn the_checked_in_typings_are_the_ones_lurq_writes() {
   let read = |file: &str| {
@@ -20,11 +20,19 @@ fn the_checked_in_typings_are_the_ones_lurq_writes() {
   // Where they part, to see in a CI log.
   let mut parted = String::new();
   for (file, (old, new)) in ["lurq.d.ts", "jsx-runtime.d.ts"].iter().zip(before.iter().zip(&after)) {
-    if let Some((line, (old, new))) = old.lines().zip(new.lines()).enumerate().find(|(_, (old, new))| old != new) {
-      parted.push_str(&format!("{file}:{}
+    if let Some((line, (old, new))) = old
+      .lines()
+      .zip(new.lines())
+      .enumerate()
+      .find(|(_, (old, new))| old != new)
+    {
+      parted.push_str(&format!(
+        "{file}:{}
   checked in: {old}
   written:    {new}
-", line + 1));
+",
+        line + 1
+      ));
     } else if old.lines().count() != new.lines().count() {
       parted.push_str(&format!(
         "{file}: {} lines checked in, {} written

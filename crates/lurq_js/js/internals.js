@@ -239,5 +239,8 @@
     return id
   }
 
-  return { makeEvent, shallowEqual, instantiate, identity }
+  // Whether a value is an element JSX described (`jsx-runtime.js` marks them).
+  const isElement = (value) => typeof value === "object" && value !== null && value[Symbol.for("lurq.element")] === true
+
+  return { makeEvent, shallowEqual, instantiate, identity, isElement }
 }

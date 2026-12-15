@@ -24,6 +24,8 @@ fetch = ["dep:ureq", "lurq/http"]
 image = ["lurq/image"]
 # SVG pictures (`<Picture src="logo.svg">`).
 svg = ["lurq/canvas"]
+# Markdown and rich text: `<Markdown>`, `<RichTextEditor>` (lurq's feature `markdown`).
+markdown = ["lurq/markdown"]
 # Videos and sounds played (`<VideoPlayer>`, `<Video>`, `<AudioPlayer>`); see lurq's feature `media`.
 media = ["lurq/media"]
 # Futures of the app's functions run on a Tokio runtime it gives (`Runtime::tokio`, `lurq_js::on_tokio`).

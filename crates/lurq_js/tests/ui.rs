@@ -37,6 +37,10 @@ fn show(source: &str) -> (App, Tree, Lines) {
     .console(move |_, text| seen.lock().unwrap().push(text.to_owned()))
     .install(&mut app);
   let mut tree = Tree::new();
+  // A window's room: what a table's rows are laid in.
+  tree.set_layout_constraints_override(Some(lurq::layout::Constraints::loose(lurq::layout::Size::new(
+    800.0, 600.0,
+  ))));
   tree.mount_root::<Root>(&mut app, ());
   tree.pass_headless(&mut app);
   tree.pass_headless(&mut app);
@@ -147,4 +151,92 @@ fn a_prop_the_component_has_not_is_named_with_it() {
     texts.iter().any(|text| text.contains("colour")),
     "the error box names the prop: {texts:?}"
   );
+}
+
+#[test]
+fn a_generic_component_takes_keys_and_a_signal_of_one() {
+  let (mut app, mut tree, _) = show(
+    r#"
+      import { Column, Tabs, Text } from "lurq"
+      export function Screen(ctx) {
+        const tab = ctx.signal("b")
+        return () => (
+          <Column>
+            <Tabs value={tab} tabs={[{ value: "a", label: "Alpha", id: "tab-a" }, { value: "b", label: "Beta" }]} />
+            <Text>{`tab ${tab.get()}`}</Text>
+          </Column>
+        )
+      }
+    "#,
+  );
+  let shown = texts(&tree);
+  no_error_box(&shown);
+  assert!(
+    shown.contains(&"Alpha".to_owned()) && shown.contains(&"tab b".to_owned()),
+    "{shown:?}"
+  );
+  click(&mut app, &mut tree, "tab-a");
+  tree.pass_headless(&mut app);
+  assert!(
+    texts(&tree).contains(&"tab a".to_owned()),
+    "the tabs set JS's signal: {:?}",
+    texts(&tree)
+  );
+}
+
+#[test]
+fn a_list_of_keys_a_nothing_and_a_date_bind_as_signals_of_data() {
+  let (_app, tree, _) = show(
+    r#"
+      import { Column, DateFieldOptional, ListboxMultiple, Text, TimePicker } from "lurq"
+      export function Screen(ctx) {
+        const picked = ctx.signal(["pear"])
+        const day = ctx.signal(null)
+        return () => (
+          <Column>
+            <ListboxMultiple values={picked} options={[{ value: "pear", label: "Pear" }, { value: 7, label: "Seven" }]} label="Fruit" />
+            <DateFieldOptional value={day} />
+            <TimePicker value="09:30" label="Time" />
+            <Text>{`picked ${picked.get().join(",")}`}</Text>
+          </Column>
+        )
+      }
+    "#,
+  );
+  let shown = texts(&tree);
+  no_error_box(&shown);
+  assert!(
+    shown.contains(&"Pear".to_owned()) && shown.contains(&"Seven".to_owned()),
+    "{shown:?}"
+  );
+  assert!(shown.contains(&"picked pear".to_owned()), "{shown:?}");
+}
+
+#[test]
+fn a_table_of_js_rows_draws_its_columns_by_their_functions() {
+  let (mut app, mut tree, _) = show(
+    r#"
+      import { Table, Text } from "lurq"
+      export function Screen() {
+        return (
+          <Table
+            label="Fruit"
+            columns={[
+              { id: "name", title: "Name", text: (row) => row.name },
+              { id: "n", title: "Count", cell: (row) => <Text>{`#${row.n}`}</Text>, sortKey: (row) => row.n },
+            ]}
+            rows={[{ name: "pear", n: 2 }, { name: "fig", n: 5 }]}
+          />
+        )
+      }
+    "#,
+  );
+  for _ in 0..3 {
+    tree.pass_headless(&mut app);
+  }
+  let shown = texts(&tree);
+  no_error_box(&shown);
+  for text in ["Name", "Count", "pear", "fig", "#2", "#5"] {
+    assert!(shown.iter().any(|written| written == text), "{text} in {shown:?}");
+  }
 }

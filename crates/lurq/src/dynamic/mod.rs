@@ -26,7 +26,7 @@ use std::{fmt, sync::Arc};
 pub use clock::{arm, thread_frame, thread_timeout, timer_now};
 #[doc(hidden)]
 pub(crate) use from_dyn::Fields;
-pub use from_dyn::FromDyn;
+pub use from_dyn::{FromDyn, mirror};
 pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
 pub use key::{DynKey, OrderedNumber};
 pub use modifiers::modifiers;
@@ -376,6 +376,8 @@ pub enum DynType {
   Props(PropsOf),
   /// A list of values of this type.
   List(&'static DynType),
+  /// A value of this type, or nothing.
+  Nullable(&'static DynType),
   /// What a picture, a video or a sound is read from: an address (`http://`, `https://`), a path of a file, or a
   /// source the binding made ([`DynValue::Source`]: bytes, a path it resolved, an address with headers).
   Source,

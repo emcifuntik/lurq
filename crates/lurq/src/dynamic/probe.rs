@@ -69,7 +69,7 @@ impl<T: ToDyn + ?Sized> ToDyn for &T {
 }
 
 impl<T: ToDyn> ToDyn for Option<T> {
-  const TY: DynType = T::TY;
+  const TY: DynType = DynType::Nullable(&T::TY);
 
   fn to_dyn(&self) -> DynValue {
     self.as_ref().map_or(DynValue::Null, ToDyn::to_dyn)
@@ -142,12 +142,15 @@ pub trait TellsNot<T> {
 impl<T> TellsNot<T> for &Probe<T> {}
 
 /// Reads what a binding's function answered as an `R`: its default where the answer does not fit.
+///
+/// The three answers are asked of `&&Probe<R>`: method lookup tries an impl for `&Probe` first (this one), then for
+/// `&&Probe` ([`AnswersOrNothing`]), then for `Probe` ([`AnswersNot`]).
 pub trait Answers<R> {
   fn answers(&self) -> bool;
   fn answer(&self, answer: DynValue, name: &str) -> R;
 }
 
-impl<R: FromDyn + Default> Answers<R> for Probe<R> {
+impl<R: FromDyn + Default> Answers<R> for &Probe<R> {
   fn answers(&self) -> bool {
     true
   }
@@ -164,7 +167,7 @@ pub trait AnswersOrNothing<R> {
   fn answer(&self, answer: DynValue, name: &str) -> R;
 }
 
-impl<R: FromDyn> AnswersOrNothing<R> for &Probe<R> {
+impl<R: FromDyn> AnswersOrNothing<R> for &&Probe<R> {
   fn answers(&self) -> bool {
     true
   }
@@ -229,7 +232,7 @@ pub trait AnswersNot<R> {
   }
 }
 
-impl<R> AnswersNot<R> for &&Probe<R> {}
+impl<R> AnswersNot<R> for Probe<R> {}
 
 impl<T: ToDyn> ToDyn for std::sync::Arc<[T]> {
   const TY: DynType = DynType::List(&T::TY);

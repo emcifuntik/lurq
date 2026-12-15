@@ -109,6 +109,23 @@ fn ts(ty: DynType, named: &mut Named) -> String {
       }
     }
     DynType::Ref => "ElementRef".into(),
+    DynType::Key => "string | number | boolean | null".into(),
+    DynType::Nullable(inner) => {
+      let inner = ts(*inner, named);
+      if inner.ends_with("| null") || inner == "any" {
+        inner
+      } else if inner.contains("=>") {
+        format!("({inner}) | null")
+      } else {
+        format!("{inner} | null")
+      }
+    }
+    DynType::Data => "any".into(),
+    DynType::Event(kind) => match kind {
+      EventKind::Mouse => "MouseEvent".into(),
+      EventKind::Key => "KeyEvent".into(),
+      _ => "any".into(),
+    },
     DynType::Options => "Option[]".into(),
     DynType::Handler(kind) => match kind {
       EventKind::Mouse => "(event: MouseEvent) => void".into(),

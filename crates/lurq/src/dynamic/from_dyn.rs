@@ -196,7 +196,7 @@ impl<T: FromDyn> FromDyn for Arc<[T]> {
 }
 
 impl<T: FromDyn> FromDyn for Option<T> {
-  const TY: DynType = T::TY;
+  const TY: DynType = DynType::Nullable(&T::TY);
 
   fn from_dyn(arg: Arg) -> Result<Self, DynError> {
     if matches!(arg.value(), DynValue::Null) {
@@ -849,11 +849,11 @@ mod mirrors {
 
   /// A signal of `B` that follows `source` and sets it back, one for each source and kind while it lives. A value
   /// one side cannot be read as leaves the other as it was.
-  fn mirror<A, B>(
+  pub(crate) fn mirror<A, B>(
     source: Signal<A>,
     kind: &'static str,
-    to: fn(&A) -> Option<B>,
-    from: fn(&B) -> Option<A>,
+    to: impl Fn(&A) -> Option<B> + Clone + Send + Sync + 'static,
+    from: impl Fn(&B) -> Option<A> + Send + Sync + 'static,
   ) -> Option<Signal<B>>
   where
     A: SignalValue + Clone + PartialEq + Send + Sync + 'static,
@@ -872,6 +872,7 @@ mod mirrors {
     }
     let target = Signal::new(to(&source.get_untracked())?);
     let weak = target.downgrade();
+    let back_to = to.clone();
     // Held as long as each signal is: the source's tells a target that may be gone, the target's keeps the source.
     std::mem::forget(source.subscribe(move |value| {
       if let Some(target) = weak.upgrade()
@@ -883,7 +884,7 @@ mod mirrors {
     }));
     let back = source.clone();
     std::mem::forget(target.subscribe(move |value| {
-      if to(&back.get_untracked()).as_ref() != Some(value)
+      if back_to(&back.get_untracked()).as_ref() != Some(value)
         && let Some(value) = from(value)
       {
         back.set(value);
@@ -969,6 +970,23 @@ mod mirrors {
       DynSignal::Value(signal) => mirror(signal.clone(), kind, any::<T>, to_any::<T>),
     }
   }
+}
+
+/// A signal of `B` that follows `source` and sets it back, one for each source and `kind` while it lives: what a
+/// binding mirrors a signal of its own values with (a JS value's as data). A value one side cannot be read as leaves
+/// the other as it was; `None` where the source's value now cannot.
+#[doc(hidden)]
+pub fn mirror<A, B>(
+  source: crate::core::Signal<A>,
+  kind: &'static str,
+  to: impl Fn(&A) -> Option<B> + Clone + Send + Sync + 'static,
+  from: impl Fn(&B) -> Option<A> + Send + Sync + 'static,
+) -> Option<crate::core::Signal<B>>
+where
+  A: crate::core::signal::SignalValue + Clone + PartialEq + Send + Sync + 'static,
+  B: crate::core::signal::SignalValue + Clone + PartialEq + Send + Sync + 'static,
+{
+  mirrors::mirror(source, kind, to, from)
 }
 
 /// A signal of a `T`: the one a binding shares (the same, or a mirror read and set by `T`'s conversions), or, given a

@@ -57,6 +57,13 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
     Some(DynType::Signal(inner)) => Some(*inner),
     other => other,
   };
+  // A value or nothing: nothing as it is, a value read as the type's.
+  if let Some(DynType::Nullable(inner)) = ty {
+    if value.is_null() || value.is_undefined() {
+      return Ok(DynValue::Null);
+    }
+    return to_dyn(engine, value, Some(*inner));
+  }
   if matches!(ty, Some(DynType::Source)) {
     return source(engine, value).map(DynValue::Source);
   }
@@ -78,11 +85,10 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
       SignalKind::Number(signal) => Ok(DynValue::Signal(DynSignal::Number(signal))),
       SignalKind::Text(signal) => Ok(DynValue::Signal(DynSignal::Text(signal))),
       SignalKind::Flag(signal) => Ok(DynValue::Signal(DynSignal::Flag(signal))),
-      SignalKind::Value(_) => Err(
-        "a signal of a JS value binds no control: a control takes a signal of a number, \
-                                   a string or a boolean"
-          .into(),
-      ),
+      // A signal of a list, a map or nothing: mirrored as data, read and set as the prop's type.
+      SignalKind::Value(signal) => Ok(DynValue::Signal(DynSignal::Value(crate::signals::data_mirror(
+        engine, signal, ty,
+      )))),
     };
   }
   if let Some(element) = crate::signals::element_ref_of(value) {
@@ -91,10 +97,26 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
   if let Some(function) = value.as_function() {
     // A function called with more than one value gets them as its arguments.
     let spread = matches!(ty, Some(DynType::Handler(EventKind::Values(values))) if values.len() > 1);
-    return Ok(DynValue::Callback(callback(engine, function, spread)));
+    // An event (a mouse's, a key's, a component's own fields) is given as one, and answered with what its handler
+    // asked of it; a value (a row, a date, a key) is given as it is, and answered with what the function returns.
+    let given = match ty {
+      Some(DynType::Handler(EventKind::Mouse | EventKind::Key | EventKind::Fields(_))) => Given::Event,
+      Some(DynType::Handler(_)) => Given::Value,
+      _ => Given::Either,
+    };
+    return Ok(DynValue::Callback(callback(engine, function, spread, given)));
   }
-  // An element JSX described, where a property takes one.
-  if matches!(ty, Some(DynType::Element)) && value.is_object() && !value.is_array() {
+  // An element JSX described, where a property takes one, or where nothing says what is expected (what a function
+  // returns: a table's cell).
+  let unknown = matches!(ty, None | Some(DynType::Data));
+  let marked = || {
+    unknown
+      && engine
+        .internal(value.ctx(), "isElement")
+        .call::<_, bool>((value.clone(),))
+        .unwrap_or(false)
+  };
+  if (matches!(ty, Some(DynType::Element)) || marked()) && value.is_object() && !value.is_array() {
     let element = crate::elements::element(engine, value.ctx(), value)?;
     return Ok(DynValue::Element(Box::new(element)));
   }
@@ -200,15 +222,31 @@ fn bytes_of(value: &Value<'_>) -> Option<Arc<[u8]>> {
 }
 
 /// A JS function as a callback lurq calls: it runs in this runtime, with the value as JS, and answers its result.
-fn callback(engine: &Engine, function: &Function<'_>, spread: bool) -> DynCallback {
+/// What a function of JS is given: an event, a value, or, untyped, an event where it is a map.
+#[derive(Clone, Copy, PartialEq)]
+enum Given {
+  Event,
+  Value,
+  Either,
+}
+
+fn callback(engine: &Engine, function: &Function<'_>, spread: bool, given: Given) -> DynCallback {
   let handle = engine.handles.save(function.clone().into_value());
   let owner = crate::owner::current();
   DynCallback::new(move |argument| {
-    crate::owner::within(owner.as_ref(), || call(&handle, owner.as_ref(), argument, spread))
+    crate::owner::within(owner.as_ref(), || {
+      call(&handle, owner.as_ref(), argument, spread, given)
+    })
   })
 }
 
-fn call(handle: &Handle, owner: Option<&crate::owner::Owner>, argument: DynValue, spread: bool) -> DynValue {
+fn call(
+  handle: &Handle,
+  owner: Option<&crate::owner::Owner>,
+  argument: DynValue,
+  spread: bool,
+  given: Given,
+) -> DynValue {
   let outcome = runtime::with_handle(handle, |engine, ctx| {
     let function = engine.handles.get(&ctx, handle);
     let Some(function) = function.as_function() else {
@@ -230,7 +268,11 @@ fn call(handle: &Handle, owner: Option<&crate::owner::Owner>, argument: DynValue
         }
       };
     }
-    let is_event = matches!(argument, DynValue::Map(_));
+    let is_event = match given {
+      Given::Event => true,
+      Given::Value => false,
+      Given::Either => matches!(argument, DynValue::Map(_)),
+    };
     let event = match if is_event {
       event(&ctx, engine, argument)
     } else {
@@ -298,6 +340,8 @@ pub(crate) fn from_dyn<'js>(ctx: &Ctx<'js>, value: DynValue) -> rquickjs::Result
     DynValue::Signal(DynSignal::Number(signal)) => crate::signals::to_js(ctx, SignalKind::Number(signal))?,
     DynValue::Signal(DynSignal::Text(signal)) => crate::signals::to_js(ctx, SignalKind::Text(signal))?,
     DynValue::Signal(DynSignal::Flag(signal)) => crate::signals::to_js(ctx, SignalKind::Flag(signal))?,
+    // What a signal of data holds now: JS's own signals are of its values.
+    DynValue::Signal(DynSignal::Value(signal)) => from_dyn(ctx, signal.get_untracked().value())?,
     DynValue::Callback(_) | DynValue::Element(_) | DynValue::Ref(_) | DynValue::Source(_) => {
       Value::new_undefined(ctx.clone())
     }

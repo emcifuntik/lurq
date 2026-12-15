@@ -210,6 +210,36 @@ pub(crate) fn of(value: &Value<'_>) -> Option<SignalKind> {
   Some(signal)
 }
 
+/// A signal of data that follows `signal` (a JS value: a list, a map, nothing) and sets it back: what a control bound
+/// to a list of keys or to nothing chosen is given. Read as `ty`, the type its prop takes.
+pub(crate) fn data_mirror(
+  engine: &crate::runtime::Engine,
+  signal: Signal<JsSlot>,
+  ty: Option<lurq::dynamic::DynType>,
+) -> Signal<lurq::dynamic::DynData> {
+  use lurq::dynamic::DynData;
+  let id = engine.id;
+  let read = move |slot: &JsSlot| -> Option<DynData> {
+    runtime::with_engine(id, |engine, ctx| {
+      crate::convert::to_dyn(engine, &slot.get(&ctx), ty)
+        .ok()
+        .and_then(|value| DynData::of(&value))
+    })
+    .ok()
+    .flatten()
+  };
+  let write = move |data: &DynData| -> Option<JsSlot> {
+    let data = data.clone();
+    runtime::with_engine(id, |_, ctx| {
+      crate::convert::from_dyn(&ctx, data.value()).ok().map(JsSlot::save)
+    })
+    .ok()
+    .flatten()
+  };
+  let initial = read(&signal.get_untracked());
+  lurq::dynamic::mirror(signal, "js data", read, write).unwrap_or_else(|| Signal::new(initial.unwrap_or(DynData::Null)))
+}
+
 /// A memo, as JS holds it: what `ctx.memo(f)` made.
 #[derive(Trace, JsLifetime)]
 #[rquickjs::class(rename = "Memo")]
