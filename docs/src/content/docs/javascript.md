@@ -191,7 +191,8 @@ lurq's own blocks are elements too:
 
 A value of Rust's that JS carries without reading it is made by `ctx`: `ctx.scrollState()` for `<ScrollArea
 scrollState>` and `<BackToTop scroll>`, `ctx.textInputController()` for `<TokenInput controller>`, and
-`ctx.linkFetcher(async (url) => ({ title, description, image }))` for `<LinkPreview sharedFetcher>`.
+`ctx.linkFetcher(async (url) => ({ title, description, image }))` for `<LinkPreview sharedFetcher>`, and
+`ctx.tokenizer((code) => [{ start, end, kind }])` for `<CodeBlock tokenizer>`, to color a language lurq does not know.
 
 ### Pictures, videos and sounds
 

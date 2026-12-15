@@ -116,6 +116,11 @@ declare module "lurq" {
     linkFetcher(
       fetch: (url: string) => Promise<{ title?: string; description?: string; site?: string; image?: string; icon?: string }>,
     ): Native<"link fetcher">
+    /**
+     * A tokenizer, made in create, given to `<CodeBlock tokenizer>`: `tokens(code)` answers each token's byte range
+     * and kind (`"keyword"`, `"comment"`, `"string"`), colored as the theme's code colors name them.
+     */
+    tokenizer(tokens: (code: string) => { start: number; end: number; kind: string }[]): Native<"tokenizer">
     /** A text input's controller, made in create: given to `<TokenInput controller>`. */
     textInputController(): Native<"text input controller">
     scrollIntoView(element: ElementRef): void
@@ -4549,6 +4554,8 @@ declare module "lurq" {
     code?: string
     /** The language of the code (`rust`, `toml`): whose tokenizer tells its words apart (`code::register_tokenizer` gives a language one), what the bar shows where the block has no title, and what tooling is told. A language with no tokenizer is plain text. */
     language?: string
+    /** Tells the tokens of this block's code apart with `tokenizer`, in place of its language's. Made once and cloned into each render, what it gave is kept and not asked again. */
+    tokenizer?: Native<"tokenizer">
     /** Styles the tokens named `name` (`"keyword"`, `"string.escape"`, `"function.macro"`) over the theme's code colors: a part of that name in the block's recipe. A token with no style of its own name takes its less particular name's (`keyword.control.rust`, `keyword.control`, `keyword`). */
     tokenStyle?: [string, PartStyleOptions]
     /** Draws its tokens in the colors of `scheme` in place of the theme's: a block that looks apart from the rest of the app's code, as a terminal's. `token_style` styles a name over it. */
@@ -5731,6 +5738,8 @@ declare module "lurq" {
     text?: string
     /** The language of the text (`rust`, `sql`): its words are told apart by the language's tokenizer and drawn in the theme's code colors, as in a code block. Plain where the language has no tokenizer. */
     language?: string
+    /** Tells the tokens of the text apart with `tokenizer`, in place of its language's. */
+    tokenizer?: Native<"tokenizer">
     /** Styles the tokens named `name` over the theme's code colors, as a code block's `token_style` does. */
     tokenStyle?: [string, PartStyleOptions]
     /** Puts it in a state the theme's recipe names, or takes it out. */
@@ -6849,6 +6858,8 @@ declare module "lurq" {
     nextLabel?: string
     /** The word before the number in the name of a page's button: "Page", of "Page 3", unless told otherwise. */
     pageLabel?: string
+    /** A select of how many to a page, after `label`, at the start: the pagination is then as wide as what holds it, with the select at one end and the pages at the other. The select is the app's, bound to its own signal; the pagination sizes its trigger. */
+    pageSize?: [string, SelectOptions]
     /** Called with the page of each press, after the signal is set. */
     onChange?: (value0: number) => any
     /** Puts the pagination in a state the theme's recipe names, or takes it out. */
@@ -10281,6 +10292,54 @@ declare module "lurq" {
     disabled?: boolean
     /** Whether the open list leaves the option out: what is typed in the list's search row (`Select::search`) does not match it. It is an option still: the field shows its label while it is chosen, and it keeps its place among the others, so the highlight and what is chosen stay on the options they were on. The arrow keys, Home, End and the letters typed pass over it, and a group none of whose options is shown has no label in the list. */
     hidden?: boolean
+  }
+  export interface SelectOptions {
+    /** What `Select` needs: its `value`. */
+    value?: (string | number | boolean | null) | Signal<string | number | boolean | null>
+    /** What `Select` needs: its `options`. */
+    options?: SelectOptionOptions | SelectOptionOptions[]
+    /** Whether the open list has a search row at its top: a text input that is typed in to filter a long list, the branches of a repository or the languages of an app. The row has the focus while the list is open and stays in place while the options scroll under it. What is typed leaves the options whose label contains it, or whose second line does (`SelectOption::detail`), without regard to case; a group keeps its label while one of its options is left, and the list says "No results" (`empty_text`) while none is. The first option left is highlighted; Down and Up move through those left, Enter chooses, Escape closes, and Tab closes and goes on. What was typed is taken away as the list closes. The row says "Search" in the app's locale while nothing is typed, or its `search_placeholder`. */
+    searchable?: boolean
+    /** What the search row of the open list says while nothing is typed, in place of the locale's "Search". A select given it is `searchable`. */
+    searchPlaceholder?: string
+    /** What the list of a `searchable` select says while what is typed leaves no option, in place of the locale's "No results". */
+    emptyText?: string
+    /** Refers to the text the chosen option's label is drawn in, once it is laid out: whether the last layout cut it (`ElementRef::text_cut`), for a tooltip of the app's own (`Tooltip::when_cut(&value)`). `value_tooltip_when_cut` reads it too where it is given. It is the text the engine's trigger draws: a theme's renderer that builds a trigger of its own draws none. */
+    valueRef?: ElementRef
+    /** Whether the chosen option is said whole in a tooltip while the field cuts its label, as `Tooltip::when_cut` says: a select narrower than its value, which ends in an ellipsis. The tooltip says the option's own tooltip words where it has them (`SelectOption::tooltip`, what the open list says of it), else its label. It shows only while the last layout cut the label, and not while the placeholder is shown. Off unless told, as `Button::tooltip_when_cut`. */
+    valueTooltipWhenCut?: boolean
+    /** Called with the new value when a person chooses an option: not when the app sets the signal, and not for the option chosen already. The handler takes the type of the value, `&Option<T>` of an `optional` one; a handler of another type does not compile: */
+    onChange?: (value0: string | number | boolean | null) => any
+    /** What the trigger says while no option is chosen. */
+    placeholder?: string
+    /** What the select is called, to what reads the tree. The field it is in shows its label. */
+    label?: string
+    /** A `SelectSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether what is chosen is wrong, or nothing is and something has to be. Of invalid, warning and valid, the first that is set is the one shown, as an input shows them. */
+    invalid?: boolean
+    /** Whether what is chosen is allowed with a caveat. */
+    warning?: boolean
+    /** Whether what is chosen was checked and is right. */
+    valid?: boolean
+    /** Whether what is chosen can be read and not changed: the list does not open. It keeps the focus and is read by what reads the tree; the trigger is on the muted fill in the border's color. */
+    readOnly?: boolean
+    /** Whether the select takes no input. */
+    disabled?: boolean
+    /** Whether the select is as wide as what holds it, in place of the design's 260. */
+    fullWidth?: boolean
+    /** Whether the list is as wide as its longest option, in place of as wide as its trigger: for a trigger that hugs the one value it shows, as a toolbar's control does. The panel's `min_width` still holds. */
+    fitOptions?: boolean
+    /** Puts the select in a state the theme's recipe names, or takes it out. `state(SelectState::Open, true)` draws the trigger as it is while the list is open, with the list closed: for a gallery or a test. */
+    state?: [string, boolean]
+    /** The name the select's value has in the form it is in: the label of the chosen option. */
+    name?: string
+    /** Styles one part of this select over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the select's node: what is pressed and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. The search row of a `searchable` one is typed in, and takes the focus while the list is open all the same: it gives it back to what had it as the list closes. */
+    focusable?: boolean
   }
   export interface SelectorOptions {
     /** Its `variant`. */

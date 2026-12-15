@@ -391,3 +391,49 @@ fn a_link_preview_shows_what_a_js_fetcher_tells_of_the_page() {
     "{shown:?}"
   );
 }
+
+#[test]
+fn a_code_block_is_colored_by_a_js_tokenizer() {
+  let (_app, tree, lines) = show(
+    r#"
+      import { CodeBlock } from "lurq"
+      export function Screen(ctx) {
+        const tokenizer = ctx.tokenizer((code) => {
+          console.log(`tokens of ${code}`)
+          const at = code.indexOf("let")
+          return at < 0 ? [] : [{ start: at, end: at + 3, kind: "keyword" }]
+        })
+        return () => <CodeBlock code="let x = 1" tokenizer={tokenizer} />
+      }
+    "#,
+  );
+  let shown = texts(&tree);
+  no_error_box(&shown);
+  assert!(
+    lines.lock().unwrap().iter().any(|line| line == "tokens of let x = 1"),
+    "{:?}",
+    lines.lock().unwrap()
+  );
+}
+
+#[test]
+fn a_pagination_takes_a_select_of_its_page_size() {
+  let (_app, tree, _) = show(
+    r#"
+      import { Pagination } from "lurq"
+      export function Screen(ctx) {
+        const size = ctx.signal(20)
+        return () => (
+          <Pagination
+            page={1}
+            pages={10}
+            pageSize={["Rows", { value: size, options: [{ value: 10, label: "10" }, { value: 20, label: "20" }] }]}
+          />
+        )
+      }
+    "#,
+  );
+  let shown = texts(&tree);
+  no_error_box(&shown);
+  assert!(shown.contains(&"Rows".to_owned()), "{shown:?}");
+}

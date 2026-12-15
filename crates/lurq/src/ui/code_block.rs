@@ -361,7 +361,6 @@ impl CodeBlock {
   /// });
   /// let session = CodeBlock::new("> help\nusage: ...").tokenizer(prompts.clone());
   /// ```
-  #[dynamic(skip = "a tokenizer is Rust code: `language` names one lurq knows")]
   pub fn tokenizer(mut self, tokenizer: impl Into<CodeTokenizer>) -> Self {
     self.tokenizer = Some(tokenizer.into());
     self

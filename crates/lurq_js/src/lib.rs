@@ -117,6 +117,7 @@ mod router;
 mod runtime;
 mod scheduler;
 mod signals;
+mod tokenizer;
 mod typings;
 mod virtual_list;
 

@@ -114,6 +114,11 @@
     linkFetcher(
       fetch: (url: string) => Promise<{ title?: string; description?: string; site?: string; image?: string; icon?: string }>,
     ): Native<"link fetcher">
+    /**
+     * A tokenizer, made in create, given to `<CodeBlock tokenizer>`: `tokens(code)` answers each token's byte range
+     * and kind (`"keyword"`, `"comment"`, `"string"`), colored as the theme's code colors name them.
+     */
+    tokenizer(tokens: (code: string) => { start: number; end: number; kind: string }[]): Native<"tokenizer">
     /** A text input's controller, made in create: given to `<TokenInput controller>`. */
     textInputController(): Native<"text input controller">
     scrollIntoView(element: ElementRef): void

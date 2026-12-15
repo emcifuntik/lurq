@@ -699,7 +699,6 @@ impl InlineCode {
   }
 
   /// Tells the tokens of the text apart with `tokenizer`, in place of its language's.
-  #[dynamic(skip = "a tokenizer is Rust code: `language` names one lurq knows")]
   pub fn tokenizer(mut self, tokenizer: impl Into<CodeTokenizer>) -> Self {
     self.tokenizer = Some(tokenizer.into());
     self

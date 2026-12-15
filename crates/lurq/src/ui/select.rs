@@ -212,6 +212,7 @@ pub struct Select<V = ()> {
   empty_text: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey, setters)]
 impl<T> Select<T>
 where
   T: Clone + PartialEq + Send + Sync + SignalValue + 'static,
@@ -256,6 +257,7 @@ where
   }
 }
 
+#[lurq_macros::dynamic_setters(V = crate::dynamic::DynKey)]
 impl<V: 'static> Select<V> {
   fn of(choices: Box<dyn OneOf<V>>) -> Self {
     Self {

@@ -115,6 +115,8 @@
       textInputController: state("textInputController", () => native.textInputController()),
       // What a link preview asks a page's title, description, site, picture and icon of: `fetch(url)`'s answer.
       linkFetcher: state("linkFetcher", (fetch) => native.linkFetcher(fetch)),
+      // What colors code of a language lurq does not know: `tokens(code)` answers each token's bytes and kind.
+      tokenizer: state("tokenizer", (tokens) => native.tokenizer(tokens)),
       historyBack: () => native.historyBack(),
       // Called with the press of the pointer outside `element`: asked in each render, as Rust's.
       onClickOutside: (element, f) => native.onClickOutside(element, f),

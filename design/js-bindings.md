@@ -1170,11 +1170,16 @@ map of its fields.
 - The typings and CI are written and run with `markdown` and `storage`.
 
 **Still skipped, with their reasons.**
-- A tokenizer (`CodeBlock`, `InlineCode`): `language` names one lurq knows.
 - `Fieldset.field`: a `<Field>` is placed in the fieldset.
 - `LinkPreview.fetcher`: the same as `sharedFetcher`, which JS gives.
-- `Pagination.page_size`: a select control built in Rust.
 - `Form.submit_action`: a Rust `FutureAction`; JS submits by `onSubmit` with its own async work.
+
+Ivan, 2026-12-16, of the two gaps among the skipped ("Так, доробляй"):
+- `Pagination.page_size` takes `[label, { value, options, .. }]`, a `ui::Select` of keys read from its props.
+- A tokenizer of JS colors a language lurq does not know: `ctx.tokenizer((code) => [{ start, end, kind }])`, given to
+  `CodeBlock` and `InlineCode`. Code is colored on the UI thread, where the function is called.
+- A trait constant borrowed from another's (`TY = <Select<DynKey> as FromDyn>::TY`) overflowed rustc's stack; the
+  table is named directly.
 - What only the engine holds on a node.
 - `GpuViewport`: frames a Rust renderer draws into a GPU slot. JS places a Rust component that has one
   (`Runtime::component`).

@@ -908,6 +908,21 @@ fn app_natives<'js>(ctx: &Ctx<'js>, natives: &Object<'js>) -> rquickjs::Result<(
     ),
   )?;
 
+  // A tokenizer of JS: what colors the code of a language lurq does not know.
+  natives.set(
+    "tokenizer",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, tokens: Function<'js>| -> rquickjs::Result<Value<'js>> {
+        let engine = runtime::running().ok_or_else(|| Exception::throw_message(&js, "no engine runs"))?;
+        let tokenizer = lurq::code::CodeTokenizer::from(crate::tokenizer::JsTokenizer::new(
+          engine.handles.save(tokens.into_value()),
+        ));
+        crate::opaque::native_to_js(&js, lurq::dynamic::NativeValue::new("tokenizer", tokenizer))
+      },
+    ),
+  )?;
+
   // A text input's controller: what a token input or a text input is given, to select, insert and read the caret.
   natives.set(
     "textInputController",

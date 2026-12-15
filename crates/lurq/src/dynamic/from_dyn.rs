@@ -1148,6 +1148,19 @@ native_from_dyn! {
   crate::layout::layout_kind::ScrollState => "scroll state";
   crate::components::TextInputController => "text input controller";
   std::sync::Arc<dyn crate::resources::LinkFetcher> => "link fetcher";
+  crate::code::CodeTokenizer => "tokenizer";
+}
+
+/// The select of a pagination's page size: a map of a `Select`'s props, its value a key.
+impl FromDyn for crate::ui::AnySelect {
+  const TY: DynType = DynType::Props(super::PropsOf {
+    name: "Select",
+    props: crate::ui::Select::<super::DynKey>::dynamic_props,
+  });
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    crate::ui::Select::<super::DynKey>::from_dyn(arg).map(crate::ui::AnySelect::from)
+  }
 }
 
 #[cfg(feature = "form")]
