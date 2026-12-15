@@ -1,0 +1,187 @@
+  // What lurq_js's own JavaScript gives: components, ctx, signals, the registry. The elements and their props below
+  // are generated from lurq's tables (lurq_js::typings).
+
+  /** An element JSX describes: what a component renders. */
+  export interface LurqElement {
+    readonly type: unknown
+    readonly props: unknown
+    readonly key?: string | number | null
+  }
+
+  /** What JSX takes as a child. */
+  export type Child = LurqElement | string | number | boolean | null | undefined | Child[]
+
+  /** A lurq signal: read in a render, it renders again when it changes. */
+  export interface Signal<T> {
+    get(): T
+    getUntracked(): T
+    set(value: T): void
+    update(f: (value: T) => T): void
+  }
+
+  /** A value computed from signals, again when they change. */
+  export interface Memo<T> {
+    get(): T
+    getUntracked(): T
+  }
+
+  /** What `ctx.elementRef()` gives: an element known by it. */
+  export interface ElementRef {
+    bounds(): { x: number; y: number; width: number; height: number } | null
+    focused(): boolean
+    focus(): void
+    focusVisible(): void
+  }
+
+  /** A timer or frames of a component's, started by `start()`. */
+  export interface TimerControls {
+    start(): void
+    restart(): void
+    cancel(): void
+    stop(): void
+    isActive(): boolean
+  }
+
+  /** Where a future is: its last data, its error. */
+  export interface FutureState<T> {
+    status: "idle" | "pending" | "fulfilled" | "rejected"
+    data: T | undefined
+    error: unknown
+  }
+
+  export interface FutureHandle<T> extends Memo<FutureState<T>> {
+    restart(): void
+    cancel(): void
+  }
+
+  export interface FutureAction<A extends unknown[], T> extends Memo<FutureState<T>> {
+    run(...args: A): void
+    cancel(): void
+  }
+
+  export interface Context<T> {
+    readonly defaultValue: T
+  }
+
+  /** What a component's `create` makes its state with: lurq's Ctx, its methods in camelCase. */
+  export interface Ctx<P = Record<string, unknown>> {
+    props: P
+    signal<T>(initial: T, options?: { kind?: "value" }): Signal<T>
+    memo<T>(compute: () => T): Memo<T>
+    onEffect(effect: () => void | (() => void)): void
+    watch<T>(signal: Signal<T>, f: (value: T) => void): void
+    createRef<T>(current?: T): { current: T | undefined }
+    elementRef(): ElementRef
+    provide<T>(context: Context<T> | string, value: T): void
+    useContext<T>(context: Context<T> | string): T
+    createTimeout(ms: number, f: () => void): TimerControls
+    createInterval(ms: number, f: () => void): TimerControls
+    onFrame(f: (deltaMs: number) => boolean | void): TimerControls
+    future<T>(factory: () => Promise<T>): FutureHandle<T>
+    futureAction<A extends unknown[], T>(f: (...args: A) => Promise<T>): FutureAction<A, T>
+    stream<T>(factory: () => AsyncIterable<T>): FutureHandle<T>
+    catchErrors(handler: (error: { message: string; stack: string; component: string }) => void): void
+    onMounted(f: () => void): void
+    onUnmounted(f: () => void): void
+    afterLayout(f: () => void): void
+  }
+
+  /** A component: `(ctx, props) => render`, or a function that renders at once. */
+  export type Component<P = {}> = (ctx: Ctx<P>, props: P) => Child | ((props: P) => Child)
+
+  /** A component in the object form, as lurq's Rust trait is written. */
+  export function component<P = {}, S = unknown>(spec: {
+    name?: string
+    create?(ctx: Ctx<P>): S
+    render(state: S, ctx: Ctx<P>): Child
+    onMounted?(state: S, ctx: Ctx<P>): void
+    onUnmounted?(state: S, ctx: Ctx<P>): void
+    afterLayout?(state: S, ctx: Ctx<P>): void
+  }): Component<P>
+
+  export function createContext<T>(defaultValue: T): Context<T>
+
+  export const Fragment: (props: { children?: Child }) => LurqElement
+
+  /** Draws `fallback` in place of what below it throws in a create or a render. */
+  export const ErrorBoundary: (props: {
+    fallback: Child | ((error: { message: string; stack: string; component: string }, reset: () => void) => Child)
+    children?: Child
+  }) => LurqElement
+
+  /** What is registered at `name` now, its fallback while nothing is. */
+  export const Dynamic: (props: { name: string; fallback?: Child; [prop: string]: unknown }) => LurqElement
+
+  /** Registers `component` at `name`, or adds it to the extension point of that name. */
+  export function register(name: string, component: Component<any>): void
+
+  /** Removes what this code registered at `name`: whether there was something. */
+  export function unregister(name: string): boolean
+
+  export const registry: {
+    component(name: string): Component<any> | undefined
+    list(point: string): Component<any>[]
+  }
+
+  /** What a file imported as a module is (`import lake from "./lake.jpg"`): a picture's, a video's or a sound's source. */
+  export interface Asset {
+    readonly __lurqAsset: string
+  }
+
+  /** What a picture, a video or a sound is read from. */
+  export type Source = string | Asset | Uint8Array | ArrayBuffer | { url: string; headers?: Record<string, string> }
+
+  /** What a handler of a mouse's event answers to prevent its default or stop it. */
+  export interface EventAnswer {
+    preventDefault?: boolean
+    stopPropagation?: boolean
+  }
+
+  export interface MouseEvent {
+    x: number
+    y: number
+    button: "left" | "right" | "middle" | "back" | "forward" | string
+    shift: boolean
+    ctrl: boolean
+    alt: boolean
+    meta: boolean
+    fromKeyboard: boolean
+    pointer: "mouse" | "touch" | "pen"
+    preventDefault(): void
+    stopPropagation(): void
+  }
+
+  export interface KeyEvent {
+    key: string
+    code: string
+    shift: boolean
+    ctrl: boolean
+    alt: boolean
+    meta: boolean
+    textInputFocused: boolean
+    preventDefault(): void
+    stopPropagation(): void
+  }
+
+  /** A look of a state (hovered, pressed, focused). */
+  export interface Style {
+    background?: string
+    foreground?: string
+    opacity?: number
+    cornerRadius?: Corners
+    border?: Border
+    padding?: Edges
+    width?: Length
+    height?: Length
+    cursor?: string
+  }
+
+  export type Length = number | string
+  export type Edges =
+    | number
+    | [number, number]
+    | [number, number, number, number]
+    | { top?: number; right?: number; bottom?: number; left?: number; horizontal?: number; vertical?: number; start?: number; end?: number }
+  export type Corners = number | [number, number, number, number]
+  export type Border = [number, string] | { width: number; color: string; placement?: "inside" | "outside" | "center" }
+  export type Option = string | { value: string; label: string }

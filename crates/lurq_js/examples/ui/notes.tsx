@@ -15,7 +15,7 @@ export function Notes(ctx, props: { filter: Signal<string> }) {
       title.set("")
       problem.set("")
     } catch (error) {
-      problem.set(error.message)
+      problem.set((error as Error).message)
     }
   }
 

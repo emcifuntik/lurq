@@ -63,11 +63,14 @@ fn main() {
     saved: Signal::new(String::from("nothing yet")),
   };
   let mut app = App::new();
-  let js = lurq_js::Runtime::new()
+  let runtime = lurq_js::Runtime::new()
     .modules(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/plugins"))
     .object("notes", notes.clone())
-    .console(|level, text| println!("[js {level:?}] {text}"))
-    .install(&mut app);
+    .console(|level, text| println!("[js {level:?}] {text}"));
+  if let Err(error) = runtime.write_types(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/plugins/app.d.ts")) {
+    eprintln!("app.d.ts was not written: {error}");
+  }
+  let js = runtime.install(&mut app);
   js.extension_point("toolbar.button");
 
   let loaded: Arc<Mutex<HashMap<String, JsModule>>> = Arc::default();

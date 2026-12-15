@@ -747,7 +747,7 @@ mod ui_types {
     ($($ty:ty => $kind:ident, $value:ident);*) => {$(
       /// The signal a binding shares: the same one, set by both sides.
       impl FromDyn for Signal<$ty> {
-        const TY: DynType = DynType::Value(ValueKind::$value);
+        const TY: DynType = DynType::Signal(ValueKind::$value);
 
         fn from_dyn(arg: Arg) -> Result<Self, DynError> {
           let error = arg.error(concat!("a signal of ", stringify!($ty)));
@@ -774,8 +774,11 @@ mod mirrors {
     dynamic::{DynSignal, ValueKind},
   };
 
+  /// The mirrors held, by their source's id and their kind: each a `WeakSignal` of the mirror.
+  type Mirrors = HashMap<(usize, &'static str), Box<dyn Any>>;
+
   thread_local! {
-    static MIRRORS: RefCell<HashMap<(usize, &'static str), Box<dyn Any>>> = RefCell::new(HashMap::new());
+    static MIRRORS: RefCell<Mirrors> = RefCell::new(HashMap::new());
   }
 
   fn mirror<A, B>(source: Signal<A>, kind: &'static str, to: fn(&A) -> B, from: fn(&B) -> A) -> Signal<B>
@@ -832,7 +835,7 @@ mod mirrors {
   }
 
   impl FromDyn for Signal<f32> {
-    const TY: DynType = DynType::Value(ValueKind::Number);
+    const TY: DynType = DynType::Signal(ValueKind::Number);
 
     fn from_dyn(arg: Arg) -> Result<Self, DynError> {
       let source = number(arg, "a signal of a number")?;
@@ -841,7 +844,7 @@ mod mirrors {
   }
 
   impl FromDyn for Signal<usize> {
-    const TY: DynType = DynType::Value(ValueKind::Number);
+    const TY: DynType = DynType::Signal(ValueKind::Number);
 
     fn from_dyn(arg: Arg) -> Result<Self, DynError> {
       let source = number(arg, "a signal of a whole number")?;
@@ -856,7 +859,7 @@ mod mirrors {
 
   /// A signal of a number, `-1` (or any number below 0) for none.
   impl FromDyn for Signal<Option<usize>> {
-    const TY: DynType = DynType::Value(ValueKind::Number);
+    const TY: DynType = DynType::Signal(ValueKind::Number);
 
     fn from_dyn(arg: Arg) -> Result<Self, DynError> {
       let source = number(arg, "a signal of a whole number, -1 for none")?;

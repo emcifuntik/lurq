@@ -1,0 +1,6746 @@
+// Written by lurq_js (lurq_js::typings, from lurq's own tables). Not to be edited: see crates/lurq_js/src/typings.rs.
+declare module "lurq" {
+  // What lurq_js's own JavaScript gives: components, ctx, signals, the registry. The elements and their props below
+  // are generated from lurq's tables (lurq_js::typings).
+
+  /** An element JSX describes: what a component renders. */
+  export interface LurqElement {
+    readonly type: unknown
+    readonly props: unknown
+    readonly key?: string | number | null
+  }
+
+  /** What JSX takes as a child. */
+  export type Child = LurqElement | string | number | boolean | null | undefined | Child[]
+
+  /** A lurq signal: read in a render, it renders again when it changes. */
+  export interface Signal<T> {
+    get(): T
+    getUntracked(): T
+    set(value: T): void
+    update(f: (value: T) => T): void
+  }
+
+  /** A value computed from signals, again when they change. */
+  export interface Memo<T> {
+    get(): T
+    getUntracked(): T
+  }
+
+  /** What `ctx.elementRef()` gives: an element known by it. */
+  export interface ElementRef {
+    bounds(): { x: number; y: number; width: number; height: number } | null
+    focused(): boolean
+    focus(): void
+    focusVisible(): void
+  }
+
+  /** A timer or frames of a component's, started by `start()`. */
+  export interface TimerControls {
+    start(): void
+    restart(): void
+    cancel(): void
+    stop(): void
+    isActive(): boolean
+  }
+
+  /** Where a future is: its last data, its error. */
+  export interface FutureState<T> {
+    status: "idle" | "pending" | "fulfilled" | "rejected"
+    data: T | undefined
+    error: unknown
+  }
+
+  export interface FutureHandle<T> extends Memo<FutureState<T>> {
+    restart(): void
+    cancel(): void
+  }
+
+  export interface FutureAction<A extends unknown[], T> extends Memo<FutureState<T>> {
+    run(...args: A): void
+    cancel(): void
+  }
+
+  export interface Context<T> {
+    readonly defaultValue: T
+  }
+
+  /** What a component's `create` makes its state with: lurq's Ctx, its methods in camelCase. */
+  export interface Ctx<P = Record<string, unknown>> {
+    props: P
+    signal<T>(initial: T, options?: { kind?: "value" }): Signal<T>
+    memo<T>(compute: () => T): Memo<T>
+    onEffect(effect: () => void | (() => void)): void
+    watch<T>(signal: Signal<T>, f: (value: T) => void): void
+    createRef<T>(current?: T): { current: T | undefined }
+    elementRef(): ElementRef
+    provide<T>(context: Context<T> | string, value: T): void
+    useContext<T>(context: Context<T> | string): T
+    createTimeout(ms: number, f: () => void): TimerControls
+    createInterval(ms: number, f: () => void): TimerControls
+    onFrame(f: (deltaMs: number) => boolean | void): TimerControls
+    future<T>(factory: () => Promise<T>): FutureHandle<T>
+    futureAction<A extends unknown[], T>(f: (...args: A) => Promise<T>): FutureAction<A, T>
+    stream<T>(factory: () => AsyncIterable<T>): FutureHandle<T>
+    catchErrors(handler: (error: { message: string; stack: string; component: string }) => void): void
+    onMounted(f: () => void): void
+    onUnmounted(f: () => void): void
+    afterLayout(f: () => void): void
+  }
+
+  /** A component: `(ctx, props) => render`, or a function that renders at once. */
+  export type Component<P = {}> = (ctx: Ctx<P>, props: P) => Child | ((props: P) => Child)
+
+  /** A component in the object form, as lurq's Rust trait is written. */
+  export function component<P = {}, S = unknown>(spec: {
+    name?: string
+    create?(ctx: Ctx<P>): S
+    render(state: S, ctx: Ctx<P>): Child
+    onMounted?(state: S, ctx: Ctx<P>): void
+    onUnmounted?(state: S, ctx: Ctx<P>): void
+    afterLayout?(state: S, ctx: Ctx<P>): void
+  }): Component<P>
+
+  export function createContext<T>(defaultValue: T): Context<T>
+
+  export const Fragment: (props: { children?: Child }) => LurqElement
+
+  /** Draws `fallback` in place of what below it throws in a create or a render. */
+  export const ErrorBoundary: (props: {
+    fallback: Child | ((error: { message: string; stack: string; component: string }, reset: () => void) => Child)
+    children?: Child
+  }) => LurqElement
+
+  /** What is registered at `name` now, its fallback while nothing is. */
+  export const Dynamic: (props: { name: string; fallback?: Child; [prop: string]: unknown }) => LurqElement
+
+  /** Registers `component` at `name`, or adds it to the extension point of that name. */
+  export function register(name: string, component: Component<any>): void
+
+  /** Removes what this code registered at `name`: whether there was something. */
+  export function unregister(name: string): boolean
+
+  export const registry: {
+    component(name: string): Component<any> | undefined
+    list(point: string): Component<any>[]
+  }
+
+  /** What a file imported as a module is (`import lake from "./lake.jpg"`): a picture's, a video's or a sound's source. */
+  export interface Asset {
+    readonly __lurqAsset: string
+  }
+
+  /** What a picture, a video or a sound is read from. */
+  export type Source = string | Asset | Uint8Array | ArrayBuffer | { url: string; headers?: Record<string, string> }
+
+  /** What a handler of a mouse's event answers to prevent its default or stop it. */
+  export interface EventAnswer {
+    preventDefault?: boolean
+    stopPropagation?: boolean
+  }
+
+  export interface MouseEvent {
+    x: number
+    y: number
+    button: "left" | "right" | "middle" | "back" | "forward" | string
+    shift: boolean
+    ctrl: boolean
+    alt: boolean
+    meta: boolean
+    fromKeyboard: boolean
+    pointer: "mouse" | "touch" | "pen"
+    preventDefault(): void
+    stopPropagation(): void
+  }
+
+  export interface KeyEvent {
+    key: string
+    code: string
+    shift: boolean
+    ctrl: boolean
+    alt: boolean
+    meta: boolean
+    textInputFocused: boolean
+    preventDefault(): void
+    stopPropagation(): void
+  }
+
+  /** A look of a state (hovered, pressed, focused). */
+  export interface Style {
+    background?: string
+    foreground?: string
+    opacity?: number
+    cornerRadius?: Corners
+    border?: Border
+    padding?: Edges
+    width?: Length
+    height?: Length
+    cursor?: string
+  }
+
+  export type Length = number | string
+  export type Edges =
+    | number
+    | [number, number]
+    | [number, number, number, number]
+    | { top?: number; right?: number; bottom?: number; left?: number; horizontal?: number; vertical?: number; start?: number; end?: number }
+  export type Corners = number | [number, number, number, number]
+  export type Border = [number, string] | { width: number; color: string; placement?: "inside" | "outside" | "center" }
+  export type Option = string | { value: string; label: string }
+
+  /** What every element takes: lurq's modifiers, in camelCase. */
+  export interface Modifiers {
+    key?: string | number
+    /** The node's `id`. */
+    id?: string
+    /** The node's `class`. */
+    class?: string | string[]
+    /** The node's `spacing`. */
+    spacing?: Length
+    /** The node's `align_items`. */
+    alignItems?: "start" | "center" | "end" | "stretch"
+    /** The node's `justify`. */
+    justify?: "start" | "end" | "center" | "spaceBetween" | "spaceAround" | "spaceEvenly"
+    /** The node's `wrap`. */
+    wrap?: boolean
+    /** The node's `stack_align`. */
+    stackAlign?: "topStart" | "topCenter" | "topEnd" | "centerStart" | "center" | "centerEnd" | "bottomStart" | "bottomCenter" | "bottomEnd"
+    /** The node's `size`. */
+    size?: [Length, Length]
+    /** The node's `width`. */
+    width?: Length
+    /** The node's `height`. */
+    height?: Length
+    /** The node's `min_width`. */
+    minWidth?: Length
+    /** The node's `aspect_ratio`. */
+    aspectRatio?: number
+    /** The node's `max_width`. */
+    maxWidth?: Length
+    /** The node's `min_height`. */
+    minHeight?: Length
+    /** The node's `max_height`. */
+    maxHeight?: Length
+    /** The node's `min_size`. */
+    minSize?: [Length, Length]
+    /** The node's `max_size`. */
+    maxSize?: [Length, Length]
+    /** The node's `padding_left`. */
+    paddingLeft?: Length
+    /** The node's `padding_right`. */
+    paddingRight?: Length
+    /** The node's `padding_start`. */
+    paddingStart?: Length
+    /** The node's `padding_end`. */
+    paddingEnd?: Length
+    /** The node's `padding_top`. */
+    paddingTop?: Length
+    /** The node's `padding_bottom`. */
+    paddingBottom?: Length
+    /** The node's `padding_horizontal`. */
+    paddingHorizontal?: Length
+    /** The node's `padding_vertical`. */
+    paddingVertical?: Length
+    /** The node's `padding`. */
+    padding?: Edges
+    /** The node's `padding_custom`. */
+    paddingCustom?: Edges
+    /** The node's `frame`. */
+    frame?: { width?: Length; height?: Length; minWidth?: Length; maxWidth?: Length; minHeight?: Length; maxHeight?: Length; aspectRatio?: number }
+    /** The node's `offset`. */
+    offset?: [number, number]
+    /** The node's `offset_by_size`. */
+    offsetBySize?: [number, number]
+    /** The node's `relative`. */
+    relative?: [number, number]
+    /** The node's `absolute`. */
+    absolute?: [number, number, Length, Length]
+    /** The node's `absolute_position`. */
+    absolutePosition?: [number, number]
+    /** The node's `sticky`. */
+    sticky?: { top?: number; right?: number; bottom?: number; left?: number }
+    /** The node's `image_anchor`. */
+    imageAnchor?: [number, number]
+    /** The node's `fills_viewport_width`. */
+    fillsViewportWidth?: boolean
+    /** The node's `fits_viewport_width`. */
+    fitsViewportWidth?: boolean
+    /** The node's `scrollbars_clear_of_sticky`. */
+    scrollbarsClearOfSticky?: boolean
+    /** The node's `reserve_bar_across`. */
+    reserveBarAcross?: boolean
+    /** The node's `wheel_across`. */
+    wheelAcross?: boolean
+    /** The node's `track_span`. */
+    trackSpan?: number
+    /** The node's `align`. */
+    align?: "start" | "center" | "end" | "stretch"
+    /** The node's `flex`. */
+    flex?: number
+    /** The node's `flex_shrink`. */
+    flexShrink?: number
+    /** The node's `flex_full`. */
+    flexFull?: [number, number, number]
+    /** The node's `shrink_order`. */
+    shrinkOrder?: number
+    /** The node's `shrink_limit`. */
+    shrinkLimit?: "minSize" | "content" | "contentFirst" | "drop"
+    /** The node's `shrink_drop_below`. */
+    shrinkDropBelow?: number
+    /** The node's `shrink_then`. */
+    shrinkThen?: [number, "minSize" | "content" | "contentFirst" | "drop"]
+    /** The node's `drop_marker`. */
+    dropMarker?: boolean
+    /** The node's `background`. */
+    background?: string
+    /** The node's `background_gradient`. */
+    backgroundGradient?: { kind?: "linear" | "radial" | "conic"; angle?: number; stops?: string | string[]; center?: [number, number] | number }
+    /** The node's `foreground`. */
+    foreground?: string
+    /** The node's `outline`. */
+    outline?: { width?: number; color?: string; offset?: number }
+    /** The node's `caret_color`. */
+    caretColor?: string
+    /** The node's `selection_color`. */
+    selectionColor?: string
+    /** The node's `text_input_caret_mode`. */
+    textInputCaretMode?: "persistent" | "blinking"
+    /** The node's `corner_radius`. */
+    cornerRadius?: Corners
+    /** The node's `corner_radius_custom`. */
+    cornerRadiusCustom?: Corners
+    /** The node's `corner_radius_top_left`. */
+    cornerRadiusTopLeft?: number
+    /** The node's `corner_radius_top_right`. */
+    cornerRadiusTopRight?: number
+    /** The node's `corner_radius_bottom_right`. */
+    cornerRadiusBottomRight?: number
+    /** The node's `corner_radius_bottom_left`. */
+    cornerRadiusBottomLeft?: number
+    /** The node's `rounded`. */
+    rounded?: number
+    /** The node's `border_inside`. */
+    borderInside?: [number, string]
+    /** The node's `border_outside`. */
+    borderOutside?: [number, string]
+    /** The node's `border_center`. */
+    borderCenter?: [number, string]
+    /** The node's `border`. */
+    border?: Border
+    /** The node's `border_custom`. */
+    borderCustom?: { top?: Border; right?: Border; bottom?: Border; left?: Border }
+    /** The node's `border_top`. */
+    borderTop?: Border
+    /** The node's `border_right`. */
+    borderRight?: Border
+    /** The node's `border_bottom`. */
+    borderBottom?: Border
+    /** The node's `border_left`. */
+    borderLeft?: Border
+    /** The node's `box_shadow`. */
+    boxShadow?: { offsetX?: number; offsetY?: number; blur?: number; spread?: number; color?: string; inset?: boolean }
+    /** The node's `cursor`. */
+    cursor?: "default" | "contextMenu" | "help" | "pointer" | "progress" | "wait" | "cell" | "crosshair" | "text" | "verticalText" | "alias" | "copy" | "move" | "noDrop" | "notAllowed" | "grab" | "grabbing" | "eResize" | "nResize" | "neResize" | "nwResize" | "sResize" | "seResize" | "swResize" | "wResize" | "ewResize" | "nsResize" | "neswResize" | "nwseResize" | "colResize" | "rowResize" | "allScroll" | "zoomIn" | "zoomOut" | "dndAsk" | "allResize" | "none"
+    /** The node's `background_size`. */
+    backgroundSize?: "stretch" | "cover" | "contain" | "natural"
+    /** The node's `background_cover`. */
+    backgroundCover?: boolean
+    /** The node's `background_contain`. */
+    backgroundContain?: boolean
+    /** The node's `hovered_style`. */
+    hoveredStyle?: Style
+    /** The node's `active_style`. */
+    activeStyle?: Style
+    /** The node's `focused_style`. */
+    focusedStyle?: Style
+    /** The node's `focus_visible_style`. */
+    focusVisibleStyle?: Style
+    /** The node's `drag_over_style`. */
+    dragOverStyle?: Style
+    /** The node's `hovered`. */
+    hovered?: Style
+    /** The node's `active`. */
+    active?: Style
+    /** The node's `focused`. */
+    focused?: Style
+    /** The node's `focus_visible`. */
+    focusVisible?: Style
+    /** The node's `drag_over`. */
+    dragOver?: Style
+    /** The node's `disabled`. */
+    disabled?: boolean
+    /** Takes the node and everything in it out of the focus and the pointer: Tab and a focus group's keys pass it by, no focus request reaches it, no pointer hits it, and the focus in it leaves when it becomes inert. It is painted as before. A splitter's closed pane is inert. */
+    inert?: boolean
+    /** While the node is in the tree it takes every key of the window before anything else does: its own `on_key_down` and `on_key_up` handlers alone are told of a key, and nothing the window does with a key is done (Tab, Enter, Escape, the arrows of a focus group, a menu's Alt, typing in an input, the handlers of every other node, the accelerators of the app's menu). A shortcut recorder while it records. */
+    capturesKeys?: boolean
+    /** While the focus is on the node or in it, the node and its subtree hear a key before the rest of the tree, and a key a handler of theirs stops (`stop_propagation`) the rest of the tree does not hear. What the window does with the key by default is done as before, unless a handler prevents it. A panel over the page whose keys are its own while it has the focus: its Enter and its Escape are not also a dialog's under it. */
+    keysFirst?: boolean
+    /** What the node gives a form under its `name` where its kind gives nothing of its own (a text input gives its text, a checkbox `on`): a control of the design system that is no engine control, as a shortcut recorder's `Ctrl+Shift+P`. */
+    formValue?: string
+    /** What a selection over the node copies where it stands in a line of rich text, as an object of it. */
+    copyText?: string
+    /** The node's `disabled_style`. */
+    disabledStyle?: Style
+    /** The node's `when_disabled`. */
+    whenDisabled?: Style
+    /** The node's `within_style`. */
+    withinStyle?: Style
+    /** The node's `within_hovered_style`. */
+    withinHoveredStyle?: Style
+    /** The node's `within_pressed_style`. */
+    withinPressedStyle?: Style
+    /** The node's `interaction_group`. */
+    interactionGroup?: boolean
+    /** Draws the boxes of the node and of everything in it on whole device pixels: each edge of a fill or a border is moved to the device pixel nearest it when the frame is painted, so that at a scale that is no whole number (150%) an edge is crisp and not a column of half covered pixels. Two boxes that meet still meet. What is laid out, and what a pointer hits, is as before; a text, an image and a box that is turned are drawn where they are. */
+    snapToPixels?: boolean
+    /** Paints what the node holds again and again across its box; see `crate::layout::Repeat`. */
+    repeat?: { gapX?: number; gapY?: number; stagger?: number }
+    /** Says the element is one of the window's controls, in a title bar the app draws itself: the control that minimizes the window, maximizes it (or restores it) or closes it. The shell tells the system so, which on Windows answers the system's hit test with the minimize, the maximize or the close button where the element is laid out and nothing covers it, so that Windows 11 opens its snap layouts over the maximize control. The element is otherwise as before: its states, its `on_click`, its cursor and its keys are its own. On other platforms this does nothing. */
+    windowControl?: "minimize" | "maximize" | "close"
+    /** The node's `on_click`. */
+    onClick?: (event: MouseEvent) => void
+    /** The node's `off_click`. */
+    offClick?: (event: MouseEvent) => void
+    /** The node's `on_mouse_click`. */
+    onMouseClick?: ["left" | "right" | "middle" | "back" | "forward", (event: MouseEvent) => void]
+    /** The node's `off_mouse_click`. */
+    offMouseClick?: ["left" | "right" | "middle" | "back" | "forward", (event: MouseEvent) => void]
+    /** The node's `on_dblclick`. */
+    onDblclick?: (event: MouseEvent) => void
+    /** The node's `off_dblclick`. */
+    offDblclick?: (event: MouseEvent) => void
+    /** The node's `on_mouse_down`. */
+    onMouseDown?: (event: MouseEvent) => void
+    /** The node's `off_mouse_down`. */
+    offMouseDown?: (event: MouseEvent) => void
+    /** The node's `on_mouse_up`. */
+    onMouseUp?: (event: MouseEvent) => void
+    /** The node's `off_mouse_up`. */
+    offMouseUp?: (event: MouseEvent) => void
+    /** The node's `on_mouse_move`. */
+    onMouseMove?: (event: MouseEvent) => void
+    /** The node's `off_mouse_move`. */
+    offMouseMove?: (event: MouseEvent) => void
+    /** The node's `start_drag_buttons`. */
+    startDragButtons?: string | string[]
+    /** The node's `finger_drags`. */
+    fingerDrags?: boolean
+    /** The node's `drag_autoscroll`. */
+    dragAutoscroll?: boolean
+    /** The node's `on_drag_start`. */
+    onDragStart?: (event: { x: number; y: number; startX: number; startY: number; deltaX: number; deltaY: number; totalDeltaX: number; totalDeltaY: number; button: string; outsideWindow: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_drag_start`. */
+    offDragStart?: (event: { x: number; y: number; startX: number; startY: number; deltaX: number; deltaY: number; totalDeltaX: number; totalDeltaY: number; button: string; outsideWindow: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_drag_move`. */
+    onDragMove?: (event: { x: number; y: number; startX: number; startY: number; deltaX: number; deltaY: number; totalDeltaX: number; totalDeltaY: number; button: string; outsideWindow: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_drag_move`. */
+    offDragMove?: (event: { x: number; y: number; startX: number; startY: number; deltaX: number; deltaY: number; totalDeltaX: number; totalDeltaY: number; button: string; outsideWindow: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_drag_end`. */
+    onDragEnd?: (event: { x: number; y: number; startX: number; startY: number; deltaX: number; deltaY: number; totalDeltaX: number; totalDeltaY: number; button: string; outsideWindow: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_drag_end`. */
+    offDragEnd?: (event: { x: number; y: number; startX: number; startY: number; deltaX: number; deltaY: number; totalDeltaX: number; totalDeltaY: number; button: string; outsideWindow: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_drop`. */
+    onDrop?: (event: { x: number; y: number; startX: number; startY: number; totalDeltaX: number; totalDeltaY: number; button: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_drop`. */
+    offDrop?: (event: { x: number; y: number; startX: number; startY: number; totalDeltaX: number; totalDeltaY: number; button: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_file_drag_enter`. */
+    onFileDragEnter?: (event: { x: number; y: number; paths: string[]; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_file_drag_enter`. */
+    offFileDragEnter?: (event: { x: number; y: number; paths: string[]; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_file_drag_over`. */
+    onFileDragOver?: (event: { x: number; y: number; paths: string[]; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_file_drag_over`. */
+    offFileDragOver?: (event: { x: number; y: number; paths: string[]; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_file_drag_leave`. */
+    onFileDragLeave?: () => void
+    /** The node's `off_file_drag_leave`. */
+    offFileDragLeave?: () => void
+    /** The node's `on_file_drop`. */
+    onFileDrop?: (event: { x: number; y: number; paths: string[]; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_file_drop`. */
+    offFileDrop?: (event: { x: number; y: number; paths: string[]; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_paste`. */
+    onPaste?: (event: { text: string | null; markdown: string | null; files: string[]; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_paste`. */
+    offPaste?: (event: { text: string | null; markdown: string | null; files: string[]; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_copy`. */
+    onCopy?: (event: { text: string | null; cut: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_copy`. */
+    offCopy?: (event: { text: string | null; cut: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_undo`. */
+    onUndo?: (event: { command: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_undo`. */
+    offUndo?: (event: { command: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_redo`. */
+    onRedo?: (event: { command: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_redo`. */
+    offRedo?: (event: { command: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_select_all`. */
+    onSelectAll?: (event: { command: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_select_all`. */
+    offSelectAll?: (event: { command: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_mouse_enter`. */
+    onMouseEnter?: () => void
+    /** The node's `off_mouse_enter`. */
+    offMouseEnter?: () => void
+    /** The node's `on_mouse_leave`. */
+    onMouseLeave?: () => void
+    /** The node's `off_mouse_leave`. */
+    offMouseLeave?: () => void
+    /** The node's `on_key_down`. */
+    onKeyDown?: (event: KeyEvent) => void
+    /** The node's `off_key_down`. */
+    offKeyDown?: (event: KeyEvent) => void
+    /** The node's `on_key_up`. */
+    onKeyUp?: (event: KeyEvent) => void
+    /** The node's `off_key_up`. */
+    offKeyUp?: (event: KeyEvent) => void
+    /** The node's `on_focus`. */
+    onFocus?: () => void
+    /** The node's `off_focus`. */
+    offFocus?: () => void
+    /** The node's `on_blur`. */
+    onBlur?: () => void
+    /** The node's `off_blur`. */
+    offBlur?: () => void
+    /** The node's `on_scroll`. */
+    onScroll?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_scroll`. */
+    offScroll?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_wheel`. */
+    onWheel?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_wheel`. */
+    offWheel?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_scroll_start`. */
+    onScrollStart?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_scroll_start`. */
+    offScrollStart?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_scroll_end`. */
+    onScrollEnd?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_scroll_end`. */
+    offScrollEnd?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_scroll_reach_top`. */
+    onScrollReachTop?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_scroll_reach_top`. */
+    offScrollReachTop?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_scroll_reach_bottom`. */
+    onScrollReachBottom?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_scroll_reach_bottom`. */
+    offScrollReachBottom?: (event: { x: number; y: number; deltaX: number; deltaY: number; phase: string; source: string; shift: boolean; ctrl: boolean; alt: boolean; meta: boolean; notched: boolean; preventDefault(): void; stopPropagation(): void }) => void
+    /** The scroll container came to rest on another page, a page being as long as its viewport: the handler is given the page, counted from 0, along the way the container scrolls (down, where it scrolls both ways). Called once when the content has stopped there, whatever took it: a finger and the snap after it (`ScrollState::set_paging`), a wheel, the keys, the bar, an offset the app set. Not while the content is between two pages on its way. */
+    onPageChange?: (event: { page: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_page_change`. */
+    offPageChange?: (event: { page: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_history_swipe`. */
+    onHistorySwipe?: (event: { direction: string; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_history_swipe`. */
+    offHistorySwipe?: (event: { direction: string; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_history_back`. */
+    onHistoryBack?: (event: { command: string; source: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_history_back`. */
+    offHistoryBack?: (event: { command: string; source: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_history_forward`. */
+    onHistoryForward?: (event: { command: string; source: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_history_forward`. */
+    offHistoryForward?: (event: { command: string; source: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_touch_start`. */
+    onTouchStart?: (event: { id: number; phase: string; x: number; y: number; force: number | null; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_touch_start`. */
+    offTouchStart?: (event: { id: number; phase: string; x: number; y: number; force: number | null; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_touch_move`. */
+    onTouchMove?: (event: { id: number; phase: string; x: number; y: number; force: number | null; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_touch_move`. */
+    offTouchMove?: (event: { id: number; phase: string; x: number; y: number; force: number | null; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_touch_end`. */
+    onTouchEnd?: (event: { id: number; phase: string; x: number; y: number; force: number | null; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_touch_end`. */
+    offTouchEnd?: (event: { id: number; phase: string; x: number; y: number; force: number | null; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_touch_cancel`. */
+    onTouchCancel?: (event: { id: number; phase: string; x: number; y: number; force: number | null; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_touch_cancel`. */
+    offTouchCancel?: (event: { id: number; phase: string; x: number; y: number; force: number | null; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_long_press`. */
+    onLongPress?: (event: { x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_long_press`. */
+    offLongPress?: (event: { x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_pinch`. */
+    onPinch?: (event: { phase: string; scale: number; delta: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_pinch`. */
+    offPinch?: (event: { phase: string; scale: number; delta: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_rotate`. */
+    onRotate?: (event: { phase: string; rotation: number; delta: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_rotate`. */
+    offRotate?: (event: { phase: string; rotation: number; delta: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_tap`. */
+    onTap?: (event: { fingers: number; count: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_tap`. */
+    offTap?: (event: { fingers: number; count: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_double_tap`. */
+    onDoubleTap?: (event: { fingers: number; count: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_double_tap`. */
+    offDoubleTap?: (event: { fingers: number; count: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_swipe`. */
+    onSwipe?: (event: { direction: string; fingers: number; velocity: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_swipe`. */
+    offSwipe?: (event: { direction: string; fingers: number; velocity: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_pan`. */
+    onPan?: (event: { phase: string; fingers: number; translationX: number; translationY: number; deltaX: number; deltaY: number; velocityX: number; velocityY: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_pan`. */
+    offPan?: (event: { phase: string; fingers: number; translationX: number; translationY: number; deltaX: number; deltaY: number; velocityX: number; velocityY: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `on_edge_pan`. */
+    onEdgePan?: (event: { phase: string; edge: string; translation: number; velocity: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_edge_pan`. */
+    offEdgePan?: (event: { phase: string; edge: string; translation: number; velocity: number; x: number; y: number; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `opacity`. */
+    opacity?: number
+    /** The node's `blur`. */
+    blur?: number
+    /** The node's `backdrop_blur`. */
+    backdropBlur?: number
+    /** The node's `glass`. */
+    glass?: { blur?: number; bend?: number; bezel?: number; dispersion?: number; saturation?: number; brightness?: number; tint?: string; rim?: number; glow?: number; amount?: number; ink?: string; interactive?: boolean; follows?: "backdrop" | "appearance" }
+    /** The node's `glass_container`. */
+    glassContainer?: number
+    /** The node's `backdrop_group`. */
+    backdropGroup?: number
+    /** The node's `transform`. */
+    transform?: { translate?: [number, number] | number; scale?: number; rotate?: number; skew?: [number, number] | number }
+    /** The node's `transition`. */
+    transition?: { duration?: number; delay?: number; easing?: "linear" | "ease" | "easeIn" | "easeOut" | "easeInOut"; property?: "backgroundColor" | "borderColor" | "width" | "height" | "opacity" | "blur" | "backdropBlur" | "offsetX" | "offsetY" | "transform" | "foreground" | "outline" | "boxShadow" | "glass" }
+    /** The node's `animation`. */
+    animation?: { keyframes?: number; duration?: number; delay?: number; easing?: "linear" | "ease" | "easeIn" | "easeOut" | "easeInOut"; direction?: "normal" | "reverse" | "alternate" | "alternateReverse"; fillMode?: "none" | "forwards" | "backwards" | "both"; iterations?: number; playsWithParent?: boolean }
+    /** The node's `exit_animation`. */
+    exitAnimation?: { keyframes?: number; duration?: number; delay?: number; easing?: "linear" | "ease" | "easeIn" | "easeOut" | "easeInOut"; direction?: "normal" | "reverse" | "alternate" | "alternateReverse"; fillMode?: "none" | "forwards" | "backwards" | "both"; iterations?: number; playsWithParent?: boolean }
+    /** The node's `presence`. */
+    presence?: boolean
+    /** The node's `scrollbar`. */
+    scrollbar?: { width?: number; minThumbLength?: number; trackColor?: string; thumbColor?: string; thumbHoveredColor?: string; thumbPressedColor?: string; thumbInset?: number; thumbRadius?: number; trackRadius?: number; padding?: number; visible?: "auto" | "always" | "never" | "onHover" | "whileScrolling"; fadeDelay?: number; fadeDuration?: number }
+    /** The node's `scrollbar_hovered`. */
+    scrollbarHovered?: { width?: number; minThumbLength?: number; trackColor?: string; thumbColor?: string; thumbHoveredColor?: string; thumbPressedColor?: string; thumbInset?: number; thumbRadius?: number; trackRadius?: number; padding?: number; visible?: "auto" | "always" | "never" | "onHover" | "whileScrolling"; fadeDelay?: number; fadeDuration?: number }
+    /** The node's `culling`. */
+    culling?: boolean
+    /** The node's `middle_button_autoscroll`. */
+    middleButtonAutoscroll?: boolean
+    /** The node's `hit_test`. */
+    hitTest?: "auto" | "none" | "contentOnly"
+    /** The node's `pointer_events_none`. */
+    pointerEventsNone?: boolean
+    /** The node's `ref_element`. */
+    refElement?: ElementRef
+    /** The node's `focusable`. */
+    focusable?: boolean
+    /** The node's `tab_index`. */
+    tabIndex?: number
+    /** The node's `focus_group`. */
+    focusGroup?: { axis?: "horizontal" | "vertical" | "both" | "none"; wrap?: boolean; activate?: boolean; followPointer?: boolean; typeahead?: boolean; nested?: boolean; menuRow?: boolean; pages?: boolean; shiftExtends?: boolean; panelRow?: boolean; oneStop?: boolean }
+    /** The node's `focus_entry`. */
+    focusEntry?: boolean
+    /** The node's `stops_inside`. */
+    stopsInside?: boolean
+    /** The node's `autofocus`. */
+    autofocus?: boolean
+    /** The node's `focus_label`. */
+    focusLabel?: string
+    /** The node's `focus_level`. */
+    focusLevel?: number
+    /** The node's `focus_row`. */
+    focusRow?: number
+    /** The node's `focus_column`. */
+    focusColumn?: number
+    /** The node's `button_kind`. */
+    buttonKind?: "button" | "submit"
+    /** The node's `text_wrap`. */
+    textWrap?: boolean
+    /** The node's `text_overflow`. */
+    textOverflow?: "clip" | "ellipsis"
+    /** The node's `selectable`. */
+    selectable?: boolean
+    /** The node's `text_transform_mode`. */
+    textTransformMode?: "bitmap" | "rasterized"
+    /** The node's `text_variant`. */
+    textVariant?: "heading" | "title" | "body" | "description" | "caption" | "label" | "fieldLabel" | "button" | "link" | "mono" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6" | "prose" | "article"
+    /** The node's `text_color`. */
+    textColor?: string
+    /** The node's `text_shadow`. */
+    textShadow?: { offsetX?: number; offsetY?: number; blurRadius?: number; color?: string }
+    /** The node's `text_underline`. */
+    textUnderline?: { color?: string; thickness?: number; offset?: number }
+    /** The node's `text_strikethrough`. */
+    textStrikethrough?: { color?: string; thickness?: number }
+    /** The node's `text_max_lines`. */
+    textMaxLines?: number
+    /** The node's `text_align`. */
+    textAlign?: "start" | "left" | "center" | "right" | "justified" | "end"
+    /** The node's `on_input`. */
+    onInput?: (event: { oldValue: string; newValue: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `off_input`. */
+    offInput?: (event: { oldValue: string; newValue: string; preventDefault(): void; stopPropagation(): void }) => void
+    /** The node's `placeholder`. */
+    placeholder?: string
+    /** The node's `text_input_overflow`. */
+    textInputOverflow?: "multiline" | "scroll"
+    /** The node's `text_input_unfocused_overflow_anchor`. */
+    textInputUnfocusedOverflowAnchor?: "start" | "end"
+    /** The node's `text_input_mask`. */
+    textInputMask?: boolean
+    /** The node's `text_input_mask_char`. */
+    textInputMaskChar?: string
+    /** The node's `text_input_unmask`. */
+    textInputUnmask?: boolean
+    /** The node's `text_input_keyboard`. */
+    textInputKeyboard?: "text" | "email" | "url" | "number" | "decimal" | "phone" | "search" | "none"
+    /** The node's `text_input_return_key`. */
+    textInputReturnKey?: "default" | "done" | "go" | "next" | "search" | "send"
+    /** The node's `text_input_reveal_on_focus`. */
+    textInputRevealOnFocus?: "withKeyboard" | "always" | "never"
+    /** The node's `text_input_content`. */
+    textInputContent?: "auto" | "none" | "name" | "email" | "username" | "password" | "newPassword" | "oneTimeCode" | "phone" | "url"
+    /** The node's `text_input_style`. */
+    textInputStyle?: { fontFamily?: string; fontSize?: number; lineHeight?: number; weight?: number; style?: "normal" | "italic"; textAlign?: "start" | "left" | "center" | "right" | "justified" | "end"; letterSpacing?: number; color?: string; shadow?: { offsetX?: number; offsetY?: number; blurRadius?: number; color?: string }; underline?: { color?: string; thickness?: number; offset?: number }; strikethrough?: { color?: string; thickness?: number }; case?: "asWritten" | "upper" | "lower" }
+    /** The node's `text_input_placeholder_style`. */
+    textInputPlaceholderStyle?: { fontFamily?: string; fontSize?: number; lineHeight?: number; weight?: number; style?: "normal" | "italic"; textAlign?: "start" | "left" | "center" | "right" | "justified" | "end"; letterSpacing?: number; color?: string; shadow?: { offsetX?: number; offsetY?: number; blurRadius?: number; color?: string }; underline?: { color?: string; thickness?: number; offset?: number }; strikethrough?: { color?: string; thickness?: number }; case?: "asWritten" | "upper" | "lower" }
+    /** The node's `text_input_align`. */
+    textInputAlign?: "start" | "left" | "center" | "right" | "justified" | "end"
+    /** The node's `text_input_rows`. */
+    textInputRows?: [number, number]
+    /** The node's `text_input_min_rows`. */
+    textInputMinRows?: number
+    /** The node's `text_input_max_rows`. */
+    textInputMaxRows?: number
+    /** The node's `text_input_rows_exact`. */
+    textInputRowsExact?: number
+    /** The node's `range`. */
+    range?: [number, number]
+    /** The node's `range_f32`. */
+    rangeF32?: [number, number]
+    /** The node's `slider_step`. */
+    sliderStep?: number
+    /** The node's `slider_orientation`. */
+    sliderOrientation?: "horizontal" | "vertical"
+    /** The node's `slider_track_style`. */
+    sliderTrackStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; outline?: { width?: number; color?: string; offset?: number } }
+    /** The node's `slider_track_hovered_style`. */
+    sliderTrackHoveredStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; outline?: { width?: number; color?: string; offset?: number } }
+    /** The node's `slider_fill_style`. */
+    sliderFillStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; outline?: { width?: number; color?: string; offset?: number } }
+    /** The node's `slider_fill_hovered_style`. */
+    sliderFillHoveredStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; outline?: { width?: number; color?: string; offset?: number } }
+    /** The node's `slider_thumb_style`. */
+    sliderThumbStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; outline?: { width?: number; color?: string; offset?: number } }
+    /** The node's `slider_thumb_hovered_style`. */
+    sliderThumbHoveredStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; outline?: { width?: number; color?: string; offset?: number } }
+    /** The node's `slider_thumb_focused_style`. */
+    sliderThumbFocusedStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; outline?: { width?: number; color?: string; offset?: number } }
+    /** The node's `checkbox_box_style`. */
+    checkboxBoxStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; indicatorWidth?: number; indicatorHeight?: number }
+    /** The node's `checkbox_checked_box_style`. */
+    checkboxCheckedBoxStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; indicatorWidth?: number; indicatorHeight?: number }
+    /** The node's `checkbox_box_hovered_style`. */
+    checkboxBoxHoveredStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; indicatorWidth?: number; indicatorHeight?: number }
+    /** The node's `checkbox_checked_box_hovered_style`. */
+    checkboxCheckedBoxHoveredStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; indicatorWidth?: number; indicatorHeight?: number }
+    /** The node's `checkbox_box_focused_style`. */
+    checkboxBoxFocusedStyle?: { width?: number; height?: number; background?: string; cornerRadius?: Corners; border?: Border; indicatorWidth?: number; indicatorHeight?: number }
+    /** The node's `clip`. */
+    clip?: boolean
+    /** The node's `overflow_visible`. */
+    overflowVisible?: boolean
+    /** The node's `intrinsic`. */
+    intrinsic?: [number, number]
+  }
+
+  /** Its children side by side. */
+  export interface RowProps extends Omit<Modifiers, "spacing" | "alignItems" | "justify" | "wrap"> {
+    /** Room between its children. */
+    spacing?: number
+    /** Where its children stand across it. */
+    alignItems?: "start" | "center" | "end" | "stretch"
+    /** How its children share its length. */
+    justify?: "start" | "end" | "center" | "spaceBetween" | "spaceAround" | "spaceEvenly"
+    /** Its children go on to another line when they do not fit. */
+    wrap?: boolean
+    children?: Child
+  }
+  export const Row: (props: RowProps) => LurqElement
+
+  /** Its children one under another. */
+  export interface ColumnProps extends Omit<Modifiers, "spacing" | "alignItems" | "justify" | "wrap"> {
+    /** Room between its children. */
+    spacing?: number
+    /** Where its children stand across it. */
+    alignItems?: "start" | "center" | "end" | "stretch"
+    /** How its children share its length. */
+    justify?: "start" | "end" | "center" | "spaceBetween" | "spaceAround" | "spaceEvenly"
+    /** Its children go on to another line when they do not fit. */
+    wrap?: boolean
+    children?: Child
+  }
+  export const Column: (props: ColumnProps) => LurqElement
+
+  /** Its children one over another, the last on top. */
+  export interface StackProps extends Omit<Modifiers, "stackAlign"> {
+    /** Where its children stand in it. */
+    stackAlign?: "topStart" | "topCenter" | "topEnd" | "centerStart" | "center" | "centerEnd" | "bottomStart" | "bottomCenter" | "bottomEnd"
+    children?: Child
+  }
+  export const Stack: (props: StackProps) => LurqElement
+
+  /** A line or a paragraph of text. */
+  export interface TextProps extends Omit<Modifiers, "textAlign" | "selectable"> {
+    /** What it says. */
+    text?: string
+    /** The theme's typography it is set in. */
+    variant?: "heading" | "title" | "body" | "description" | "caption" | "label" | "fieldLabel" | "button" | "link" | "mono" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6" | "prose" | "article"
+    /** How its lines line up. */
+    textAlign?: "start" | "left" | "center" | "right" | "justified" | "end"
+    /** Its color. */
+    color?: string
+    /** Stays on one line. */
+    nowrap?: boolean
+    /** The most lines it takes. */
+    maxLines?: number
+    /** Can be selected and copied. */
+    selectable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Text: (props: TextProps) => LurqElement
+
+  /** A box of its own size and nothing in it. */
+  export interface RectProps extends Omit<Modifiers, "width" | "height"> {
+    /** Its width. */
+    width?: Length
+    /** Its height. */
+    height?: Length
+  }
+  export const Rect: (props: RectProps) => LurqElement
+
+  /** Nothing, taking room: with `flex`, what is left of its row or column. */
+  export interface SpacerProps extends Modifiers {
+  }
+  export const Spacer: (props: SpacerProps) => LurqElement
+
+  /** Its child, scrolled up and down when it is taller. */
+  export interface ScrollVerticalProps extends Modifiers {
+    children?: Child
+  }
+  export const ScrollVertical: (props: ScrollVerticalProps) => LurqElement
+
+  /** Its child, scrolled sideways when it is wider. */
+  export interface ScrollHorizontalProps extends Modifiers {
+    children?: Child
+  }
+  export const ScrollHorizontal: (props: ScrollHorizontalProps) => LurqElement
+
+  /** Its child, scrolled both ways. */
+  export interface ScrollBothProps extends Modifiers {
+    children?: Child
+  }
+  export const ScrollBoth: (props: ScrollBothProps) => LurqElement
+
+  /** The engine's text input, unstyled: the signal of its text. */
+  export interface TextInputProps extends Omit<Modifiers, "placeholder"> {
+    /** The signal of the text it edits. */
+    value?: string | Signal<string>
+    /** What it shows while it is empty. */
+    placeholder?: string
+    /** Called with the text typed: with `value` a string, it is the app's to set. */
+    onChange?: (text: string) => void
+    defaultValue?: string
+  }
+  export const TextInput: (props: TextInputProps) => LurqElement
+
+  /** The design system's button. */
+  export interface ButtonProps extends Omit<Modifiers, "id" | "size" | "disabled" | "onClick"> {
+    /** The id of the control itself: what is pressed, typed in and focused. */
+    id?: string
+    /** Its label: its text children. */
+    text?: string
+    /** The theme's variant: primary, secondary, ghost, danger… */
+    variant?: string
+    /** The theme's size: small, medium, large. */
+    size?: string
+    /** The icon before the label, by name. */
+    icon?: string
+    /** The icon after the label, by name. */
+    trailingIcon?: string
+    /** Shows the icon alone; the label is what a reader says. */
+    iconOnly?: boolean
+    /** Shows that what it does is under way. */
+    loading?: boolean
+    /** Takes no press. */
+    disabled?: boolean
+    /** As wide as its parent. */
+    fullWidth?: boolean
+    /** Pressed. */
+    onClick?: (event: MouseEvent) => void
+    children?: string | number | (string | number)[]
+  }
+  export const Button: (props: ButtonProps) => LurqElement
+
+  /** The design system's text field. */
+  export interface InputProps extends Omit<Modifiers, "id" | "placeholder" | "size" | "disabled"> {
+    /** The id of the control itself: what is pressed, typed in and focused. */
+    id?: string
+    /** The signal of the text it edits. */
+    value?: string | Signal<string>
+    /** What it shows while it is empty. */
+    placeholder?: string
+    /** What a reader says it is, where no field labels it. */
+    label?: string
+    /** The icon at its start, by name. */
+    icon?: string
+    /** The theme's size. */
+    size?: string
+    /** Shows that its value is wrong. */
+    invalid?: boolean
+    /** Shows a warning. */
+    warning?: boolean
+    /** Shows that its value is right. */
+    valid?: boolean
+    /** Can be read and selected, not edited. */
+    readOnly?: boolean
+    /** Takes no input. */
+    disabled?: boolean
+    /** As wide as its parent. */
+    fullWidth?: boolean
+    /** Enter pressed in it. */
+    onSubmit?: (value: string) => void
+    /** Called with the text typed: with `value` a string, it is the app's to set. */
+    onChange?: (text: string) => void
+    defaultValue?: string
+  }
+  export const Input: (props: InputProps) => LurqElement
+
+  /** A control with its label, description and error. */
+  export interface FieldProps extends Omit<Modifiers, "disabled"> {
+    /** What it asks for. */
+    label?: string
+    /** A line under the label that says more. */
+    description?: string
+    /** What is wrong with the value, shown under it. */
+    error?: string
+    /** Marks it as required. */
+    required?: boolean
+    /** Marks it as optional. */
+    optional?: boolean
+    /** Shows that its value is wrong. */
+    invalid?: boolean
+    /** Shows a warning. */
+    warning?: boolean
+    /** Shows that its value is right. */
+    valid?: boolean
+    /** Shows it disabled. */
+    disabled?: boolean
+    /** As wide as its parent. */
+    fullWidth?: boolean
+    children?: Child
+  }
+  export const Field: (props: FieldProps) => LurqElement
+
+  /** The design system's checkbox. */
+  export interface CheckboxProps extends Omit<Modifiers, "id" | "disabled"> {
+    /** The id of the control itself: what is pressed, typed in and focused. */
+    id?: string
+    /** Its label: its text children. */
+    text?: string
+    /** Whether it is checked, or the signal it is bound to. */
+    checked?: boolean | Signal<boolean>
+    /** Shows neither checked nor not: some of a group are. */
+    indeterminate?: boolean
+    /** Shows that its value is wrong. */
+    invalid?: boolean
+    /** Takes no press. */
+    disabled?: boolean
+    /** Pressed: what it is to be now. */
+    onChange?: (value: boolean) => void
+    children?: string | number | (string | number)[]
+  }
+  export const Checkbox: (props: CheckboxProps) => LurqElement
+
+  /** The design system's switch. */
+  export interface SwitchProps extends Omit<Modifiers, "id" | "disabled"> {
+    /** The id of the control itself: what is pressed, typed in and focused. */
+    id?: string
+    /** Its label: its text children. */
+    text?: string
+    /** Whether it is on, or the signal it is bound to. */
+    on?: boolean | Signal<boolean>
+    /** Shows that its value is wrong. */
+    invalid?: boolean
+    /** Takes no press. */
+    disabled?: boolean
+    /** Pressed: what it is to be now. */
+    onChange?: (value: boolean) => void
+    children?: string | number | (string | number)[]
+  }
+  export const Switch: (props: SwitchProps) => LurqElement
+
+  /** The design system's slider. */
+  export interface SliderProps extends Omit<Modifiers, "id" | "disabled"> {
+    /** The id of the control itself: what is pressed, typed in and focused. */
+    id?: string
+    /** Its value, or the signal it is bound to. */
+    value?: number | Signal<number>
+    /** Its least value. */
+    min?: number
+    /** Its greatest value. */
+    max?: number
+    /** What its value moves by. */
+    step?: number
+    /** What a reader says it is. */
+    label?: string
+    /** Takes no input. */
+    disabled?: boolean
+    /** Moved: its new value. */
+    onChange?: (value: number) => void
+    /** Let go: its value. */
+    onChangeEnd?: (value: number) => void
+  }
+  export const Slider: (props: SliderProps) => LurqElement
+
+  /** The design system's select: one of its options. */
+  export interface SelectProps extends Omit<Modifiers, "placeholder" | "size" | "disabled"> {
+    /** The value chosen, or the signal it is bound to. */
+    value?: string | Signal<string>
+    /** What there is to choose: strings, or maps of value and label. */
+    options?: Option[]
+    /** What it shows while nothing is chosen. */
+    placeholder?: string
+    /** What a reader says it is. */
+    label?: string
+    /** The theme's size. */
+    size?: string
+    /** Shows that its value is wrong. */
+    invalid?: boolean
+    /** Takes no input. */
+    disabled?: boolean
+    /** Has a field to search its options. */
+    searchable?: boolean
+    /** Chosen: the value. */
+    onChange?: (value: string) => void
+  }
+  export const Select: (props: SelectProps) => LurqElement
+
+  /** The design system's card: a heading and what it holds. */
+  export interface CardProps extends Omit<Modifiers, "id" | "size" | "disabled" | "onClick"> {
+    /** The id of the control itself: what is pressed, typed in and focused. */
+    id?: string
+    /** Its heading. */
+    title?: string
+    /** A short word above its heading. */
+    label?: string
+    /** A line under its heading. */
+    description?: string
+    /** The theme's variant. */
+    variant?: string
+    /** The theme's size. */
+    size?: string
+    /** Shows it disabled. */
+    disabled?: boolean
+    /** Pressed, as a whole. */
+    onClick?: (event: MouseEvent) => void
+    children?: Child
+  }
+  export const Card: (props: CardProps) => LurqElement
+
+  /** The design system's picture: what its source shows, read and decoded off the UI thread. */
+  export interface PictureProps extends Omit<Modifiers, "id" | "width" | "height" | "aspectRatio"> {
+    /** The id of the picture itself: what is found and pressed. */
+    id?: string
+    /** What it shows: an address, a path, bytes. With none it is its box, a glyph and its label. */
+    src?: Source
+    /** What it is, to a person who does not see it, and in its box while it is not there. */
+    label?: string
+    /** Nothing a person must know: what reads the screen skips it. */
+    decorative?: boolean
+    /** Its width; its height follows the picture's ratio unless said. */
+    width?: number
+    /** Its height. */
+    height?: number
+    /** The box's width over its height, before the pixels are there. */
+    aspectRatio?: number
+    /** How the pixels fill the box. */
+    fit?: "cover" | "contain" | "fill" | "none"
+    /** The box's shape. */
+    shape?: "rounded" | "circle"
+    /** No corners, no surface behind it: the pixels alone. */
+    bare?: boolean
+    /** What is said under it: it is then a figure. */
+    caption?: string
+    /** A press opens it on the whole screen. */
+    lightbox?: boolean
+    /** Called once its pixels are there. */
+    onLoad?: () => void
+    /** Called once it did not load, with why. */
+    onError?: (why: { kind: string; message: string; status: number | null }) => void
+  }
+  export const Picture: (props: PictureProps) => LurqElement
+
+  /** The design system's video player, with its controls. */
+  export interface VideoPlayerProps extends Omit<Modifiers, "id"> {
+    /** The id of the player itself: what is found and pressed. */
+    id?: string
+    /** What it plays: an address, a path, bytes. Played with the feature `media`. */
+    src?: Source
+    /** Whether it plays: a boolean the app holds (with `on_playing_change`), or a signal of one it sets. */
+    playing?: boolean | Signal<boolean>
+    /** Whether it is silent, as `playing` is held. */
+    muted?: boolean | Signal<boolean>
+    /** It goes on from its start at its end. */
+    looped?: boolean
+    /** What it is called. */
+    title?: string
+    /** What is said under its title. */
+    description?: string
+    /** Called with whether a person makes it play. */
+    onPlayingChange?: (value: boolean) => void
+    /** Called with whether a person mutes it. */
+    onMutedChange?: (value: boolean) => void
+    /** Called once it opened and is ready to play. */
+    onLoad?: (info: { duration: number | null; width: number | null; height: number | null; sound: boolean }) => void
+    /** Called each time it starts moving. */
+    onStarted?: () => void
+    /** Called each time it played to its end. */
+    onEnded?: () => void
+    /** Called once it cannot play, with why. */
+    onError?: (why: { kind: string; message: string; status: number | null }) => void
+    /** Whether its bar and its middle button are drawn. */
+    controls?: boolean
+    /** Its picture's width over its height: 16 by 9 unless said. */
+    aspect?: number
+  }
+  export const VideoPlayer: (props: VideoPlayerProps) => LurqElement
+
+  /** A video without the player's controls: its picture, as in a feed. */
+  export interface VideoProps extends Omit<Modifiers, "id"> {
+    /** The id of the player itself: what is found and pressed. */
+    id?: string
+    /** What it plays: an address, a path, bytes. Played with the feature `media`. */
+    src?: Source
+    /** Whether it plays: a boolean the app holds (with `on_playing_change`), or a signal of one it sets. */
+    playing?: boolean | Signal<boolean>
+    /** Whether it is silent, as `playing` is held. */
+    muted?: boolean | Signal<boolean>
+    /** It goes on from its start at its end. */
+    looped?: boolean
+    /** What it is called. */
+    title?: string
+    /** What is said under its title. */
+    description?: string
+    /** Called with whether a person makes it play. */
+    onPlayingChange?: (value: boolean) => void
+    /** Called with whether a person mutes it. */
+    onMutedChange?: (value: boolean) => void
+    /** Called once it opened and is ready to play. */
+    onLoad?: (info: { duration: number | null; width: number | null; height: number | null; sound: boolean }) => void
+    /** Called each time it starts moving. */
+    onStarted?: () => void
+    /** Called each time it played to its end. */
+    onEnded?: () => void
+    /** Called once it cannot play, with why. */
+    onError?: (why: { kind: string; message: string; status: number | null }) => void
+    /** Whether its bar and its middle button are drawn. */
+    controls?: boolean
+    /** Its picture's width over its height: 16 by 9 unless said. */
+    aspect?: number
+  }
+  export const Video: (props: VideoProps) => LurqElement
+
+  /** The design system's sound player. */
+  export interface AudioPlayerProps extends Omit<Modifiers, "id"> {
+    /** The id of the player itself: what is found and pressed. */
+    id?: string
+    /** What it plays: an address, a path, bytes. Played with the feature `media`. */
+    src?: Source
+    /** Whether it plays: a boolean the app holds (with `on_playing_change`), or a signal of one it sets. */
+    playing?: boolean | Signal<boolean>
+    /** Whether it is silent, as `playing` is held. */
+    muted?: boolean | Signal<boolean>
+    /** It goes on from its start at its end. */
+    looped?: boolean
+    /** What it is called. */
+    title?: string
+    /** What is said under its title. */
+    description?: string
+    /** Called with whether a person makes it play. */
+    onPlayingChange?: (value: boolean) => void
+    /** Called with whether a person mutes it. */
+    onMutedChange?: (value: boolean) => void
+    /** Called once it opened and is ready to play. */
+    onLoad?: (info: { duration: number | null; width: number | null; height: number | null; sound: boolean }) => void
+    /** Called each time it starts moving. */
+    onStarted?: () => void
+    /** Called each time it played to its end. */
+    onEnded?: () => void
+    /** Called once it cannot play, with why. */
+    onError?: (why: { kind: string; message: string; status: number | null }) => void
+    /** Its form: full, compact, voice, mini. */
+    variant?: string
+  }
+  export const AudioPlayer: (props: AudioPlayerProps) => LurqElement
+
+  /** lurq::ui's ActionBar, built from its own setters. */
+  export interface ActionBarProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What `ActionBar` needs: its `count`. */
+    count?: number
+    /** What the bar says of the selection, in place of "3 selected": "3 files". */
+    countText?: string
+    /** What the bar is called to what reads the tree, in place of what it says of the selection: "Actions on 3 files". */
+    label?: string
+    /** Adds an action on what is selected, after the ones the bar has: a button, which the bar makes a ghost one of its size. A bar has several. */
+    action?: ButtonOptions
+    /** Adds actions on what is selected, after the ones the bar has. */
+    actions?: ButtonOptions | ButtonOptions[]
+    /** Adds an action that destroys what is selected: drawn in the destructive color. */
+    destructiveAction?: ButtonOptions
+    /** Adds actions that destroy what is selected, after the ones the bar has. */
+    destructiveActions?: ButtonOptions | ButtonOptions[]
+    /** What clearing the selection does, after the handlers there are: the button at the end of the bar, and Escape where `escape_clears`. Without one the bar has no clear button. */
+    onClear?: () => any
+    /** What the clear button is called, to what reads the tree: "Clear selection" by default. */
+    clearLabel?: string
+    /** What the button that opens the menu of the actions a mounted bar has no room for is called: "More actions" by default. */
+    moreLabel?: string
+    /** The edge of what it acts on that the bar stands at: the bottom, or the top. */
+    side?: "bottom" | "top"
+    /** Whether Escape clears the selection while the bar is shown, wherever the focus is, unless what has the focus took the key itself. */
+    escapeClears?: boolean
+    /** Where the focus goes when the bar leaves with the focus in it: the selection cleared by its clear button or by Escape, or emptied by one of its actions. The list the bar acts on, or the row the selection started at; without it the focus leaves with the bar. A bar does this where it is mounted (`mount`), which keeps where the focus is. */
+    returnFocus?: ElementRef
+    /** Styles one part of this bar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Puts the bar in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** The id of the bar. Its clear button has this id with `-clear` after it. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const ActionBar: (props: ActionBarProps) => LurqElement
+
+  /** lurq::ui's ActionSheet, built from its own setters. */
+  export interface ActionSheetProps extends Omit<Modifiers, "id"> {
+    /** What `ActionSheet` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `ActionSheet` needs: its `items`. */
+    items?: MenuItemOptions | MenuItemOptions[]
+    /** One more option, after the others. */
+    item?: MenuItemOptions
+    /** What the sheet is about, over its options, in the muted role. */
+    title?: string
+    /** What Cancel says: the locale's word ("Cancel" in English) unless told. */
+    cancelLabel?: string
+    /** Called when it is closed without an option: Cancel, the scrim, Escape. */
+    onDismiss?: () => any
+    /** The sheet where it is declared, open or not, without the scrim and not over the screen: for a gallery, a screenshot, a test. */
+    inline?: boolean
+    /** Turns a state a recipe's rules name on or off. */
+    state?: [string, boolean]
+    /** The style of one part, over the theme's. */
+    style?: [string, PartStyleOptions]
+    /** The id of the sheet; its options are `<id>-option-<n>` and Cancel `<id>-cancel`. */
+    id?: string
+  }
+  export const ActionSheet: (props: ActionSheetProps) => LurqElement
+
+  /** lurq::ui's AiLabel, built from its own setters. */
+  export interface AiLabelProps extends Omit<Modifiers, "size" | "id"> {
+    /** The word it draws in place of "AI": the app's word for it, or the word in another language. */
+    text?: string
+    /** What it is called to tooling that reads the tree, where that is more than the word it draws: "Generated by AI". */
+    label?: string
+    /** The icon before the word, by its name in the theme's set, in place of the sparkles; `None` for no icon. */
+    icon?: string
+    /** An `AiLabelSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Puts the label in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this label over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the label's root. */
+    id?: string
+  }
+  export const AiLabel: (props: AiLabelProps) => LurqElement
+
+  /** lurq::ui's Alert, built from its own setters. */
+  export interface AlertProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What `Alert` needs: its `title`. */
+    title?: string
+    /** More of it, under the title. */
+    description?: string
+    /** Its tone: an `AlertVariant`, or a variant a theme adds, which has the neutral one's icon and role. */
+    variant?: string
+    /** An icon of the theme's set in place of the variant's, or none: `icon(None)`. */
+    icon?: string
+    /** Adds something that can be done about it, after the actions already there: a button, a link. An alert has several, the least first and the main one last, at its end before the close control, or under its words where it is `stacked`. A second call adds, and does not take the place of the first. Beside the words the actions take at most half of the alert: a button whose label is longer cuts it with an ellipsis, and the words keep the rest. */
+    action?: Child
+    /** Adds each of `actions`, as `action` does. */
+    actions?: Child | Child[]
+    /** Whether its actions are under its words, at their start, wrapping where one line does not hold them, and not at its end: for words long enough to need the alert's width, or more actions than its end has room for. */
+    stacked?: boolean
+    /** Whether what is in it stands at the top and not on the middle of its actions: the icon, the words, the actions at its end and the close control on its first line, however many lines the words take. */
+    alignTop?: boolean
+    /** A quieter line after its actions, under its words: what a press of them does not say ("A new token is shown once"). */
+    note?: string
+    /** Whether it is laid out for a narrow column, as an inspector has it: the icon beside the title alone, and the description, the body, the actions and the note under them across the whole alert. Its actions are under its words, as a `stacked` one's are. */
+    compact?: boolean
+    /** Whether its actions, where they are under its words (a stacked or a compact alert), stand at their far end and not at their start. */
+    actionsEnd?: boolean
+    /** Adds elements under the description. */
+    children?: Child | Child[]
+    /** What it is called to tooling that reads the tree, in place of its title. */
+    label?: string
+    /** What it is to tooling that reads the tree, in place of its variant's: `"status"` for a warning that is no news, `"alert"` for an informative one that is urgent. */
+    role?: string
+    /** Puts the alert in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a press of its close control, which it has once it is given one: an alert with no `on_close` has no close control. The app takes the alert away. A second handler is called after the first. */
+    onClose?: () => any
+    /** Styles one part of this alert over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the box. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Alert: (props: AlertProps) => LurqElement
+
+  /** lurq::ui's AngleSlider, built from its own setters. */
+  export interface AngleSliderProps extends Omit<Modifiers, "wrap" | "disabled" | "id" | "focusable"> {
+    /** What `AngleSlider` needs: its `angle`. */
+    angle?: Signal<number>
+    /** The least angle: 0 unless told. */
+    min?: number
+    /** The greatest angle: 360 unless told. A range of more than a turn is turned round more than once. */
+    max?: number
+    /** How far apart the angles it takes are, from the least: what an arrow key moves it by and what a drag snaps to. 1 unless told. */
+    step?: number
+    /** What Page Up and Page Down move it by: 15 unless told, in whole steps and at least one. */
+    pageStep?: number
+    /** Whether it goes round, past its greatest angle to its least and back: where its range is a whole turn, as the 0 to 360 it has unless told is. On unless told; off, or with a range of less or more than a turn, it stops at its ends, and a drag past an end stays there until it comes back. */
+    wrap?: boolean
+    /** Called each time a person changes the angle, with the new angle: as a drag moves it, a press, a key. Not called when the app sets the signal, nor for a press that leaves it as it is. A second handler is called after the first. */
+    onChange?: (value0: number) => any
+    /** Called when an interaction is over, with the angle as it then is, where it is another than it was as the interaction began: the drag let go, the key's step made. A second handler is called after the first. */
+    onChangeEnd?: (value0: number) => any
+    /** What it is called to tooling: the locale's "Angle" unless told. A field gives it its label. */
+    label?: string
+    /** What it says the angle is, in the middle of the dial and to tooling: "45°" unless told, with the decimals of the step ("22.5°"). */
+    valueText?: (value0: number) => any
+    /** Whether it takes no input: dimmed, and no stop of Tab. */
+    disabled?: boolean
+    /** Puts the dial in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this dial over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the dial: what is dragged and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const AngleSlider: (props: AngleSliderProps) => LurqElement
+
+  /** lurq::ui's AreaChart, built from its own setters. */
+  export interface AreaChartProps extends Modifiers {
+    /** What `AreaChart` needs: its `categories`. */
+    categories?: string | string[]
+    /** What `AreaChart` needs: its `series`. */
+    series?: ChartSeriesOptions | ChartSeriesOptions[]
+    /** Whether the areas are stacked, one on another, the first at the bottom: a whole and its parts. Overlaid unless told. */
+    stacked?: boolean
+    /** How a line goes from one value to the next: straight, as the board draws it, or smooth. */
+    curve?: "straight" | "smooth"
+    /** The texts under the plot, spread from its start to its end, in place of the categories' names. */
+    axisLabels?: string | string[]
+  }
+  export const AreaChart: (props: AreaChartProps) => LurqElement
+
+  /** lurq::ui's AudioQueue, built from its own setters. */
+  export interface AudioQueueProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `AudioQueue` needs: its `current`. */
+    current?: Signal<number>
+    /** What `AudioQueue` needs: its `items`. */
+    items?: AudioQueueItemOptions | AudioQueueItemOptions[]
+    /** Adds a track at the end. */
+    item?: AudioQueueItemOptions
+    /** Whether the current track plays: the equalizer for its number. */
+    playing?: boolean
+    /** Called with the index of a row pressed, where it is another than the current one and can be played. Each call adds a handler. */
+    onChange?: (value0: number) => any
+    /** What the queue is called, to what reads the tree: "Queue" unless told. */
+    label?: string
+    /** What a row's "more" button is called: "More" unless told. */
+    moreLabel?: string
+    /** What the equalizer of the row that plays is called: "Now playing" unless told. */
+    playingLabel?: string
+    /** Whether the queue takes no input. */
+    disabled?: boolean
+    /** Puts the queue in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this queue over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const AudioQueue: (props: AudioQueueProps) => LurqElement
+
+  /** lurq::ui's Avatar, built from its own setters. */
+  export interface AvatarProps extends Omit<Modifiers, "size" | "presence" | "id"> {
+    /** What `Avatar` needs: its `name`. */
+    name?: string
+    /** The letters the face shows, in place of the initials it takes from the name: the app's own way of making them ("Ada Lovelace" as "AL" where the first two words give them, a project's one letter). The name stays what tooling that reads the tree calls the avatar. Empty letters show the icon of a person, as a name with no letters does. */
+    initials?: string
+    /** A picture of the person in place of the initials, which fills the avatar and is clipped to its shape: a `Picture` of pixels the app has, of a file or bytes it decodes, of a resource or an address the app's loader reads, with a cache key and a size to decode to where it wants them. While the picture is on its way, and when it did not come, the avatar shows its initials or its icon, and they go out over the picture when it is there. */
+    picture?: PictureOptions
+    /** An icon in place of the initials, by its name in the theme: for what is not a person, a bot or a team. `None` is no icon at all, not even the person a name with no letters has. */
+    icon?: string
+    /** An `AvatarSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Its `shape`. */
+    shape?: "circle" | "square"
+    /** The dot at its corner that says whether the person is there; `None` for no dot. */
+    presence?: "online" | "away" | "busy" | "offline"
+    /** What the dot says to tooling that reads the tree, after the name, in place of the presence's own word ("online", "away", "busy", "offline"): the app's word for it, or the word in another language. */
+    presenceLabel?: string
+    /** Puts the avatar in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this avatar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the avatar's root. */
+    id?: string
+  }
+  export const Avatar: (props: AvatarProps) => LurqElement
+
+  /** lurq::ui's AvatarGroup, built from its own setters. */
+  export interface AvatarGroupProps extends Omit<Modifiers, "size" | "id"> {
+    /** What `AvatarGroup` needs: its `avatars`. */
+    avatars?: AvatarOptions | AvatarOptions[]
+    /** The most avatars the group shows; after them it shows how many it leaves out. */
+    maxShown?: number
+    /** The size of every avatar in the group: an `AvatarSize`, or a size the theme's recipe names. */
+    size?: string
+    /** What the group is called to tooling that reads the tree: "Reviewers". Without one it is called by the names of the avatars it shows and how many it leaves out. */
+    label?: string
+    /** Puts the group in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this group over what the theme gives it: on a card, the ring is the card's color. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+  }
+  export const AvatarGroup: (props: AvatarGroupProps) => LurqElement
+
+  /** lurq::ui's Badge, built from its own setters. */
+  export interface BadgeProps extends Omit<Modifiers, "size" | "id"> {
+    /** What `Badge` needs: its `label`. */
+    label?: string
+    /** A `BadgeVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** A `BadgeSize`, or a size the theme's recipe names. */
+    size?: string
+    /** The shape of its corners. */
+    shape?: "pill" | "square"
+    /** An icon before the text, by its name in the theme's set. */
+    icon?: string
+    /** Whether a dot in the variant's color stands before the text: online, away. The badge is then drawn with an edge and no fill, and the variant colors the dot. */
+    dot?: boolean
+    /** Whether the badge is a dot alone, in the variant's color. Its text is not drawn, and is still what it is called. */
+    dotOnly?: boolean
+    /** The most a count shows: past it the count is `max` and a plus, "99+". 99 unless told. */
+    max?: number
+    /** Whether a count of 0 is drawn. It is not, unless told. */
+    showZero?: boolean
+    /** Whether the badge gives way where it has less room than its word: down to its dot, its icon and its padding, its word ending in an ellipsis. What reads the tree is still told the whole word. Off unless told: a badge keeps its width. */
+    truncate?: boolean
+    /** Whether the whole word is said in a tooltip while it is cut, as `Tooltip::when_cut` says: a badge that gives way in a narrow row. It shows only while the last layout cut the word, and not on a badge on an element. Off unless told. */
+    tooltipWhenCut?: boolean
+    /** Refers to the word's text once it is laid out: whether the last layout cut it (`ElementRef::text_cut`), for a tooltip of the app's own (`Tooltip::when_cut(&word)`, with a hint while it is whole). `tooltip_when_cut` reads it too where it is given. */
+    wordRef?: ElementRef
+    /** Puts the badge on the top end corner of `element`, the round end of the badge centred a little in from the corner, with a ring of the background around it: a dot or a count on what it is about. The two are one element, as large as `element`; the badge reaches past it, so what holds them gives it room or does not clip. A count that is not drawn leaves `element` alone. */
+    on?: Child
+    /** Puts the badge in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this badge over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the badge itself (its root), not of what it is on. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const Badge: (props: BadgeProps) => LurqElement
+
+  /** lurq::ui's Banner, built from its own setters. */
+  export interface BannerProps extends Omit<Modifiers, "sticky" | "id" | "focusable"> {
+    /** What `Banner` needs: its `text`. */
+    text?: string
+    /** Its tone: an `AlertVariant`, or a variant a theme adds, which has the neutral one's icon and role. */
+    variant?: string
+    /** An icon of the theme's set in place of the variant's, or none: `icon(None)`. */
+    icon?: string
+    /** What can be done about it, after the text: a button, or any element. It is the one action: a second, or a `link`, takes its place. */
+    action?: Child
+    /** A link as the action, after the text, in the variant's color and semibold: "Update now". It takes the place of an action given before. */
+    link?: LinkOptions
+    /** Whether it is shown: the app's to say, which a press of the close control does not change. It is unless it says; taken away it fades out. */
+    open?: boolean
+    /** Whether what is in it stands in its middle, as a bar at the top of a window has it, rather than from its start. */
+    centered?: boolean
+    /** Whether it sticks to the top of what scrolls the page it is on. */
+    sticky?: boolean
+    /** What it is called to tooling that reads the tree, in place of its text. */
+    label?: string
+    /** What it is to tooling that reads the tree, in place of its variant's. */
+    role?: string
+    /** Puts the banner in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a press of its close control, which it has once it is given one: a banner with no `on_close` has no close control. The app takes the banner away: `open(false)`. A second handler is called after the first. */
+    onClose?: () => any
+    /** Styles one part of this banner over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the bar. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Banner: (props: BannerProps) => LurqElement
+
+  /** lurq::ui's BarChart, built from its own setters. */
+  export interface BarChartProps extends Modifiers {
+    /** What `BarChart` needs: its `categories`. */
+    categories?: string | string[]
+    /** What `BarChart` needs: its `series`. */
+    series?: ChartSeriesOptions | ChartSeriesOptions[]
+    /** Which way the bars run: standing up from the bottom (`Vertical`, the board's), or lying across from the start (`Horizontal`), the names of the categories at the start and the values under the plot. Long names read better across. */
+    orientation?: "horizontal" | "vertical"
+    /** Whether the series are stacked, one on another in each category, the first at the bottom: a whole and its parts. Side by side unless told. */
+    stacked?: boolean
+    /** The category that is current, the latest release: its bars are in their colors and the others in the input's. */
+    current?: number
+  }
+  export const BarChart: (props: BarChartProps) => LurqElement
+
+  /** lurq::ui's BarList, built from its own setters. */
+  export interface BarListProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What `BarList` needs: its `items`. */
+    items?: BarListItemOptions | BarListItemOptions[]
+    /** Adds a row after those it has. */
+    item?: BarListItemOptions
+    /** What the list shows, over its rows: "Slowest tests". It is the list's name to tooling unless it has a label. */
+    title?: string
+    /** The line under the title: what the values are, "Seconds". */
+    description?: string
+    /** What the list is called, to what reads the tree, where it has no title or another name is wanted. */
+    label?: string
+    /** The value a bar fills its track at. Not given, the largest value rounded up to a round number. */
+    max?: number
+    /** The color the bars are drawn in, a role of the palette or a color, as a chart's series takes it: the first of the chart colors, `Chart1` (`series_color(0)`), unless given. */
+    color?: string
+    /** Writes a row's value as the app does: `|seconds| format!("{seconds:.1} s")`. Not given, the values are written with as many decimals as the most precise of them has, up to 2. */
+    valueText?: (value0: number) => any
+    /** What a list with no rows says: "No data" when not given. */
+    emptyText?: string
+    /** Whether the list is drawn in the board's card, as it is unless told otherwise: off, the rows stand on what holds them (a card of the app's, a panel). */
+    framed?: boolean
+    /** Called with the key of the row pressed (its name, unless it has a `key`), after the row's own handlers: every row that is not disabled is then pressed. A second handler is called after the first. */
+    onSelect?: (value0: string) => any
+    /** Puts the list in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this list over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the list's box. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const BarList: (props: BarListProps) => LurqElement
+
+  /** lurq::ui's Blockquote, built from its own setters. */
+  export interface BlockquoteProps extends Omit<Modifiers, "id"> {
+    /** What `Blockquote` needs: its `text`. */
+    text?: string
+    /** Adds elements under the text. */
+    children?: Child | Child[]
+    /** Its name to what reads the tree: who said it, where it is from. */
+    label?: string
+    /** Puts it in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+  }
+  export const Blockquote: (props: BlockquoteProps) => LurqElement
+
+  /** lurq::ui's Breadcrumb, built from its own setters. */
+  export interface BreadcrumbProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `Breadcrumb` needs: its `steps`. */
+    steps?: BreadcrumbStepOptions | BreadcrumbStepOptions[]
+    /** A `BreadcrumbVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** Whether the steps the breadcrumb has no room for go into the menu of the ellipsis: the ones nearest the first first, the first and the last never, and back as it is given room. It is what a mounted breadcrumb does (`mount`): it keeps which steps its row dropped. With `max_shown` too, no more than that many are shown where there is room for more. On a breadcrumb that is not mounted it does nothing: built on its own a breadcrumb is its still form, which cuts its last step and folds none. */
+    overflow?: boolean
+    /** Whether the last step is the page one is on: it is unless told otherwise. `false` is a trail that ends with a link, as every step before it is (unless that step is told `link(false)`): the way to a page that is not in the trail itself. The same as `BreadcrumbStep::link(true)` on the last step. */
+    current?: boolean
+    /** A step, after the steps the breadcrumb has already. The last is the page one is on. */
+    step?: BreadcrumbStepOptions
+    /** The most steps shown: with more, the first, an ellipsis and the last `max - 1`. Never fewer than two, the first and the last; all of them without it. */
+    maxShown?: number
+    /** What the breadcrumb is called to what reads the tree: "Breadcrumb" unless told otherwise. */
+    label?: string
+    /** What the ellipsis is called to what reads the tree: "Show the hidden steps" unless told otherwise. */
+    moreLabel?: string
+    /** Whether the menu of the hidden steps is open, and what it hangs from: the app's `Signal<bool>`, which a press of the ellipsis turns, and choosing a step, a press outside and Escape set to `false`. The anchor is the ellipsis's own: the app keeps it so that the menu stays the same menu while it is open. A mounted breadcrumb keeps its own where it is not given them; one built on its own without them opens nothing. */
+    menu?: [Signal<boolean>, ElementRef]
+    /** Whether the breadcrumb takes no input: no step is followed. */
+    disabled?: boolean
+    /** Whether Tab stops at the links of the steps and at the ellipsis; it does unless told otherwise. `false` is a breadcrumb the pointer and the app's own shortcuts reach: Tab passes them by, and a press of one follows it and leaves the focus where it was. A link the app focuses is followed by Enter and Space as before, and they are the same to what reads the tree. */
+    tabStop?: boolean
+    /** The most a link is wide: a longer name is cut there with an ellipsis, and a tooltip says it whole while it is cut. A link keeps its room, so the page one is on gives way where the row is short. A number of logical pixels, or another `Length`. */
+    linkMaxWidth?: Length
+    /** Puts the breadcrumb in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called when a step is followed, with its value, after the step's own handlers. */
+    onSelect?: (value0: string) => any
+    /** Styles one part of this breadcrumb over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root, and the prefix of the ids of its parts by the part-ids rule: the ellipsis `x-ellipsis`, the separators `x-separator`, `x-separator-2`, `x-separator-3` in their order (a repeated part with no key of its own is numbered from its second node, as in every component, so there is no `x-separator-1`). A step's own id is on the step. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Breadcrumb: (props: BreadcrumbProps) => LurqElement
+
+  /** lurq::ui's BulletedList, built from its own setters. */
+  export interface BulletedListProps extends Omit<Modifiers, "id"> {
+    /** What `BulletedList` needs: its `items`. */
+    items?: BulletedListItemOptions | BulletedListItemOptions[]
+    /** Adds an item. */
+    item?: BulletedListItemOptions
+    /** What stands before each item: a `BulletedListMarker`, or the name of an icon of the theme's set. */
+    marker?: "bullet" | "number" | "none"
+    /** The number of the first item of a numbered list, in place of 1. */
+    start?: number
+    /** How a numbered list writes the number of an item, in place of `1.`: `a)`, `i.`, a number in another script. */
+    numberText?: (value0: number) => any
+    /** Its name to what reads the tree. */
+    label?: string
+    /** Puts it in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+  }
+  export const BulletedList: (props: BulletedListProps) => LurqElement
+
+  /** lurq::ui's ButtonGroup, built from its own setters. */
+  export interface ButtonGroupProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
+    /** What `ButtonGroup` needs: its `buttons`. */
+    buttons?: ButtonOptions | ButtonOptions[]
+    /** A `ButtonGroupVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** The size of every button in the group: a `ButtonGroupSize`. */
+    size?: string
+    /** A button of the group, after the ones it has. */
+    button?: ButtonOptions
+    /** What the group is called to what reads the tree: what its buttons are for together. */
+    label?: string
+    /** Whether the whole group takes no input: every button in it is disabled. */
+    disabled?: boolean
+    /** Puts the group in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this group over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const ButtonGroup: (props: ButtonGroupProps) => LurqElement
+
+  /** lurq::ui's Callout, built from its own setters. */
+  export interface CalloutProps extends Omit<Modifiers, "id"> {
+    /** What `Callout` needs: its `text`. */
+    text?: string
+    /** What it is, in a word, over its text: "Note", "Tip", "Warning". */
+    title?: string
+    /** Adds elements under the text. */
+    children?: Child | Child[]
+    /** Its tone: an `AlertVariant`, or a variant a theme adds, which has the neutral one's icon. */
+    variant?: string
+    /** An icon of the theme's set in place of the variant's, or none: `icon(None)`. */
+    icon?: string
+    /** Whether it has a bar along its start in the variant's color, its title in that color with the icon before it, as a note of a document has. */
+    bar?: boolean
+    /** What it is called to tooling that reads the tree, in place of its title. */
+    label?: string
+    /** What it is to tooling that reads the tree, in place of a `note`. */
+    role?: string
+    /** Puts the callout in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this callout over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the box. */
+    id?: string
+  }
+  export const Callout: (props: CalloutProps) => LurqElement
+
+  /** lurq::ui's Carousel, built from its own setters. */
+  export interface CarouselProps extends Omit<Modifiers, "focusable" | "wrap" | "width" | "disabled" | "id"> {
+    /** What `Carousel` needs: its `slides`. */
+    slides?: Child | Child[]
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** One more slide, after the others. */
+    slide?: Child
+    /** Which slide the carousel is at, counted from 0, to read and to set: the first one shown, where it shows several. Without it the carousel keeps it, and starts at the first. */
+    index?: Signal<number>
+    /** Which slide the carousel is at, as the app says it each time: the carousel asks for another with `on_change` and shows what it is told. */
+    indexControlled?: [number, (value0: number) => any]
+    /** Called when the carousel comes to another slide, with the one it is. */
+    onIndexChange?: (value0: number) => any
+    /** How many slides the room shows at once, each as wide as its share: 1 unless told. A turn moves by one. */
+    perView?: number
+    /** The room between two slides: 12 unless told. */
+    gap?: number
+    /** Whether the first slide comes after the last, and the last before the first. */
+    wrap?: boolean
+    /** Whether the round buttons beside the slides show: they do unless told. */
+    arrows?: boolean
+    /** Whether the dots under the slides show: they do unless told, where there is more than one place to be at. */
+    dots?: boolean
+    /** Turns to the next slide by itself every `every`, from the last to the first. It waits while the pointer is over the carousel and while the focus is in it from the keyboard, and stops for good once a person turns it. */
+    autoplay?: number
+    /** How wide the carousel is, its buttons with it: all the room there is unless told, and never wider than its room. The slides share what the buttons leave. */
+    width?: Length
+    /** Half the opacity; it takes nothing. */
+    disabled?: boolean
+    /** What it is called to tooling that reads the tree: "Carousel" unless told. */
+    label?: string
+    /** What the button before is called: "Previous slide" unless told. */
+    previousLabel?: string
+    /** What the button after is called: "Next slide" unless told. */
+    nextLabel?: string
+    /** What a slide and its dot are called, from which it is, counted from 1, and how many there are: "Slide 2 of 4" unless told. */
+    slideLabel?: (value0: number, value1: number) => any
+    /** Turns a state a recipe's rules name on or off. */
+    state?: [string, boolean]
+    /** The style of one part, over the theme's. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+  }
+  export const Carousel: (props: CarouselProps) => LurqElement
+
+  /** lurq::ui's ChartLegend, built from its own setters. */
+  export interface ChartLegendProps extends Omit<Modifiers, "size" | "id"> {
+    /** What `ChartLegend` needs: its `items`. */
+    items?: ChartLegendItemOptions | ChartLegendItemOptions[]
+    /** An item more. */
+    item?: ChartLegendItemOptions
+    /** The mark of each series: the board's square unless told. */
+    shape?: "square" | "dot"
+    /** How the items stand: in a row that wraps unless told, or one under another, each as wide as the legend with its value at its end and its name in the foreground, as the board's pie has them. */
+    orientation?: "horizontal" | "vertical"
+    /** The size of the chart it stands in, which the items one under another follow: 7 apart with names of 12 in `Sm`, 8 apart with names of 13 in `Md`. */
+    size?: "sm" | "md"
+    /** The series hidden, as the app holds them: `on_change` is told the next after each press. */
+    hiddenControlled?: [string | string[], (value0: string | string[]) => any]
+    /** Called with the series hidden after each press that changes them, bound or not. A second handler is called after the first. */
+    onHiddenChange?: (value0: string | string[]) => any
+    /** What the legend is called to tooling: "Legend" unless told. */
+    label?: string
+    /** Its `state`. */
+    state?: [string, boolean]
+    /** Its `style`. */
+    style?: [string, PartStyleOptions]
+    /** The id of the row; an item's is the legend's with `-item-` and its place. */
+    id?: string
+  }
+  export const ChartLegend: (props: ChartLegendProps) => LurqElement
+
+  /** lurq::ui's ChartTooltip, built from its own setters. */
+  export interface ChartTooltipProps extends Omit<Modifiers, "id"> {
+    /** What `ChartTooltip` needs: its `title`. */
+    title?: string
+    /** A row more. */
+    row?: ChartTooltipRowOptions
+    /** Rows more. */
+    rows?: ChartTooltipRowOptions | ChartTooltipRowOptions[]
+    /** Its `state`. */
+    state?: [string, boolean]
+    /** Its `style`. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const ChartTooltip: (props: ChartTooltipProps) => LurqElement
+
+  /** lurq::ui's CheckboxCard, built from its own setters. */
+  export interface CheckboxCardProps extends Omit<Modifiers, "focusable"> {
+    /** What `CheckboxCard` needs: its `title`. */
+    title?: string
+    /** Whether the card is checked: its box is, and its edge is the primary color. */
+    checked?: boolean
+    /** Checked while `checked` is true, which a press turns. Handlers of `CheckboxCard::on_change` are told of a press after the signal is set, and not when the app sets it. */
+    bind?: Signal<boolean>
+    /** Called on a press, with what the card is to be: checked if it was not. A second handler is called after the first. */
+    onChange?: (value0: boolean) => any
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const CheckboxCard: (props: CheckboxCardProps) => LurqElement
+
+  /** lurq::ui's Chip, built from its own setters. */
+  export interface ChipProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `Chip` needs: its `label`. */
+    label?: string
+    /** An icon before the text while the chip is not chosen, by its name in the theme's set. While it is chosen the check is in its place. */
+    icon?: string
+    /** Whether the chip is chosen. */
+    selected?: boolean
+    /** Chosen while `selected` is true, which a press turns. */
+    bind?: Signal<boolean>
+    /** Whether the chip takes no input. */
+    disabled?: boolean
+    /** Puts the chip in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a press, with what the chip is to be: chosen if it was not. */
+    onChange?: (value0: boolean) => any
+    /** Styles one part of this chip over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Chip: (props: ChipProps) => LurqElement
+
+  /** lurq::ui's CodeBlock, built from its own setters. */
+  export interface CodeBlockProps extends Omit<Modifiers, "wrap" | "minHeight" | "maxHeight" | "copyText" | "onCopy" | "selectable" | "id" | "focusable"> {
+    /** What `CodeBlock` needs: its `code`. */
+    code?: string
+    /** The language of the code (`rust`, `toml`): whose tokenizer tells its words apart (`code::register_tokenizer` gives a language one), what the bar shows where the block has no title, and what tooling is told. A language with no tokenizer is plain text. */
+    language?: string
+    /** Styles the tokens named `name` (`"keyword"`, `"string.escape"`, `"function.macro"`) over the theme's code colors: a part of that name in the block's recipe. A token with no style of its own name takes its less particular name's (`keyword.control.rust`, `keyword.control`, `keyword`). */
+    tokenStyle?: [string, PartStyleOptions]
+    /** What the bar shows in place of the language: a file's name. On one line, ending in an ellipsis where the bar has no room. */
+    title?: string
+    /** What the bar shows after its title, before the copy button: what the app says of the code, as how many lines it has ("22 lines"). On one line; the title gives way first where the bar has no room. */
+    barMeta?: string
+    /** Where the bar's other text (`bar_meta`) stands: by the copy button unless told, or after the title, the copy button alone at the bar's end. */
+    barMetaAt?: "byCopy" | "byTitle"
+    /** Its name to what reads the tree: its title, or its language, unless told. */
+    label?: string
+    /** Numbers the lines, in a column at their start that a selection does not take. Off by default. */
+    lineNumbers?: boolean
+    /** The number of the first line, where the code is a part of a file: 1 by default. */
+    firstLine?: number
+    /** Picks lines out, by their numbers (from `first_line`): a band behind each across the block, its number in the color of the code. */
+    highlightLines?: number | number[]
+    /** Wraps the lines at the block's width, where they are one line each that scrolls sideways otherwise. */
+    wrap?: boolean
+    /** The least height of the block, its bar with it: a short snippet stands in a room this high. */
+    minHeight?: Length
+    /** The greatest height of the block, its bar with it: the code scrolls down past it. */
+    maxHeight?: Length
+    /** Shows the first `lines` lines of a longer code alone, and a button under them (`show_all_text`) that shows all of them in place, and fewer again (`show_less_text`). The copy button copies the whole code, folded or not. A code of no more lines is shown whole, with no button. */
+    fold?: number
+    /** Whether a block that folds starts with all its lines shown, its button saying `show_less_text`: a block at rest in its shown state. Folded unless told. Mounted, the block keeps what the person made it after that. */
+    foldOpen?: boolean
+    /** Whether the block is folded, held by the app: `true` folded, `false` all its lines shown. A press of its button sets it; the app sets it to fold or unfold the block, and keeps it across a block mounted again. In place of `fold_open` and of the state the block keeps itself. */
+    folded?: Signal<boolean>
+    /** Told whether the block is folded after a press of its button: `true` folded, `false` unfolded. */
+    onFold?: (value0: boolean) => any
+    /** Whether the button under a folded block has a chevron after its text (`CodeBlockPart::FoldIcon`): down while the block is folded, up once it is unfolded. Off unless told. */
+    foldIcon?: boolean
+    /** Where the chevron of the button under a folded block stands (`fold_icon`): after the button's text unless told, or before it. */
+    foldIconAt?: "trailing" | "leading"
+    /** What the button under a folded block says ("Show all"). */
+    showAllText?: string
+    /** What the button under an unfolded block says ("Show less"). */
+    showLessText?: string
+    /** Whether the bar has the button that copies the code: shown unless told otherwise. */
+    copyButton?: boolean
+    /** The copy button's name ("Copy code"). */
+    copyLabel?: string
+    /** The copy button's name while it shows that it copied ("Copied"), mounted. */
+    copiedText?: string
+    /** The copy button's name while it shows that the clipboard did not take the code ("Couldn't copy"), mounted. */
+    copyFailedText?: string
+    /** What the copy button puts on the clipboard in place of the code it shows: a command shown short and copied whole, a snippet copied without its prompts. `on_copy` is told it. */
+    copyText?: string
+    /** Told the code a press of the copy button put on the clipboard, or its `copy_text`. */
+    onCopy?: (value0: string) => any
+    /** Whether a person selects the code: on unless told otherwise. Selectable, the code is a stop of Tab, read only, whose arrows move a caret through it, Shift with them selecting, Ctrl+A taking it all and Ctrl+C copying what is selected; the pointer selects it across its lines. Off, it is text that what holds it may make selectable (a Markdown document's own selection). */
+    selectable?: boolean
+    /** Whether it is drawn in a frame of its own, as it is unless told otherwise: a fill, an edge and round corners. Off, the bar and the code stand on what holds them (a card of the app's that frames them). */
+    framed?: boolean
+    /** Whether it has its bar over the code. Unless told, it has it where it has a title, a language or a copy button; told not to, the language still colors the code and is told to tooling. */
+    header?: boolean
+    /** How high each line of the code is, in pixels: `CODE_BLOCK_ROW_HEIGHT` unless told. The code keeps its padding of the board around the lines. */
+    rowHeight?: number
+    /** Puts it in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its id. Its bar's title is `{id}-title`, the bar's other text `{id}-meta`, its copy button `{id}-copy`, its code `{id}-code`, the scroll area it scrolls in `{id}-scroll`, and the button that unfolds it `{id}-fold`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const CodeBlock: (props: CodeBlockProps) => LurqElement
+
+  /** lurq::ui's Collapsible, built from its own setters. */
+  export interface CollapsibleProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `Collapsible` needs: its `label`. */
+    label?: string
+    /** What `Collapsible` needs: its `content`. */
+    content?: Child
+    /** An element of the app's in the header in place of the label's text: a title with a count and marks of its own. The label is still what the header is called to what reads the tree, and the whole header is pressed. */
+    header?: Child
+    /** Whether what it holds is shown. */
+    open?: boolean
+    /** Open while `open` is true, which a press of the header turns. The handlers of `on_open_change` are told of a press after the signal is set; a value the app sets is told to none of them. */
+    bind?: Signal<boolean>
+    /** Whether the header takes no input. */
+    disabled?: boolean
+    /** The icon of the chevron, by its name in the theme's set, in place of `chevrons-vertical`; or none, `icon(None)`, and the header has no chevron. */
+    icon?: string
+    /** The icon of the chevron while the collapsible is open, in place of its `icon`; or none, `open_icon(None)`. */
+    openIcon?: string
+    /** Puts the collapsible in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a press of the header, with what the collapsible is to be: open if it was closed. */
+    onOpenChange?: (value0: boolean) => any
+    /** Styles one part of this collapsible over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the header: what is pressed. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Collapsible: (props: CollapsibleProps) => LurqElement
+
+  /** lurq::ui's ColorSwatch, built from its own setters. */
+  export interface ColorSwatchProps extends Omit<Modifiers, "size" | "disabled" | "onClick" | "id" | "focusable"> {
+    /** What `ColorSwatch` needs: its `color`. */
+    color?: string
+    /** What the swatch is called, to what reads the tree: "Brand blue". Its color's hex where it is not given. */
+    label?: string
+    /** A `ColorSwatchSize`: `Sm` 20, `Md` 24 (the default), `Lg` 32. Or a size the theme's recipe names. */
+    size?: string
+    /** A square with the small radius (the default) or a circle. */
+    shape?: "square" | "round"
+    /** Whether it is the one chosen: a ring of 2 in the foreground around it. */
+    selected?: boolean
+    /** Whether it takes no input: dimmed, and not pressed. */
+    disabled?: boolean
+    /** Called with the event of a press, or of Enter or Space while it has the focus: the swatch is then a button. Each call adds a handler. */
+    onClick?: (event: MouseEvent) => void
+    /** Puts the swatch in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this swatch over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the swatch's node. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const ColorSwatch: (props: ColorSwatchProps) => LurqElement
+
+  /** lurq::ui's CommandBarCommand, built from its own setters. */
+  export interface CommandBarCommandProps extends Omit<Modifiers, "disabled" | "id"> {
+    /** What `CommandBarCommand` needs: its `label`. */
+    label?: string
+    /** Its icon, by its name in the theme's set. */
+    icon?: string
+    /** Whether its icon stands over its label, in a command as high as two small ones: what a person reaches for first in a group. */
+    large?: boolean
+    /** Whether it is on: with it the command is a toggle, picked out while on, and a press tells `on_change` the other value. */
+    on?: boolean
+    /** Whether it cannot be run. */
+    disabled?: boolean
+    /** What running it does, by a press, the keyboard or its item in the menu, after the handlers it has. */
+    onSelect?: () => any
+    /** Called for a toggle (`on`) a person presses, with the value it is to have: after `on_select`'s handlers. */
+    onChange?: (value0: boolean) => any
+    /** Puts the command in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this command over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the command: its item in the menu has it with `-item` after it. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const CommandBarCommand: (props: CommandBarCommandProps) => LurqElement
+
+  /** lurq::ui's CommandPalette, built from its own setters. */
+  export interface CommandPaletteProps extends Omit<Modifiers, "placeholder" | "id"> {
+    /** What `CommandPalette` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What the input says while nothing is typed. "Type a command or search" by default. */
+    placeholder?: string
+    /** A command with no group, after what the palette holds already. */
+    item?: CommandItemOptions
+    /** Commands with no group, in order, after what the palette holds already. */
+    items?: CommandItemOptions | CommandItemOptions[]
+    /** A group of commands under `label`, what they are about: "Suggestions", "Pages", "Settings". A group with no command shown for what is typed is not shown. */
+    group?: [string, CommandItemOptions | CommandItemOptions[]]
+    /** Called with what the input will hold, each time it is edited: an app that fetches its commands asks for those of the new text, and gives the palette what it found. A second handler is called after the first. */
+    onQuery?: (value0: string) => any
+    /** The app's own signal for what is typed, in place of the palette's: to read it, or to open the palette with something typed already. */
+    query?: Signal<string>
+    /** Whether more commands are on their way: the list ends with a spinner while they are. */
+    loading?: boolean
+    /** What the list says when nothing is found for what is typed. "No results" by default. */
+    emptyText?: string
+    /** What the list says beside its spinner while more commands are on their way. "Loading…" by default. */
+    loadingText?: string
+    /** Whether the palette ends with a row of the keys that work in it: the arrows, Enter and Escape. */
+    keyHints?: boolean
+    /** The palette's name to what reads the tree: "Commands", "Go to page". What its input says otherwise. */
+    label?: string
+    /** Called when a person closes the palette other than by running a command: Escape on an empty input, a press on the veil. Not when the app sets its signal. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Whether Escape on an empty input closes the palette. On by default; off, Escape only clears what is typed. */
+    dismissOnEscape?: boolean
+    /** Whether a press on the veil closes the palette. On by default. */
+    dismissOnVeil?: boolean
+    /** Draws the panel where the palette is declared, open or not, without the veil and without taking the window: for a gallery or a test. It still filters, highlights and runs what is chosen. */
+    inline?: boolean
+    /** Puts the palette in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this palette over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+  }
+  export const CommandPalette: (props: CommandPaletteProps) => LurqElement
+
+  /** lurq::ui's ContextMenu, built from its own setters. */
+  export interface ContextMenuProps extends Omit<Modifiers, "offset" | "disabled" | "id" | "focusable"> {
+    /** What `ContextMenu` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `ContextMenu` needs: its `target`. */
+    target?: Child
+    /** A command, after what the menu holds already. */
+    item?: MenuItemOptions
+    /** Commands, in order, after what the menu holds already. */
+    items?: MenuItemOptions | MenuItemOptions[]
+    /** A line that ends one group of items and starts the next. */
+    separator?: boolean
+    /** A heading over the items after it, which says what they are about. */
+    heading?: string
+    /** The menu's name to what reads the tree: what it is the menu of, "report.pdf". */
+    label?: string
+    /** Draws the panel in place of the element, open or not, and not over the window: for a gallery or a test. Choosing an item still calls its handler and sets the open signal to `false`. */
+    inline?: boolean
+    /** Called when a person closes the menu other than by choosing: Escape, a press outside it, or Tab. Not when the app sets its signal. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Whether Escape closes the menu. On by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside the menu closes it. On by default. */
+    dismissOnOutsidePress?: boolean
+    /** How far the menu's corner is from the point it was asked for, down and toward the end, or how far it is under its element when the keyboard asked for it. */
+    offset?: Length
+    /** What the menu does where the window has no room for it down or toward the end from the point: the engine's `CollisionStrategy`, which opens it up or back by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Whether the commands are in one row, as the board's edit menu over selected text has them: Cut, Copy, Paste, Select All. The board's items there are labels alone; a separator is a line down the row, and a label of a group is left out. Left and Right move the focus between them. */
+    bar?: boolean
+    /** Whether the element has no context menu now: it is as it would be without one. */
+    disabled?: boolean
+    /** Puts the context menu in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this context menu over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const ContextMenu: (props: ContextMenuProps) => LurqElement
+
+  /** lurq::ui's DataList, built from its own setters. */
+  export interface DataListProps extends Omit<Modifiers, "align" | "id"> {
+    /** An item: `term`, and what the app puts as its value (a badge, a link, a row of tags). */
+    item?: [string, Child]
+    /** An item whose value is a text, in the value's type. */
+    text?: [string, string]
+    /** Which way each term stands to its value: beside it (`Horizontal`, unless told otherwise), or over it (`Vertical`), for a narrow column. */
+    orientation?: "horizontal" | "vertical"
+    /** How a term and its value stand to each other across, side by side: `Center` (unless told), the term centered on its value's height; or `Start`, the term at the top of its value, where values wrap onto several lines or are elements of several lines. */
+    align?: "start" | "center" | "end" | "stretch"
+    /** What the list is called, to what reads the tree. It draws nothing. */
+    label?: string
+    /** Puts the list in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this list over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the list's root. */
+    id?: string
+  }
+  export const DataList: (props: DataListProps) => LurqElement
+
+  /** lurq::ui's Dialog, built from its own setters. */
+  export interface DialogProps extends Omit<Modifiers, "size" | "width" | "id"> {
+    /** What `Dialog` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What the dialog asks or says: "Delete workspace?". It is also what the dialog is called to tooling that reads the tree. */
+    title?: string
+    /** More of it, under the title, in the muted color. */
+    description?: string
+    /** An icon before the title, in its well (the part `mark`), by its name in the theme's set: what the dialog is about, a warning, a deletion. */
+    icon?: string
+    /** An element of the app's before the title, in the well in place of the icon: a tile of its own, an avatar. */
+    media?: Child
+    /** Puts the mark on the title's row alone, level with the title, and the description under both, as wide as the header: a short title by its icon over a longer text. Off unless told: the mark stands beside the title and the description together. State `MarkWithTitle` while it is on and the dialog has a mark. */
+    markWithTitle?: boolean
+    /** Quiet words at the start of the footer, the buttons at its end: why the action cannot be taken yet, what a key does. An empty text is none. */
+    note?: string
+    /** An icon before the note's words, by its name in the theme's set. */
+    noteIcon?: string
+    /** A key cap and the words of what the key does, in the note after its words and what was added before: "Enter" and "Delete", "Esc" and "cancels". `keys` is written as `Kbd::shortcut` writes it, for the platform the app runs on ("Mod+Enter"); the words are in the note's type. A note of keys alone is a note, with no words of its own. An empty `words` is the key cap alone. */
+    noteKey?: [string, string]
+    /** A key cap that says `cap`, the app's own word for the key as it is written ("Enter", "Введення"), in place of the platform's name or glyph, and the words of what the key does after it, as `note_key` puts them. An empty `words` is the key cap alone. */
+    noteKeyWorded?: [string, string]
+    /** An element of the app's in the note, after its words and what was added before: a link, a mark of its own, a reason. It gives way where the note is short, down to nothing, so that a text in it wraps on to the next lines, and it is never wider than the note. */
+    noteChild?: Child
+    /** How much of the top of the window the veil leaves to what is under it, in logical pixels, over the title bar of a `WindowChrome`, which it leaves without being told: a bar the app draws itself. What is under that band takes the pointer as while no dialog is open (the bar's buttons, its drag), and the panel stands in the middle of the rest. Keys are the dialog's wherever the band is. 0 unless told. */
+    insetTop?: number
+    /** Called when Enter is pressed while the dialog is open: its main action, which the app runs (and closes the dialog after, where it should). Not where the focus is on something Enter does a thing of its own with (a button, which Enter presses, a link, a select, a text input of several lines), nor for an Enter an input method composes, nor with Ctrl, Alt or Cmd held. A second handler is called after the first. */
+    onConfirm?: () => any
+    /** Where the focus goes as the dialog opens: to the control marked `autofocus`, else its first stop of Tab, by default; or to the panel itself (`DialogFocus::Panel`), so that Enter confirms and no control is pressed by it. As the dialog closes the focus goes back to what had it, either way. */
+    initialFocus?: "firstControl" | "panel"
+    /** Adds elements to the body. */
+    children?: Child | Child[]
+    /** Adds an element to the footer, after those already there: the footer is a row at the end of the dialog, its least action first and its main one last. The app puts `Button`s there. */
+    footer?: Child
+    /** A `DialogSize`, or a size the theme's recipe names. */
+    size?: string
+    /** A width of its own over its size's: logical pixels, or any `Length`. A dialog is never wider than the window. */
+    width?: Length
+    /** Whether the dialog is laid out for a body that scrolls: a header and a footer of their own heights, each set off by a line, with the body between them. For terms, a long form, a list. Any dialog is as high as its content while that fits in the window, and its body gives way and scrolls when it does not. */
+    scrollable?: boolean
+    /** Whether the header has a button that closes the dialog, at its end. */
+    closeButton?: boolean
+    /** What the close button is called to tooling that reads the tree: "Close" when not given. */
+    closeLabel?: string
+    /** Whether a press on the veil closes the dialog. On by default; off for a dialog that has to be answered. */
+    dismissOnVeil?: boolean
+    /** Whether Escape closes the dialog. On by default. */
+    dismissOnEscape?: boolean
+    /** What runs when the dialog is dismissed, after its signal is set to `false`: by a press on the veil, by its close button, or by Escape, wherever the focus is. A button of the app's that closes it, or the app setting the signal, does not run it. A second handler runs after the first. */
+    onDismiss?: () => any
+    /** Whether the dialog asks something that has to be answered before anything else: an `alertdialog`, and not a `dialog`, to tooling that reads the tree. */
+    alert?: boolean
+    /** What the dialog is called to tooling that reads the tree, over its title: for one whose title is drawn by what it holds and not given to `Dialog::title`. */
+    label?: string
+    /** What the dialog is described by to tooling that reads the tree: the message under its title. */
+    described?: string
+    /** Draws the panel where the dialog is declared, whether or not it is open, without the veil and without taking the window: for a gallery, a screenshot, a test. */
+    inline?: boolean
+    /** Puts the dialog in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this dialog over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+  }
+  export const Dialog: (props: DialogProps) => LurqElement
+
+  /** lurq::ui's Drawer, built from its own setters. */
+  export interface DrawerProps extends Omit<Modifiers, "width" | "height" | "id"> {
+    /** What `Drawer` needs: its `open`. */
+    open?: Signal<boolean>
+    /** The side of the layout the drawer stands at. At the start or the end it opens with its width, at the top or the bottom with its height. */
+    side?: "start" | "end" | "top" | "bottom"
+    /** What the drawer is called to tooling that reads the tree: "Navigation". */
+    label?: string
+    /** Adds elements to the drawer. */
+    children?: Child | Child[]
+    /** A width of its own at the start or the end, over the board's 300: logical pixels, or any `Length`. */
+    width?: Length
+    /** A height of its own at the top or the bottom, over the height of what it holds: logical pixels, or any `Length`. */
+    height?: Length
+    /** Whether the drawer lies over the page with a veil, as a `Sheet` at its edge, rather than beside it: for a window too narrow to push the page aside. It then takes no room in the layout, Escape and a press on the veil close it, and it is a dialog to tooling. */
+    overlay?: boolean
+    /** Whether what the drawer holds scrolls where the drawer is too small for it. It does unless told otherwise; what does not is laid out at the panel's height, for what holds a scroll of its own with something that stays beside it: a sidebar with its header and its footer. */
+    bodyScrolls?: boolean
+    /** Whether a press on the veil of a drawer that lies over the page closes it. On by default. */
+    dismissOnVeil?: boolean
+    /** Whether Escape closes a drawer that lies over the page. On by default. */
+    dismissOnEscape?: boolean
+    /** What runs when a person closes a drawer that lies over the page, after its signal is set to `false`: by a press on the veil or by Escape, as `Sheet::on_dismiss` says. A drawer beside the page is closed by the app alone, and does not run it. A second handler runs after the first. */
+    onDismiss?: () => any
+    /** Draws a drawer that lies over the page as its panel where it is declared, whether or not it is open, without the veil and without taking the window: for a gallery, a screenshot, a test. A drawer beside the page is drawn where it is declared already. */
+    inline?: boolean
+    /** Puts the drawer in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this drawer over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+  }
+  export const Drawer: (props: DrawerProps) => LurqElement
+
+  /** lurq::ui's DropZone, built from its own setters. */
+  export interface DropZoneProps extends Omit<Modifiers, "maxSize" | "disabled" | "id" | "focusable"> {
+    /** The files it takes: extensions (`"png"` or `".png"`) and kinds (`"image/*"`, `"video/*"`, `"audio/*"`, `"text/*"`, `"archive/*"`), in any case. A second call adds to them. Nothing accepted takes every file. */
+    accept?: string | string[]
+    /** Whether it takes more than one file at once: it does unless told. */
+    multiple?: boolean
+    /** The greatest size of a file it takes, in bytes. A file whose size is not known is taken. */
+    maxSize?: number
+    /** The most files it takes at once: those past it are refused as too many. */
+    maxFiles?: number
+    /** The icon over its words in place of the upload icon, or `None` for none. */
+    icon?: string
+    /** What it says, in place of "Drop files here". */
+    title?: string
+    /** What it says under its title, in place of "or click to browse": what it takes, say. */
+    description?: string
+    /** No words under its title. */
+    noDescription?: boolean
+    /** What it says while files it takes are dragged over it, in place of "Drop to add". */
+    dropText?: string
+    /** What it says while files it takes none of are dragged over it, in place of "These files can't be added". */
+    rejectText?: string
+    /** What it is called to what reads the tree, and the title of its dialog; its title where it has none. */
+    label?: string
+    /** Whether what it was given is wrong: its edge in the destructive color. */
+    invalid?: boolean
+    /** Whether it takes no files: no drop, no press, dimmed. */
+    disabled?: boolean
+    /** Puts the zone in a state the theme's recipe names, or takes it out: `DragOver` and `Rejected` draw a drag with none, for a gallery or a test. */
+    state?: [string, boolean]
+    /** Styles one part of this zone over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the zone's element. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const DropZone: (props: DropZoneProps) => LurqElement
+
+  /** lurq::ui's Editable, built from its own setters. */
+  export interface EditableProps extends Omit<Modifiers, "placeholder" | "disabled" | "id" | "focusable"> {
+    /** What `Editable` needs: its `value`. */
+    value?: Signal<string>
+    /** Called with the new text when an edit that changed it is kept: by Enter, the button, or leaving the field. Bound, the signal is set first. Not when the app sets the signal, and not for an edit that changed nothing. */
+    onChange?: (value0: string) => any
+    /** Called when an edit is dropped: by Escape or the button. */
+    onCancel?: () => any
+    /** Whether it is being edited, in the app's signal: the app starts an edit by setting it, and it is set as a person starts one and as one ends. Without it a mounted editable keeps this itself. */
+    editing?: Signal<boolean>
+    /** Whether an editable that keeps this itself is being edited as it is first shown: a name just made. */
+    defaultEditing?: boolean
+    /** Called when a person starts an edit, with `true`, and when one ends, with `false`: after the signal is set, and after `on_change` or `on_cancel`. Not when the app sets the signal. */
+    onEditingChange?: (value0: boolean) => any
+    /** What the reading form shows while the text is empty, and the field while nothing is typed. */
+    placeholder?: string
+    /** What the text is, to what reads the tree: "Project name". It draws nothing. */
+    label?: string
+    /** Whether the editing form has the buttons that keep the edit and drop it: it has unless told. Without them Enter and Escape do. */
+    actions?: boolean
+    /** What stands at the end of the field while it is edited, over the end of its box: a key cap that says Enter keeps the name. The field's text keeps clear of the room the `End` part is wide, 40 unless a recipe says; what is wider is styled wider. Only what it holds takes the pointer. */
+    end?: Child
+    /** Whether leaving the field keeps what was typed: it does unless told, and then leaving drops it. */
+    submitOnBlur?: boolean
+    /** Whether what is typed is wrong: the field's edge says so. */
+    invalid?: boolean
+    /** Whether the text is read and cannot be edited. */
+    readOnly?: boolean
+    /** Whether it takes no input. */
+    disabled?: boolean
+    /** Whether the editable is as wide as what holds it: its text is cut where it is longer, and its field fills the room its buttons leave. */
+    fullWidth?: boolean
+    /** What the button that keeps the edit is called: "Save" by default. */
+    confirmLabel?: string
+    /** What the button that drops the edit is called: "Cancel" by default. */
+    cancelLabel?: string
+    /** Puts the editable in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this editable over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the reading form. The field has this id with `-field` after it, and the buttons `-confirm` and `-cancel`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Editable: (props: EditableProps) => LurqElement
+
+  /** lurq::ui's EmptyState, built from its own setters. */
+  export interface EmptyStateProps extends Omit<Modifiers, "size" | "width" | "height" | "id"> {
+    /** What `EmptyState` needs: its `title`. */
+    title?: string
+    /** What it is called to what reads the tree, in place of its title. */
+    label?: string
+    /** Why it is empty, or what to do, under the title. */
+    description?: string
+    /** An icon over the title, in its well, by its name in the theme's set. */
+    icon?: string
+    /** An element of the app's over the title in place of the icon and its well: an illustration, a picture. */
+    media?: Child
+    /** Adds something to do under the text, after what is there: a button, a link. An empty state has one or two; the main one last. */
+    action?: Child
+    /** Adds each of `actions` under the text, as `action` does. */
+    actions?: Child | Child[]
+    /** An `EmptyStateSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether it has an edge around it. The medium size has one unless told; the small and the large have none. */
+    bordered?: boolean
+    /** A width of its own in place of all of the room it is given. */
+    width?: Length
+    /** A height of its own, in which what it holds is centred: `Length::Fill` for all of the room a parent that stretches it gives. */
+    height?: Length
+    /** Puts it in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const EmptyState: (props: EmptyStateProps) => LurqElement
+
+  /** lurq::ui's ErrorSummary, built from its own setters. */
+  export interface ErrorSummaryProps extends Omit<Modifiers, "id"> {
+    /** What `ErrorSummary` needs: its `errors`. */
+    errors?: FieldErrorOptions | FieldErrorOptions[]
+    /** Adds a line after the others. */
+    error?: FieldErrorOptions
+    /** The title in words of the app's own, in place of the count: in another language. */
+    title?: string
+    /** Whether the summary is as wide as what holds it, in place of the 400 the board gives it. */
+    fullWidth?: boolean
+    /** Puts the summary in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this summary over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the summary's root. */
+    id?: string
+  }
+  export const ErrorSummary: (props: ErrorSummaryProps) => LurqElement
+
+  /** lurq::ui's ExpandableTile, built from its own setters. */
+  export interface ExpandableTileProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `ExpandableTile` needs: its `title`. */
+    title?: string
+    /** What `ExpandableTile` needs: its `detail`. */
+    detail?: Child
+    /** Adds elements the tile always shows. */
+    children?: Child | Child[]
+    /** Whether what it opens is shown. */
+    open?: boolean
+    /** Open while `open` is true, which a press of the tile turns. The handlers of `on_open_change` are told of a press after the signal is set; a value the app sets is told to none of them. */
+    bind?: Signal<boolean>
+    /** Whether the tile takes no input. */
+    disabled?: boolean
+    /** Whether the tile is as wide as what holds it, in place of the design's 260. */
+    fullWidth?: boolean
+    /** The icon of the chevron, by its name in the theme's set, in place of `chevron-down`; or none, `icon(None)`, and the header has no chevron. */
+    icon?: string
+    /** The icon of the chevron while the tile is open, in place of `chevron-up`, or of its `icon` where it was given one; or none, `open_icon(None)`. */
+    openIcon?: string
+    /** What the tile is called to what reads the tree, in place of its title. */
+    label?: string
+    /** Puts the tile in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a press of the tile, with what it is to be: open if it was closed. A second handler is called after the first. */
+    onOpenChange?: (value0: boolean) => any
+    /** Styles one part of this tile over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the tile: what is pressed. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const ExpandableTile: (props: ExpandableTileProps) => LurqElement
+
+  /** lurq::ui's Fab, built from its own setters. */
+  export interface FabProps extends Omit<Modifiers, "disabled" | "onClick" | "id" | "focusable"> {
+    /** What `Fab` needs: its `label`. */
+    label?: string
+    /** What `Fab` needs: its `icon`. */
+    icon?: string
+    /** A `ButtonVariant`, or a variant the theme's recipe for a button names. */
+    variant?: string
+    /** Whether the button shows its label beside its icon. */
+    extended?: boolean
+    /** Its `disabled`. */
+    disabled?: boolean
+    /** Whether what the button started is under way: see `Button::loading`. */
+    loading?: boolean
+    /** Called on a click, and on Enter and Space while the button is focused. */
+    onClick?: (event: MouseEvent) => void
+    /** Puts the button in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this button over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Fab: (props: FabProps) => LurqElement
+
+  /** lurq::ui's FadingText, built from its own setters. */
+  export interface FadingTextProps extends Omit<Modifiers, "id"> {
+    /** What `FadingText` needs: its `text`. */
+    text?: string
+    /** Puts the text in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this text over what the theme gives it: the type and the color of its words. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const FadingText: (props: FadingTextProps) => LurqElement
+
+  /** lurq::ui's Fieldset, built from its own setters. */
+  export interface FieldsetProps extends Omit<Modifiers, "disabled" | "id"> {
+    /** What `Fieldset` needs: its `legend`. */
+    legend?: string
+    /** A `FieldsetVariant`, or a variant the theme's recipe names: `GroupBox` is a small legend over a box of what it holds. */
+    variant?: string
+    /** More of what the fields are, under the legend, in the muted color. */
+    description?: string
+    /** Adds elements under those already there. */
+    children?: Child | Child[]
+    /** Whether the fieldset takes no input: no control in it is pressed, focused or typed in, and it is dimmed. */
+    disabled?: boolean
+    /** Whether the fieldset is as wide as what holds it, in place of the 400 the board gives it (250 as a group box). */
+    fullWidth?: boolean
+    /** Puts the fieldset in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this fieldset over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the fieldset's root. */
+    id?: string
+  }
+  export const Fieldset: (props: FieldsetProps) => LurqElement
+
+  /** lurq::ui's FindBar, built from its own setters. */
+  export interface FindBarProps extends Omit<Modifiers, "disabled" | "placeholder" | "id" | "focusable"> {
+    /** What `FindBar` needs: its `query`. */
+    query?: Signal<string>
+    /** Called after each edit of the field, with what it holds then: where the app finds it again. */
+    onQuery?: (value0: string) => any
+    /** What going to the next match does: Enter in the field, F3, the down arrow. */
+    onNext?: () => any
+    /** What going to the match before does: Shift+Enter in the field, Shift+F3, the up arrow. */
+    onPrevious?: () => any
+    /** How many matches there are, and which of them is current, counted from 1 (0 where none is): the bar says "3 of 12", or "No results" for none. Without it the bar says nothing of the count. */
+    matches?: [number, number]
+    /** What the bar says of the count, in place of "3 of 12" and "No results": told the current match and how many there are. */
+    countText?: (value0: number, value1: number) => any
+    /** Whether the search matches the case of what is typed, bound to the app's signal: with it the bar has the option "Aa" in its field. */
+    matchCase?: Signal<boolean>
+    /** Whether the search matches the case, held by the app: each press tells `on_change` the other value. */
+    matchCaseControlled?: [boolean, (value0: boolean) => any]
+    /** Called when a person turns matching the case on or off, after the signal is set. */
+    onMatchCaseChange?: (value0: boolean) => any
+    /** Whether the search matches whole words only, bound to the app's signal: with it the bar has the option "ab" in its field. */
+    wholeWord?: Signal<boolean>
+    /** Whether the search matches whole words only, held by the app. */
+    wholeWordControlled?: [boolean, (value0: boolean) => any]
+    /** Called when a person turns matching whole words on or off, after the signal is set. */
+    onWholeWordChange?: (value0: boolean) => any
+    /** Whether what is typed is a regular expression, bound to the app's signal: with it the bar has the option ".*" in its field. */
+    regex?: Signal<boolean>
+    /** Whether what is typed is a regular expression, held by the app. */
+    regexControlled?: [boolean, (value0: boolean) => any]
+    /** Called when a person turns the regular expression on or off, after the signal is set. */
+    onRegexChange?: (value0: boolean) => any
+    /** What the matches are replaced with: with it the bar has the replace row under its field, with the buttons that replace the current match and all of them. */
+    replace?: Signal<string>
+    /** Whether the replace row is shown, bound to the app's signal: with it the bar has the chevron before its field that shows the row and hides it. Without it the row is always shown where there is a replace text. */
+    replaceOpen?: Signal<boolean>
+    /** What replacing the current match does, with the replace text: its button, and Enter in the replace field. */
+    onReplace?: (value0: string) => any
+    /** What replacing every match does, with the replace text. */
+    onReplaceAll?: (value0: string) => any
+    /** Whether the bar is open, bound to the app's signal, which Escape and the close button set to false. Without it the bar is always shown. */
+    open?: Signal<boolean>
+    /** Called when a person dismisses the bar, by Escape or its close button: after the signal is set. */
+    onDismiss?: () => any
+    /** Called with false when a person closes the bar, after `on_dismiss`. */
+    onOpenChange?: (value0: boolean) => any
+    /** Where the focus goes when the bar closes with the focus in it: the view it searched. Without it the focus leaves with the bar. A bar does this where it is mounted (`mount`). */
+    returnFocus?: ElementRef
+    /** Whether the bar's controls take no input. */
+    disabled?: boolean
+    /** What the bar and its field are called to what reads the tree: "Find" by default. */
+    label?: string
+    /** What the field shows while it is empty: "Find" by default. */
+    placeholder?: string
+    /** What the replace field shows while it is empty, and what it is called: "Replace" by default. */
+    replacePlaceholder?: string
+    /** What the button to the match before is called: "Previous match" by default. */
+    previousLabel?: string
+    /** What the button to the next match is called: "Next match" by default. */
+    nextLabel?: string
+    /** What the close button is called: "Close" by default. */
+    closeLabel?: string
+    /** What the option that matches the case is called: "Match case" by default. */
+    matchCaseLabel?: string
+    /** What the option that matches whole words is called: "Match whole word" by default. */
+    wholeWordLabel?: string
+    /** What the option of a regular expression is called: "Use regular expression" by default. */
+    regexLabel?: string
+    /** What the option that matches the case shows: "Aa" by default. */
+    matchCaseText?: string
+    /** What the option that matches whole words shows: "ab" by default. */
+    wholeWordText?: string
+    /** What the option of a regular expression shows: ".*" by default. */
+    regexText?: string
+    /** What the button that opens the menu of the options is called, where the field has no room for them in it: "Search options" by default. */
+    optionsLabel?: string
+    /** What the button that replaces the current match is called: "Replace" by default. */
+    replaceLabel?: string
+    /** What the button that replaces every match is called: "Replace all" by default. */
+    replaceAllLabel?: string
+    /** What the chevron that shows the replace row is called: "Toggle replace" by default. */
+    toggleReplaceLabel?: string
+    /** Styles one part of this bar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Puts the bar in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** The id of the bar. Its field has this id with `-field` after it; its buttons `-previous`, `-next`, `-close`, `-toggle-replace`, `-replace` and `-replace-all`; its options `-match-case`, `-whole-word` and `-regex`; the replace field `-replace-field`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const FindBar: (props: FindBarProps) => LurqElement
+
+  /** lurq::ui's FloatingPanel, built from its own setters. */
+  export interface FloatingPanelProps extends Omit<Modifiers, "id"> {
+    /** What `FloatingPanel` needs: its `title`. */
+    title?: string
+    /** Free content of the panel, in order, after what it holds. */
+    children?: Child | Child[]
+    /** An element of the app's between the grip and the title: an icon, a swatch. */
+    media?: Child
+    /** A button of the title bar, after those it has and before its own: its icon, what it is called to tooling, and what a press runs. */
+    button?: [string, string, () => any]
+    /** Whether it shows what it holds (`true`) or its title bar alone: the app's signal, which its collapse button turns. Without one the panel keeps its own. */
+    open?: Signal<boolean>
+    /** Whether it is open as it first shows, where the app gives no signal: it is unless told. */
+    defaultOpen?: boolean
+    /** Called with whether it is open when its collapse button turns it. Not when the app sets the signal. A second handler is called after the first. */
+    onOpenChange?: (value0: boolean) => any
+    /** Called with whether it is the active panel, its title in the foreground, when that changes by what a person does: a press in it, or the focus coming into it, makes it active; a press outside it (on the content it floats over, on another panel) or the focus going to something outside it makes it not. A panel starts not active. Not when the app sets the active panel of a `FloatingPanels`. A second handler is called after the first. */
+    onActiveChange?: (value0: boolean) => any
+    /** Whether its title bar has the button that collapses it to its title bar: it has unless told. */
+    collapsible?: boolean
+    /** Called when a person closes it: its close button, or Escape in it. The app takes it away. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Whether its title bar has a close button where it has `on_dismiss`: it has unless told. */
+    closeButton?: boolean
+    /** Whether Escape anywhere in it closes it, where it has `on_dismiss`: it does unless told. */
+    dismissOnEscape?: boolean
+    /** Whether its edges and its corner resize it: they do unless told. */
+    resizable?: boolean
+    /** What it is called to tooling: its title unless told. */
+    label?: string
+    /** What its grip, which moves it, is called to tooling: "Move" unless told. */
+    moveLabel?: string
+    /** What its corner grip, which resizes it, is called to tooling: "Resize" unless told. */
+    resizeLabel?: string
+    /** What its collapse button is called to tooling, open or not: "Collapse" unless told. Whether it is open the button says on its own. */
+    collapseLabel?: string
+    /** What its "more" button is called to tooling: "More" unless told. */
+    moreLabel?: string
+    /** What its close button is called to tooling: "Close" unless told. */
+    closeLabel?: string
+    /** Puts it in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of it over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. Its grip is `{id}-grip`, its corner grip `{id}-resize`, its collapse button `{id}-collapse` and its close button `{id}-close`. */
+    id?: string
+  }
+  export const FloatingPanel: (props: FloatingPanelProps) => LurqElement
+
+  /** lurq::ui's Gauge, built from its own setters. */
+  export interface GaugeProps extends Omit<Modifiers, "id"> {
+    /** What `Gauge` needs: its `value`. */
+    value?: number
+    /** The least value, at the start of the ring: 0 unless given. */
+    min?: number
+    /** The greatest value, at its end: 100 unless given. */
+    max?: number
+    /** Where the low part of the range ends, as a `Meter`'s: with it or `high`, the value's share is in the tone of its part. */
+    low?: number
+    /** Where the high part of the range starts. */
+    high?: number
+    /** The best value: the part of the range it is in is good. The least value unless given. */
+    optimum?: number
+    /** The color of the value's share where the gauge has no parts, a role of the palette or a color: `Chart1` unless given. */
+    color?: string
+    /** What the gauge measures, under the ring between its bounds: "CPU". Its name to tooling. */
+    label?: string
+    /** Writes the reading as the app does: `|degrees| format!("{degrees}°")`. Not given, the value's share of the range in percent, "70%". */
+    valueText?: (value0: number) => any
+    /** Writes the bounds under the ring as the app does. Not given, as they are: "0", "100". */
+    boundText?: (value0: number) => any
+    /** Puts the gauge in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this gauge over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the gauge's root. */
+    id?: string
+  }
+  export const Gauge: (props: GaugeProps) => LurqElement
+
+  /** lurq::ui's Heatmap, built from its own setters. */
+  export interface HeatmapProps extends Omit<Modifiers, "range"> {
+    /** What `Heatmap` needs: its `columns`. */
+    columns?: string | string[]
+    /** What `Heatmap` needs: its `rows`. */
+    rows?: ChartSeriesOptions | ChartSeriesOptions[]
+    /** How many steps the scale has, two at least: five unless told, the board's. */
+    steps?: number
+    /** The values the scale runs between: a value at or under `least` is the lowest step, one at or over `most` the highest. From zero (or the least value, where one is under zero) to the most value unless told. */
+    range?: [number, number]
+    /** The side of a cell: the board's 14 unless told. Cells are smaller where the grid is wider than the frame (the plot keeps the height of cells of this side, so give a grid of many columns a side that fits), and as tall as the rows can be in the plot's `height` where it is given one. */
+    cellSize?: number
+    /** Whether the columns' names are written under the grid, as many as have room, the first at its start. Off unless told, as the board's; the tooltip and tooling say a cell's column either way. */
+    columnAxis?: boolean
+    /** The word at the scale's lowest end: "Less" unless told. */
+    lessText?: string
+    /** The word at the scale's highest end: "More" unless told. */
+    moreText?: string
+    /** What the tooltip and tooling say of a cell that has no value: "No value" unless told. */
+    missingText?: string
+  }
+  export const Heatmap: (props: HeatmapProps) => LurqElement
+
+  /** lurq::ui's Highlight, built from its own setters. */
+  export interface HighlightProps extends Omit<Modifiers, "id"> {
+    /** What `Highlight` needs: its `text`. */
+    text?: string
+    /** Which of the marks is the current one, by its index: drawn stronger, and brought into view where the highlight is mounted. `None` for none. */
+    current?: number
+    /** Whether the marks' words keep the text's weight, whatever the recipe gives a mark: the find in a text, which must not wrap again as the query is typed. The board's weight, 500, by default. */
+    keepWeight?: boolean
+    /** Puts the highlight in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this highlight over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the text. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const Highlight: (props: HighlightProps) => LurqElement
+
+  /** lurq::ui's HoverCard, built from its own setters. */
+  export interface HoverCardProps extends Omit<Modifiers, "offset" | "disabled" | "width" | "id"> {
+    /** What tooling calls the card, in place of its title: for a card with no title, or one whose title says too little alone. */
+    label?: string
+    /** What the card is about, at the top of its text: a name, a page's title. What tooling calls it, unless its label says otherwise. */
+    title?: string
+    /** A line or two about it, under the title. */
+    description?: string
+    /** What stands at the start of the panel, beside the text: an avatar, the icon of a file. */
+    media?: Child
+    /** Adds a fact under the description, after those it has: a short text, "Joined March 2024", and before it an icon of the theme's set by its name, or `None` for no icon. */
+    fact?: [string, string]
+    /** Adds several things the card holds. */
+    children?: Child | Child[]
+    /** Which side of what it is about the card is on, and which edge of it it lines up with: under it and centered (`Placement::Bottom`) by default. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the card stands from what it is about, in place of what the theme gives it (8 in the design's). The pointer crosses it to the card without the card closing. */
+    offset?: Length
+    /** What the card does where there is no room for it on its side: goes to the other side, then is moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Whether a triangle points from the panel to what it is about. */
+    arrow?: boolean
+    /** How long the pointer rests on the element before the card opens: a duration of the theme's (the slower one by default), or a set one. The keyboard's focus opens it at once. */
+    openDelay?: number
+    /** How long the card stays after the pointer left both it and the element: time to cross the room between them. The theme's slow duration by default. */
+    closeDelay?: number
+    /** Shows the card whatever the pointer and the focus do (`Some(true)`), or never (`Some(false)`); `None`, as it starts, leaves it to them. For a gallery, a test. */
+    forceOpen?: boolean
+    /** Whether the card never opens: the element is as it would be without it. */
+    disabled?: boolean
+    /** Whether the pointer passes through the card to what is under it: the card takes no pointer, so what it covers is hovered and pressed as if it were not there, and it goes as soon as the pointer leaves the element it is about, with no close delay. A card of words over a bar the pointer moves along: a status bar's item. The keyboard's focus and Escape show and put it away as they do any card. Off by default: the card stays while the pointer is on it, and what it holds can be pressed. */
+    passThrough?: boolean
+    /** How wide the panel is, in place of what the theme gives it. */
+    width?: Length
+    /** Puts the card in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this card over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the card's root: what shows. */
+    id?: string
+  }
+  export const HoverCard: (props: HoverCardProps) => LurqElement
+
+  /** lurq::ui's Icon, built from its own setters. */
+  export interface IconProps extends Omit<Modifiers, "size" | "id"> {
+    /** What `Icon` needs: its `name`. */
+    name?: string
+    /** Whether the icon is the one it is named in either direction: an arrow that points at a side of the screen (a panel docked at the left, a key of the keyboard), and not along a line. It is not unless told. */
+    sided?: boolean
+    /** The side of the icon: a step of the theme's icon sizes, an `IconSize` (`Md` unless told), or a number of logical pixels. It takes a `Length`, not a size the theme's recipe names as other components' `size` does: an icon has no recipe, and the components it is in give it the length their own recipes resolve to. */
+    size?: Length
+    /** A color for the icon in place of the foreground of what it is in. */
+    color?: string
+    /** Whether the icon turns, once in `SPIN_PERIOD`: a spinner. It turns as its `spin_motion` says, or the theme's (`Theme::spin_motion`). */
+    spin?: boolean
+    /** Its `id`. */
+    id?: string
+  }
+  export const Icon: (props: IconProps) => LurqElement
+
+  /** lurq::ui's InfoLabel, built from its own setters. */
+  export interface InfoLabelProps extends Omit<Modifiers, "offset" | "id" | "focusable"> {
+    /** What `InfoLabel` needs: its `label`. */
+    label?: string
+    /** What the mark explains, in a few words: the text of its tooltip. An empty one is none. */
+    info?: string
+    /** What the mark is called to tooling that reads the tree, in place of "More information". */
+    infoLabel?: string
+    /** The icon of the mark, by its name in the theme's set, in place of the "i". */
+    icon?: string
+    /** Which side of the label the tooltip is on, and which edge of it it lines up with: above it, from its start (`Placement::TopStart`), as the design draws it, unless told. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the tooltip stands from the label, in place of what the theme gives a tooltip (6 in the design's). */
+    offset?: Length
+    /** What the tooltip does where there is no room for it on its side: goes to the other side, then is moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Whether a triangle points from the tooltip to the label. */
+    arrow?: boolean
+    /** Shows the tooltip whatever the pointer and the focus do (`Some(true)`), or never (`Some(false)`); `None`, as it starts, leaves it to them. For a gallery, a test. */
+    forceOpen?: boolean
+    /** Puts the label in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this label over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the label's root. Its mark is `<id>-mark`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const InfoLabel: (props: InfoLabelProps) => LurqElement
+
+  /** lurq::ui's InlineCode, built from its own setters. */
+  export interface InlineCodeProps extends Omit<Modifiers, "id"> {
+    /** What `InlineCode` needs: its `text`. */
+    text?: string
+    /** The language of the text (`rust`, `sql`): its words are told apart by the language's tokenizer and drawn in the theme's code colors, as in a code block. Plain where the language has no tokenizer. */
+    language?: string
+    /** Styles the tokens named `name` over the theme's code colors, as a code block's `token_style` does. */
+    tokenStyle?: [string, PartStyleOptions]
+    /** Puts it in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const InlineCode: (props: InlineCodeProps) => LurqElement
+
+  /** lurq::ui's InputGroup, built from its own setters. */
+  export interface InputGroupProps extends Omit<Modifiers, "size" | "disabled" | "id" | "onInput"> {
+    /** What `InputGroup` needs: its `input`. */
+    input?: InputOptions
+    /** An `InputSize`, or a size the theme's recipe names: the input's, and each button's and select's in the group. */
+    size?: string
+    /** Whether what the input holds is wrong: the box's edge is in the destructive color. */
+    invalid?: boolean
+    /** Whether what the input holds is allowed with a caveat. */
+    warning?: boolean
+    /** Whether what the input holds was checked and is right. */
+    valid?: boolean
+    /** Whether nothing in the group takes input. */
+    disabled?: boolean
+    /** Whether the input can be read, selected and copied, and not changed. */
+    readOnly?: boolean
+    /** What the input is called, to what reads the tree. A field gives it its label. */
+    label?: string
+    /** Whether the group is as wide as what holds it, in place of the design's 280. */
+    fullWidth?: boolean
+    /** Puts the group in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this group over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the group's box. The input keeps its own. */
+    id?: string
+    /** Called before an edit of the input is made, with what it will hold. A second handler is called after the first. */
+    onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** Called with what the input holds when Enter is pressed in it. A second handler is called after the first. */
+    onSubmit?: (value0: string) => any
+  }
+  export const InputGroup: (props: InputGroupProps) => LurqElement
+
+  /** lurq::ui's InputOtp, built from its own setters. */
+  export interface InputOtpProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
+    /** What `InputOtp` needs: its `value`. */
+    value?: Signal<string>
+    /** How many characters the code has: a cell for each. At least one. */
+    length?: number
+    /** How the cells are grouped, from the first: `3, 3` is three cells, a separator, and three more. Cells past the groups are a group of their own; groups past the length are left out. */
+    groups?: number | number[]
+    /** What the code is made of: digits, or letters and digits. */
+    kind?: "digits" | "alphanumeric"
+    /** Whether a letter typed or pasted is taken as a capital, so that a code is the same however it was typed. */
+    uppercase?: boolean
+    /** Whether the cells show a dot for each character in place of it, as a PIN is shown. */
+    mask?: boolean
+    /** Called with the code when a person changes it: a character typed, pasted or deleted. Not when the app sets the signal. A second handler is called after the first. */
+    onChange?: (value0: string) => any
+    /** Called with the code when an edit fills its last cell: what verifies it, or moves on. A second handler is called after the first. */
+    onComplete?: (value0: string) => any
+    /** An `InputOtpSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether the code is wrong. Of invalid, warning and valid, the first that is set is the one shown. */
+    invalid?: boolean
+    /** Whether the code is allowed with a caveat. */
+    warning?: boolean
+    /** Whether the code was checked and is right. */
+    valid?: boolean
+    /** Whether the code can be read and copied, and not changed. It is still a stop of Tab, and Left and Right still move. */
+    readOnly?: boolean
+    /** Whether the code takes no input. */
+    disabled?: boolean
+    /** What the code is called, to what reads the tree. It draws nothing: the label a person reads is the field's, above it, which gives the code this name unless it has its own. */
+    label?: string
+    /** Puts the code in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this code over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the input under the cells: what is typed in and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const InputOtp: (props: InputOtpProps) => LurqElement
+
+  /** lurq::ui's Kbd, built from its own setters. */
+  export interface KbdProps extends Omit<Modifiers, "size" | "id"> {
+    /** What `Kbd` needs: its `key`. */
+    key?: string
+    /** Whose names the keys are written with: words unless told. `KeyPlatform::current` is the platform the app runs on. */
+    platform?: "standard" | "mac"
+    /** A `KbdVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** A `KbdSize`, or a size the theme's recipe names. */
+    size?: string
+    /** The word that stands between the steps of a sequence, and that they are called by between them: "then" unless told. */
+    separatorText?: string
+    /** What the keys are called to what reads the tree, in place of their words: "Search" for `Ctrl+K`. */
+    label?: string
+    /** Puts the keys in a state the theme's recipe names, or takes them out. */
+    state?: [string, boolean]
+    /** Styles one part over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root. */
+    id?: string
+  }
+  export const Kbd: (props: KbdProps) => LurqElement
+
+  /** lurq::ui's Lightbox, built from its own setters. */
+  export interface LightboxProps extends Omit<Modifiers, "wrap" | "width" | "height" | "id"> {
+    /** What `Lightbox` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `Lightbox` needs: its `pictures`. */
+    pictures?: PictureOptions | PictureOptions[]
+    /** One more picture, after the others. */
+    picture?: PictureOptions
+    /** Which picture is shown, counted from 0, to read and to set. Without it the lightbox keeps it, and starts at the first. */
+    index?: Signal<number>
+    /** Which picture is shown, as the app says it each time: the lightbox asks for another with `on_change` and shows what it is told. */
+    indexControlled?: [number, (value0: number) => any]
+    /** Called when another picture is turned to, with the one it is. */
+    onIndexChange?: (value0: number) => any
+    /** How close the picture is, 1 where it fits, to read and to set. Without it the lightbox keeps it. */
+    zoom?: Signal<number>
+    /** Called when the picture is brought closer or further, with how close it is. */
+    onZoomChange?: (value0: number) => any
+    /** How many pictures each way of the one shown are brought on once it is there, so that an arrow shows the next at once: 1 unless told, 0 for none. */
+    preload?: number
+    /** The closest the picture is brought, as a multiple of the size it fits at: 4 unless set. */
+    zoomMax?: number
+    /** Whether the strip of small pictures shows: with more than one picture unless told. */
+    filmstrip?: boolean
+    /** Whether the counter shows: with more than one picture unless told. */
+    counter?: boolean
+    /** What the counter says, from which picture is shown, counted from 1, and how many there are: "3 / 12" unless told. */
+    counterText?: (value0: number, value1: number) => any
+    /** Whether the first picture comes after the last, and the last before the first. */
+    wrap?: boolean
+    /** Shows the Download button, and is called with the picture shown when it is pressed. */
+    onDownload?: (value0: number) => any
+    /** Shows the Share button on a phone, and is called with the picture shown when it is pressed. */
+    onShare?: (value0: number) => any
+    /** An item of the menu behind More on a phone, after Download. More shows where the menu has an item. */
+    menuItem?: MenuItemOptions
+    /** Items of the menu behind More on a phone. */
+    menuItems?: MenuItemOptions | MenuItemOptions[]
+    /** The form (`LightboxVariant`): the phone's where the person points with a finger (`Pointer::Coarse`, `touch_form`), whatever the window's width and the theme's density, unless told. In a narrow window of a desktop it is the desktop's, laid out narrow. Open, it keeps the form it opened in until it closes (in a page, the one it was first shown in), so a finger that lands on it does not change it under itself; the app setting the pointer changes it at once. */
+    variant?: string
+    /** What Share is called: "Share" unless told. */
+    shareLabel?: string
+    /** What More is called: "More" unless told. */
+    moreLabel?: string
+    /** A button of the app's in the top row, before Download. */
+    action?: Child
+    /** Buttons of the app's in the top row. */
+    actions?: Child | Child[]
+    /** Stands in the page where it is declared, in place of over the window: open or not, it is there. */
+    inline?: boolean
+    /** How wide it is where it stands in a page: all the room unless told. */
+    width?: Length
+    /** How high it is where it stands in a page: all the room unless told. */
+    height?: Length
+    /** Called when it is dismissed: by Escape, by a press on what is around the picture, or by Close. */
+    onDismiss?: () => any
+    /** Whether Escape closes it: it does unless told. */
+    dismissOnEscape?: boolean
+    /** Whether a press on the room around the picture closes it: it does unless told. */
+    dismissOnVeil?: boolean
+    /** Whether it has a Close button: it has unless told. */
+    closeButton?: boolean
+    /** What it is called to tooling that reads the tree: "Pictures" unless told. */
+    label?: string
+    /** Its `close_label`. */
+    closeLabel?: string
+    /** Its `previous_label`. */
+    previousLabel?: string
+    /** Its `next_label`. */
+    nextLabel?: string
+    /** Its `zoom_in_label`. */
+    zoomInLabel?: string
+    /** Its `zoom_out_label`. */
+    zoomOutLabel?: string
+    /** Its `fit_label`. */
+    fitLabel?: string
+    /** Its `download_label`. */
+    downloadLabel?: string
+    /** Turns a state a recipe's rules name on or off. */
+    state?: [string, boolean]
+    /** The style of one part, over the theme's. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+  }
+  export const Lightbox: (props: LightboxProps) => LurqElement
+
+  /** lurq::ui's LineChart, built from its own setters. */
+  export interface LineChartProps extends Modifiers {
+    /** What `LineChart` needs: its `categories`. */
+    categories?: string | string[]
+    /** What `LineChart` needs: its `series`. */
+    series?: ChartSeriesOptions | ChartSeriesOptions[]
+    /** How a line goes from one value to the next: straight, as the board draws it, or smooth. */
+    curve?: "straight" | "smooth"
+    /** The texts under the plot, spread from its start to its end, in place of the categories' names: an axis of its own, `0 min`, `10`, `20`. Without them the chart writes the names of the categories, at most eight of them. */
+    axisLabels?: string | string[]
+  }
+  export const LineChart: (props: LineChartProps) => LurqElement
+
+  /** lurq::ui's Link, built from its own setters. */
+  export interface LinkProps extends Omit<Modifiers, "disabled" | "onClick" | "id" | "focusable"> {
+    /** What `Link` needs: its `label`. */
+    label?: string
+    /** An icon after the text, by its name in the theme's set. */
+    trailingIcon?: string
+    /** Whether the link leaves the app: it has an arrow up and to the right after its text, where it has no trailing icon of its own. */
+    external?: boolean
+    /** The address it goes to: a press opens it in the browser (`open_url`)), after the link's `on_click` handlers are told, unless one of them calls `prevent_default`. An app with a router gives it none, and goes to its route in `on_click`. */
+    href?: string
+    /** Whether the link takes no input. */
+    disabled?: boolean
+    /** Puts the link in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a click, and on Enter and Space while the link is focused. */
+    onClick?: (event: MouseEvent) => void
+    /** Styles one part of this link over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Link: (props: LinkProps) => LurqElement
+
+  /** lurq::ui's LinkPreview, built from its own setters. */
+  export interface LinkPreviewProps extends Omit<Modifiers, "width" | "disabled" | "id" | "focusable"> {
+    /** What `LinkPreview` needs: its `url`. */
+    url?: string
+    /** The title, in place of the page's. It is also what the preview is called to tooling. */
+    title?: string
+    /** A line or two about the page, in place of the page's. */
+    description?: string
+    /** The name of the site, in place of the page's: "lurq.dev". Where neither says one, it is the domain of the address. */
+    site?: string
+    /** No picture, whatever the page has: the text alone. */
+    noImage?: boolean
+    /** No name of the site beside its icon: the title alone in a sentence. Tooling still reads it. */
+    noSite?: boolean
+    /** No icon of the site's, whatever the page has: the link mark. */
+    noIcon?: boolean
+    /** The page is a video, `length` seconds long where that is known: the play mark and the length over its picture. */
+    video?: number
+    /** A `LinkPreviewVariant`, or a form the theme's recipe names. */
+    variant?: string
+    /** A width of its own in place of the form's: a number of logical pixels, or another `Length`. It is never wider than its room. */
+    width?: Length
+    /** Shows the skeleton whatever is known: for an app that reads the page itself and has nothing to give yet. */
+    loading?: boolean
+    /** Whether the preview takes no input: it is dimmed, is no stop of Tab, and opens nothing. */
+    disabled?: boolean
+    /** What the preview is called to tooling, in place of its title. */
+    label?: string
+    /** The line under the address of a page that told nothing: "No preview for this page." unless told. */
+    noPreviewText?: string
+    /** The name of the close button: "Remove preview" unless told. */
+    removeLabel?: string
+    /** Called with the address on a click, Enter or Space, in place of opening it in the browser: the app decides where it goes. */
+    onOpen?: (value0: string) => any
+    /** Called when the close button is pressed: the preview has one once this is given. The app takes the preview out of what it shows, and puts the focus where the person goes on writing. */
+    onRemove?: () => any
+    /** Where the focus goes once the close button is pressed and the app has taken the preview out: `element`. Without one it goes on to what follows the preview in the order of Tab, or to what comes before it where nothing follows, and is never left to nothing. */
+    returnFocus?: ElementRef
+    /** Puts the preview in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this preview over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the link; the close button is `{id}-remove`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const LinkPreview: (props: LinkPreviewProps) => LurqElement
+
+  /** lurq::ui's List, built from its own setters. */
+  export interface ListProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** A row, after those it holds already. */
+    item?: ListItemOptions
+    /** Rows, in order, after those it holds already. */
+    items?: ListItemOptions | ListItemOptions[]
+    /** Whether it is a contained list: its rows in a box, touching, with a line between each two, under its header. */
+    contained?: boolean
+    /** What the header over the rows says, in a contained list. It is written in capitals, as the board's is. */
+    title?: string
+    /** What stands at the end of the header: a button that acts on the list. It is the one action: a second takes its place. */
+    action?: Child
+    /** Whether a line runs between each two rows. A contained list has them unless told otherwise. */
+    separators?: boolean
+    /** How far from the start the lines between rows start: the room of what is before the rows' text, so that a line runs under the text alone. 0 unless told. */
+    inset?: number
+    /** What the list is called, to what reads the tree. It draws nothing; a contained list is called by its title. */
+    label?: string
+    /** The density its rows are at, whatever the theme is at. */
+    density?: "compact" | "default" | "comfortable" | "touch"
+    /** Puts the list in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this list over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the list's root. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const List: (props: ListProps) => LurqElement
+
+  /** lurq::ui's ListItem, built from its own setters. */
+  export interface ListItemProps extends Omit<Modifiers, "disabled" | "onClick" | "id" | "focusable"> {
+    /** What `ListItem` needs: its `title`. */
+    title?: string
+    /** A second line under the title, in the muted color: who, what, when. */
+    description?: string
+    /** Whether the title is still read: a bone stands in place of its words, as wide and as high as the recipe's part `title_skeleton` says, on a line of the title's height, so that the words that come move nothing. The row is still called by its title (what the app has, or a word that says what it is) and tells tooling it is busy. */
+    titlePending?: boolean
+    /** Whether the description is still read: a bone stands in its place, as wide and as high as the recipe's part `description_skeleton` says, on a line of the description's height, whether the row has a description yet or not. The row is drawn as one of two lines, and tells tooling it is busy. */
+    descriptionPending?: boolean
+    /** An element after the title, on its line, after those given before: a `Tag` that says *Default* or *Changed*, a `Badge`. The title gives way before them. */
+    tag?: Child
+    /** Whether the whole title is said in a tooltip while it is cut with an ellipsis, as `Tooltip::when_cut` says: shown after the theme's delay, and only while the last layout cut the title. Off unless told. */
+    titleTooltipWhenCut?: boolean
+    /** What the row needs explained, in a few words: the mark of an `InfoLabel` after the title and its tags, an "i" in a circle, with the words in a tooltip above it wherever the row is rendered. A press of the mark is not the row's. An empty text is no mark. */
+    info?: string
+    /** An element of the app's on a line of its own under the title's line and over the description, after those given before: the value a setting names, such as a program's path, with the description that says more under it. Its presses are its own, not the row's. Its part is `subtitle`, `x-subtitle`. */
+    subtitle?: Child
+    /** An element of the app's under the description, in the text's column, after those given before: a `Link` that says more, a path on a line of its own. Its presses are its own, not the row's. */
+    detail?: Child
+    /** What the row says under itself, after what was given before: a problem, a question, a code to copy. It stands across the row, under the line of its title and what is at its end, as part of the row (a list's line is under it), and a press of it is not a press of the row. */
+    below?: Child
+    /** What stands before the text: an `Avatar`, a picture, a mark of the app's. */
+    leading?: Child
+    /** An icon before the text, by its name in the theme's set. */
+    icon?: string
+    /** A checkbox before the text, checked or not: the row is the checkbox, which its press checks and unchecks through `on_click`. */
+    checkbox?: boolean
+    /** A radio before the text, chosen or not: the row is the radio, which its press chooses through `on_click`. */
+    radio?: boolean
+    /** A value at the end, in the muted color: what a setting is set to. */
+    value?: string
+    /** A note at the end, small and in the mono type: a time, a size. */
+    meta?: string
+    /** What stands at the end, after the value: a `Switch`, a `Badge`, a button. */
+    trailing?: Child
+    /** Whether what stands after the text stands at the top of the row, by the title, in place of the middle of the whole row: a row that grows under its title (chips, a block it opens) keeps its controls by its title. What is before the text, an icon, stands at the top with it. */
+    trailingAtTop?: boolean
+    /** Where what stands before the text stands across the row: in the middle of the text (the default), at its top, or in the middle of the title's line, where a description that wraps makes the text taller than it. With `trailing_at_top` it is at the top unless told. */
+    leadingAlign?: "center" | "top" | "firstLine"
+    /** An element on the title's line, before the title, in the text's column (part `title_leading`): a status dot. What is under the title (a subtitle, the description, a detail) starts under it, at the text's start, where under `leading` it would start under the title. */
+    titleLeading?: Child
+    /** The keys that do what the row does, at its end, as `Kbd::shortcut` writes them: "Mod+N". */
+    shortcut?: string
+    /** Whether a chevron stands at the very end: the row leads somewhere. */
+    chevron?: boolean
+    /** Whether the row is the one selected, or one of them. */
+    selected?: boolean
+    /** Whether the row takes no input: it is dimmed, and is not pressed. */
+    disabled?: boolean
+    /** What a press of the row does, given the press: the row is pressed, a stop of Tab, and a button to what reads the tree. A second handler is called after the first. */
+    onClick?: (event: MouseEvent) => void
+    /** Called when a person asks for what the row opens beside what is open, in place of pressing it: a press of the middle button, or a press with Ctrl held (Cmd on macOS), and Enter with it while the row is focused. An app with tabs opens the place in a new one. Such a press is the handler's alone: the row's `on_click` is not called, its `href` is not gone to, it takes no focus and does not reach what is around it. It is given the press, whose `shift` asks for a tab that is switched to. A row with only this handler is pressed too, and a plain press of it does nothing. A second handler is called after the first. */
+    onOpenAside?: (event: MouseEvent) => void
+    /** Whether Tab stops at a row that is pressed; it does unless told otherwise. `false` is a row the pointer and the app's own shortcuts reach: Tab passes it by (what stands at its end is a stop of its own as before), and a press of it leaves the focus where it was. Focused by the app or by the arrows of the list it is in, it is pressed by Enter and Space as before, and it is the same row to what reads the tree. */
+    tabStop?: boolean
+    /** Where a press of the row goes, in the app's router: the row is pressed, and a link to what reads the tree. Outside a router it goes nowhere, and its `on_click` is still called. */
+    href?: string
+    /** The density the row is at, whatever its theme is at: how high it is. */
+    density?: "compact" | "default" | "comfortable" | "touch"
+    /** Puts the row in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this row over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the row's element: what is pressed and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const ListItem: (props: ListItemProps) => LurqElement
+
+  /** lurq::ui's LoadingOverlay, built from its own setters. */
+  export interface LoadingOverlayProps extends Omit<Modifiers, "id"> {
+    /** What `LoadingOverlay` needs: its `loading`. */
+    loading?: boolean
+    /** What `LoadingOverlay` needs: its `content`. */
+    content?: Child
+    /** The spinner in the middle of the veil, in place of a plain one. */
+    spinner?: SpinnerOptions
+    /** Puts the overlay in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this overlay over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const LoadingOverlay: (props: LoadingOverlayProps) => LurqElement
+
+  /** lurq::ui's MediaSpeedMenu, built from its own setters. */
+  export interface MediaSpeedMenuProps extends Omit<Modifiers, "offset" | "id" | "focusable"> {
+    /** What `MediaSpeedMenu` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `MediaSpeedMenu` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** What `MediaSpeedMenu` needs: its `rate`. */
+    rate?: number
+    /** The speeds it offers, in place of `MEDIA_RATES`. Each is named by `media_rate_text`. */
+    rates?: number | number[]
+    /** The words over the speeds: "Playback speed" unless told. */
+    headingText?: string
+    /** The menu's name to what reads the tree: its heading unless told. */
+    label?: string
+    /** Called with the speed a person chooses, where it is another than the one in use, after the menu has closed. A second handler is called after the first. */
+    onChange?: (value0: number) => any
+    /** Called when a person closes the menu other than by choosing: Escape, a press outside it, or Tab. Not when the app sets its signal. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Called with `false` when a person closes the menu: a choice, Escape, a press outside it, or Tab; after `on_dismiss`. A second handler is called after the first. */
+    onOpenChange?: (value0: boolean) => any
+    /** Where the panel opens beside its anchor: under it from its start unless told. In a player's bar, at the bottom of a picture, `Placement::TopEnd`. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the panel is from its anchor, along the side it opens on, in place of the menu's 4. */
+    offset?: Length
+    /** What the panel does where the window has no room for it on the side it asks for. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Draws the panel where the menu is in the tree, open or not: for a gallery or a test. A choice still tells `on_change` and sets the open signal to `false`. */
+    inline?: boolean
+    /** Puts the menu in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this menu over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const MediaSpeedMenu: (props: MediaSpeedMenuProps) => LurqElement
+
+  /** lurq::ui's MediaTime, built from its own setters. */
+  export interface MediaTimeProps extends Omit<Modifiers, "size" | "onClick" | "id" | "focusable"> {
+    /** What `MediaTime` needs: its `position`. */
+    position?: number
+    /** What `MediaTime` needs: its `duration`. */
+    duration?: number
+    /** Whether it reads what is left, with a minus before it, and nothing else. */
+    remaining?: boolean
+    /** Whether it stands over a picture: white, the same in a light and a dark theme. */
+    onMedia?: boolean
+    /** Whether what plays is live: a badge in the destructive color reads "LIVE" in place of the time. */
+    live?: boolean
+    /** What the badge of a live stream reads: "LIVE" unless told. */
+    liveText?: string
+    /** A `MediaTimeSize`, or a size the theme's recipe names. */
+    size?: string
+    /** What it is called, to what reads the tree: what it reads unless told ("1:24 of 4:10"). */
+    label?: string
+    /** Called on a press: a player turns the reading between elapsed and remaining. Each call adds a handler. */
+    onClick?: (event: MouseEvent) => void
+    /** Puts the time in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this time over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const MediaTime: (props: MediaTimeProps) => LurqElement
+
+  /** lurq::ui's MediaVolume, built from its own setters. */
+  export interface MediaVolumeProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
+    /** What `MediaVolume` needs: its `volume`. */
+    volume?: Signal<number>
+    /** Muted while `muted` is true, which a press of the button turns, and which dragging the slider up from nothing turns off. */
+    muted?: Signal<boolean>
+    /** Muted while `muted` is true, held by the app, which is told what a press makes it. */
+    mutedControlled?: [boolean, (value0: boolean) => any]
+    /** Called with the volume each time a person moves it. Bound, after the signal is set. A second handler is called after the first. */
+    onChange?: (value0: number) => any
+    /** Called with the volume when a drag is let go or a key's step is made. A second handler is called after the first. */
+    onChangeEnd?: (value0: number) => any
+    /** Called with whether it is to be muted: on a press of the button, and with `false` when the slider is dragged up from nothing while muted. A second handler is called after the first. */
+    onMutedChange?: (value0: boolean) => any
+    /** Whether it is the button alone, the slider coming under the pointer and with the focus: where a bar has no room for the slider. The slider comes and goes only where the control is mounted. */
+    collapsed?: boolean
+    /** Whether it stands over a picture: white, the same in a light and a dark theme. */
+    onMedia?: boolean
+    /** Its size, a `MediaVolumeSize` or one the theme's recipe names. */
+    size?: string
+    /** How long the slider is, in pixels, in place of the recipe's 72. */
+    length?: number
+    /** What the slider is called, to what reads the tree: "Volume" unless told. */
+    label?: string
+    /** What the button is called while a press would mute: "Mute" unless told. */
+    muteLabel?: string
+    /** What the button is called while a press would bring the sound back: "Unmute" unless told. */
+    unmuteLabel?: string
+    /** Whether it takes no input: the button and the slider are dimmed, and Tab passes them by. */
+    disabled?: boolean
+    /** Puts the control in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this control over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the button. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const MediaVolume: (props: MediaVolumeProps) => LurqElement
+
+  /** lurq::ui's Mentions, built from its own setters. */
+  export interface MentionsProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "id" | "focusable"> {
+    /** What `Mentions` needs: its `value`. */
+    value?: Signal<string>
+    /** What `Mentions` needs: its `controller`. */
+    controller?: MentionsControllerOptions
+    /** Called with the text of an offer as it is chosen. */
+    onMention?: (value0: string) => any
+    /** Other tokens of the app's in the text, besides the mentions: how it finds them. */
+    findTokens?: (value0: string) => any
+    /** The rows the field shows while it holds less, and grows to before it scrolls: 2 and 8 unless told. */
+    rows?: [number, number]
+    /** Whether the field is as wide as what holds it, in place of the design's 280. */
+    fullWidth?: boolean
+    /** What the field says while it is empty. */
+    placeholder?: string
+    /** A `MentionsSize`: the type of its text and mentions, 13, 14 or 15. */
+    size?: string
+    /** Whether what the field holds is wrong. */
+    invalid?: boolean
+    /** Whether what the field holds is allowed with a caveat. */
+    warning?: boolean
+    /** Whether what the field holds was checked and is right. */
+    valid?: boolean
+    /** Whether the field can be read and not changed: a trigger opens nothing. */
+    readOnly?: boolean
+    /** Whether the field takes no input. */
+    disabled?: boolean
+    /** What the field is called, to what reads the tree. */
+    label?: string
+    /** Called before an edit is made, with what the field will hold; a handler may refuse it. Choosing an offer is an edit too. */
+    onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** Puts the field in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this field over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Lays rules over the token input the field is: its box and its tokens. */
+    inputRules?: RecipeOptions
+    /** The id of the control: what is typed in and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Mentions: (props: MentionsProps) => LurqElement
+
+  /** lurq::ui's Menu, built from its own setters. */
+  export interface MenuProps extends Omit<Modifiers, "offset" | "id" | "focusable"> {
+    /** What `Menu` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `Menu` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** Anything a menu holds, after what it holds already: an item, a separator, a heading, an element or a section that scrolls. */
+    entry?: "separator"
+    /** A section after what the menu holds already that scrolls where `entries` are higher than `max_height`, in logical pixels (the part `MenuPart::Scroll`): the skills under a menu's commands, the files after an `@`, the branches of a long list. Its items are the menu's as any other: choosing one closes the menu, they are named after the menu's id, the arrows and typing reach them, and the one the focus goes to is scrolled into view. In a menu that keeps the focus they are among the items the keys move, and the active one is scrolled into view; the section goes back to its top as the menu opens and whenever what it holds changes, unless the active item stays by its key (`keeps_focus`). */
+    scrolling?: ["separator" | "separator"[], number]
+    /** What opens the submenus of the menu's items: the pointer coming onto an item (`SubmenuOpen::Hover`, the default), or only a press of it (`SubmenuOpen::Press`), as a menu whose items open lists beside it on a click. */
+    submenus?: "hover" | "press"
+    /** Whether the anchor is the trigger of a dropdown: while another popup is open, a press of it closes that one and goes on to the anchor, so one press switches from one to the other. `true` by default. `false` for a menu whose anchor a press does something else to: a menu `at` the pointer over a row, which the row's secondary press opens, or one the app opens by itself. A menu that keeps the focus, a submenu and a context menu are never one. */
+    switchOnAnchorPress?: boolean
+    /** A command, after what the menu holds already. */
+    item?: MenuItemOptions
+    /** Commands, in order, after what the menu holds already. */
+    items?: MenuItemOptions | MenuItemOptions[]
+    /** A line that ends one group of items and starts the next. */
+    separator?: boolean
+    /** Elements of the app's, in order, after what the menu holds already: see `child`. */
+    children?: Child | Child[]
+    /** A heading over the items after it, which says what they are about: "Zoom", "Workspace". */
+    heading?: string
+    /** The menu's name to what reads the tree: "File", "Account". */
+    label?: string
+    /** Where the panel opens beside its anchor: under it from its start, by default, and a submenu beside its item from its top. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the panel is from its anchor, along the side it opens on, in place of the design's 4. A submenu's first item stays level with its item. For a context menu, how far its corner is from the point it was asked for, down and toward the end. */
+    offset?: Length
+    /** How far the panel is moved along the edge of its anchor it stands on, besides `offset` away from it: toward the end for a menu under or over its anchor, down for one beside it, and back with a negative value. A title bar's switcher whose menu starts 12 before its edge: `cross_offset(-12.0)`, as a popover's `cross_offset`. None by default; not used by a context menu, nor with `at`. */
+    crossOffset?: Length
+    /** What the panel does where the window has no room for it on the side it asks for: the engine's `CollisionStrategy`, which turns it to the other side by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Keeps the menu inside the box of `element` besides the window, a panel it belongs in: where its collision flips and clamps it, it does so in that box too (`Overlay::within`). A submenu is kept inside what its own menu is given. */
+    within?: ElementRef
+    /** Places the menu by the box of `element` in place of its anchor's, as it was last laid out: at its placement of that box, `offset` away, and flipped and clamped there (`Overlay::placed_by`). The anchor stays what opens it and where the focus goes back. A menu at the end of a row that a button inside the row opens. */
+    placedBy?: ElementRef
+    /** Called when a person closes the menu other than by choosing: Escape, a press outside it, or Tab. Not when the app sets its signal. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Called with `false` when a person closes the menu: a choice, Escape, a press outside it, or Tab. The menu is opened by its anchor, which the app wires. A second handler is called after the first. */
+    onOpenChange?: (value0: boolean) => any
+    /** Which item's page the menu shows in its place, by the item's place among what the menu holds (items, separators and headings counted): `None` for the menu's own items. Choosing an item that has a `page` sets it, and so does Right on that item; the row at the top of the page, Left and a person closing the menu set it back to `None`. A menu whose items have pages is given this; without it a press of such an item shows nothing. */
+    page?: Signal<number>
+    /** What the row that goes back from a page is called to what reads the tree, before the page's title: "Back" unless told. */
+    backLabel?: string
+    /** Whether Escape closes the menu. On by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside the menu closes it. On by default. */
+    dismissOnOutsidePress?: boolean
+    /** Leaves the focus in the app's field as the menu opens, where a person goes on typing: a combobox's list, the commands after a `/`, the people after an `@`. The panel takes no focus, nor does a press of an item; one item is the active one (state `MenuItemState::Active`, `a11y_selected` to tooling), the first that can be chosen as the menu opens and the one the pointer comes onto. Where what the menu holds changes while it is open (a row that opens its own rows under it), the active item stays the item of the same `key` where there is one that can be chosen, and its section stays where it is scrolled to; an item with no key, or one gone, gives way to the first, as in a list that typing filters. While the field `keys` was made with has the focus, the panel reads its keys (`MenuKeys::key_down`): Up and Down move the active item, Enter chooses it, Ctrl+Enter (Cmd+Enter on macOS) asks for it aside, Escape closes the menu, and every other key is the field's. A press outside the panel, in the field too, closes the menu and goes on to what it was on, unless `dismiss_on_outside_press` says otherwise; a press of the anchor opens nothing. The items of an item's page and of a submenu are not reached by these keys. */
+    keepsFocus?: MenuKeysOptions
+    /** Draws the panel where the menu is in the tree, open or not, and not over the window from its anchor: for a gallery, a test, or a list of commands that is part of a page. Choosing an item still calls its handler and sets the open signal to `false`. */
+    inline?: boolean
+    /** Puts the menu in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this menu over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Menu: (props: MenuProps) => LurqElement
+
+  /** lurq::ui's MenuItem, built from its own setters. */
+  export interface MenuItemProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `MenuItem` needs: its `label`. */
+    label?: string
+    /** Whether choosing the item leaves its menu open: its handlers are called, and the menu, the focus in it and, in a menu that keeps the focus in the app's field, the active item stay where they are. An option of a filter that chooses several, `checked` or not as the app says. `false` by default. An item that opens a submenu or a page does that, and asking for it aside still closes the menu. */
+    keepsOpen?: boolean
+    /** An icon before the label, by its name in the theme's set (`icons`). */
+    icon?: string
+    /** Whether the item's icon names a side of the screen, and is the one it is named in either direction (`Icon::sided`): the arrow of an item that moves a panel to the window's left edge. It is not unless told: an arrow or a chevron points the way the line runs. */
+    iconSided?: boolean
+    /** An element before the label in place of the icon, where an icon by name is not enough: an avatar of whom the item is about, a mark of a service. It is drawn in the part `MenuItemPart::Leading`. */
+    leading?: Child
+    /** All the item shows, the app's own element, in place of its icon, its label, its detail and what is at its end: a row of the app's design that is still the menu's item. The item keeps the rest: it is pressed, reached by the arrows and matched by typing its label, called by its label to tooling, checked, disabled or unavailable for its reason (which it says to tooling, and the app draws or not), destructive, and choosing it closes the menu and calls its handlers; a submenu still hangs from it. Its root has the item's style, the fill under the pointer and the keyboard's focus included, and is as high as the element and never lower than a row (the state `MenuItemState::Content`). What the element draws in a state (dimmed, the destructive color) is the app's. */
+    content?: Child
+    /** A second line under the label that says more of the item: "gpt-5 · high" under an agent's name. The item is as high as its two lines. */
+    detail?: string
+    /** The item cannot be chosen now, for `reason`: it is disabled, ends in a lock, and says the reason as its detail where it has none of its own. Tooling reads the reason as what describes the item. An empty reason makes it available again. */
+    unavailable?: string
+    /** The keys that do the same, written at the end of the item: "Ctrl+Z", "F2". The item only shows them: the app binds the keys. */
+    shortcut?: string
+    /** Whether what the item turns on is on: a check at its end. An item given this is one that is checked or not, to what reads the tree. */
+    checked?: boolean
+    /** Whether the item is the one selected of several that follow one another, as a zoom of 50%, 100% or 200%: a dot at its end. An item given this is a radio, selected or not, to what reads the tree. The app says which is selected, and is told by `on_select`. */
+    radio?: boolean
+    /** Whether the item removes, or cannot be undone: it is drawn in the destructive color. */
+    destructive?: boolean
+    /** Whether the item cannot be chosen: it is dimmed, and the arrow keys pass it by. */
+    disabled?: boolean
+    /** A menu the item opens beside it, with a chevron at its end: "Export as", and the formats beside it. The submenu hangs from this item, by the anchor it was made with; a press of the item and the pointer on it open it, and the pointer on another item of the menu closes it. Choosing an item of the submenu closes both menus. The item opens its submenu and is not chosen itself: it has no `on_select`. */
+    submenu?: MenuOptions
+    /** Puts the item in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Items the item shows in its menu's place, with a row at their top that goes back: a player's "Quality" and its qualities. The item has a chevron at its end and is not chosen itself; its menu shows the page by its `page` signal, and its label is the page's title. Choosing an item of the page closes the menu and calls that item's handlers. */
+    page?: MenuItemOptions | MenuItemOptions[]
+    /** Its `on_select`. */
+    onSelect?: () => any
+    /** Called when a person asks for what the item stands for beside what is open, in place of choosing it: a press of the middle button, or a press with Ctrl held (Cmd on macOS), and Enter with it while the item is focused or, in a menu that keeps the focus in the app's field, is the active one. An app with tabs opens the place in a new one. Such a press is the handler's alone: `on_select` is not called, the item takes no focus, and the menu closes, with the menus it is in, as after a choice. It is given the press, whose `shift` asks for a tab that is switched to. An item that is disabled, or opens a submenu or a page, is asked for nothing. A second handler is called after the first. */
+    onOpenAside?: (event: MouseEvent) => void
+    /** Styles one part of this item over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the item: what is pressed. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const MenuItem: (props: MenuItemProps) => LurqElement
+
+  /** lurq::ui's Menubar, built from its own setters. */
+  export interface MenubarProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `Menubar` needs: its `open`. */
+    open?: Signal<number>
+    /** A menu, after the bar's others. */
+    menu?: MenubarMenuOptions
+    /** Menus, in order, after the bar's others. */
+    menus?: MenubarMenuOptions | MenubarMenuOptions[]
+    /** The bar's name to what reads the tree: "Application", "Editor". */
+    label?: string
+    /** Whether no menu of the bar can be opened. */
+    disabled?: boolean
+    /** Puts the bar in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this bar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the bar. Its items are `{id}-0`, `{id}-1` and on, and the panel of each menu `{id}-0-menu`, but for a menu that has an id of its own. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Menubar: (props: MenubarProps) => LurqElement
+
+  /** lurq::ui's MessageBox, built from its own setters. */
+  export interface MessageBoxProps extends Omit<Modifiers, "width" | "id"> {
+    /** What `MessageBox` needs: its `open`. */
+    open?: Signal<boolean>
+    /** A `MessageBoxVariant`, or a variant the theme's recipe names: the icon and its colors. */
+    variant?: string
+    /** An icon of the theme's set in place of the variant's: `trash` for a question that deletes. `None` for no icon, and no mark it stands in. */
+    icon?: string
+    /** What the message box asks or says: "Replace existing file?". It is also what the message box is called to tooling that reads the tree. */
+    title?: string
+    /** More of it, under the title, in the muted color. */
+    description?: string
+    /** What the message box is called to tooling that reads the tree, over its title. */
+    label?: string
+    /** A text a person opens to see more, under the description: what failed and where. It is open while `open` holds `true`, and its trigger turns it. */
+    detail?: [string, Signal<boolean>]
+    /** The label of what opens the detail: "Details" when not given. */
+    detailLabel?: string
+    /** A checkbox at the start of the footer, checked while `checked` holds `true`: "Don't ask again". */
+    checkbox?: [string, Signal<boolean>]
+    /** An answer: a button with `label`, which closes the message box and then runs `handler`. The plain answers stand at the start of the footer in the order they are given; at its end the cancel answer stands first and the others after it in their order. */
+    answer?: [string, "default" | "cancel" | "destructive" | "plain", () => any]
+    /** A width of its own over the board's 400: logical pixels, or any `Length`. */
+    width?: Length
+    /** Whether Escape gives the cancel answer. On by default; a message box with no cancel answer is not closed by Escape either way. */
+    dismissOnEscape?: boolean
+    /** Whether a press of the veil gives the cancel answer. On by default; a message box with no cancel answer is not closed by the veil either way. */
+    dismissOnVeil?: boolean
+    /** Draws the panel where the message box is declared, whether or not it is open, without the veil: for a gallery, a screenshot, a test. */
+    inline?: boolean
+    /** Puts the message box in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this message box over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+  }
+  export const MessageBox: (props: MessageBoxProps) => LurqElement
+
+  /** lurq::ui's Meter, built from its own setters. */
+  export interface MeterProps extends Omit<Modifiers, "id"> {
+    /** What `Meter` needs: its `value`. */
+    value?: number
+    /** The least value of the range, 0 unless given. */
+    min?: number
+    /** The greatest value of the range, 100 unless given. */
+    max?: number
+    /** Where the low part of the range ends: a value under it is in the low part. */
+    low?: number
+    /** Where the high part of the range starts: a value over it is in the high part. */
+    high?: number
+    /** The best value: the part of the range it is in is good. The least value unless given: a disk, the less used the better. A battery's is its greatest. */
+    optimum?: number
+    /** A `MeterVariant`, or a variant a theme adds: the tone of every filled segment of a meter that has no `low` and no `high`. */
+    variant?: string
+    /** How many segments the range is cut into: the board's 16 unless given, at least 1. */
+    segments?: number
+    /** What the meter measures, over its segments: "Disk space". Its name to tooling. */
+    label?: string
+    /** The line under the segments: what the value means, "Running low. Free up space soon." It is in the tone of the value where the value is in a part that is a warning or bad. */
+    description?: string
+    /** Writes the value as the app does: `|used| format!("{used} of 128 GB")`. Not given, "96 of 128". */
+    valueText?: (value0: number) => any
+    /** Puts the meter in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this meter over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the meter's root. */
+    id?: string
+  }
+  export const Meter: (props: MeterProps) => LurqElement
+
+  /** lurq::ui's Navbar, built from its own setters. */
+  export interface NavbarProps extends Omit<Modifiers, "focusable" | "sticky" | "id"> {
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** What it is called to tooling that reads the tree: "Main". "Main" unless told otherwise. */
+    label?: string
+    /** What the button that opens the links over the page on a narrow window is called to tooling: "Menu" unless told. Whether the links are open it says on its own. */
+    menuLabel?: string
+    /** What stands at its start: a `NavbarBrand`, or an element of the app's. */
+    brand?: Child
+    /** A link, or what opens a panel of links, after those it holds. */
+    item?: NavItemOptions
+    /** Items, in order, after those it holds. */
+    items?: NavItemOptions | NavItemOptions[]
+    /** What stands after the links, after what stands there already: a `SearchField`, a `Button`, an `Avatar` with its `Menu`. */
+    trailing?: Child
+    /** Whether it stays at the top of the page that scrolls it. */
+    sticky?: boolean
+    /** Which item's panel is open, by its index among the items: the app's (see `NavigationMenu::open`). */
+    open?: Signal<number>
+    /** What hears a panel of its links open, another take its place, or the open one close (see `NavigationMenu::on_open_change`). */
+    onOpenChange?: (value0: number) => any
+    /** What hears the menu button open the links over the page, or close them. */
+    onMenuOpenChange?: (value0: boolean) => any
+    /** On a narrow window, whether the links are open over the page: the app's signal, which the menu button turns, and choosing a link, Escape and a press on the veil clear. Without one the bar keeps its own. */
+    menuOpen?: Signal<boolean>
+    /** Whether its links are behind the menu button, whatever the window's width: they are below the `md` breakpoint unless told. */
+    narrow?: boolean
+    /** Puts the bar in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this bar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the bar. Its links are `{id}-links`, with the ids a `NavigationMenu` gives its items from it (`{id}-links-0`, its panel `{id}-links-0-panel`), the menu button `{id}-menu`, and the links over the page `{id}-drawer`. */
+    id?: string
+  }
+  export const Navbar: (props: NavbarProps) => LurqElement
+
+  /** lurq::ui's NavbarBrand, built from its own setters. */
+  export interface NavbarBrandProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What `NavbarBrand` needs: its `name`. */
+    name?: string
+    /** An icon of the theme's set as its mark. */
+    icon?: string
+    /** A picture of the app's as its mark, in place of an icon: a logo. */
+    media?: Child
+    /** What pressing it does: going home. */
+    onSelect?: () => any
+    /** Puts the brand in a state the theme's recipe for a navbar names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of the brand over what the theme's recipe for a navbar gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the brand: what is pressed, where it is. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const NavbarBrand: (props: NavbarBrandProps) => LurqElement
+
+  /** lurq::ui's NavigationMenu, built from its own setters. */
+  export interface NavigationMenuProps extends Omit<Modifiers, "focusable" | "disabled" | "id"> {
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** What it is called to tooling that reads the tree: "Main", "Docs". "Main" unless told otherwise. */
+    label?: string
+    /** An item, after those it holds. */
+    item?: NavItemOptions
+    /** Items, in order, after those it holds. */
+    items?: NavItemOptions | NavItemOptions[]
+    /** Which item's panel is open, by its index among the items: the app's, which a press, the pointer and the keys set, and Escape, a press outside, a choice and the pointer going clear. Without one the menu keeps its own. */
+    open?: Signal<number>
+    /** What hears a panel open, another take its place, or the open one close: the index of the item whose panel is open now, `None` when none is. */
+    onOpenChange?: (value0: number) => any
+    /** How its items look: a `NavigationMenuVariant`, or a variant a theme's recipe names. `Menu` unless told. */
+    variant?: string
+    /** How long the pointer rests on an item before its panel opens: the theme's base duration unless told. */
+    openDelay?: number
+    /** How long an open panel stays after the pointer has left it and its item: the theme's slow duration unless told, time to cross from the item to the panel. */
+    closeDelay?: number
+    /** Whether no item can be pressed. */
+    disabled?: boolean
+    /** Puts the menu in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this menu over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the row. Its items are `{id}-0`, `{id}-1` and on, unless they have ids of their own, the panel of each `{id}-0-panel`, and the links of a panel `{id}-0-0`, `{id}-0-1` and on. */
+    id?: string
+    /** What the item that stands for the items the row has no room for says, and is called to tooling: "More" unless told. */
+    moreLabel?: string
+  }
+  export const NavigationMenu: (props: NavigationMenuProps) => LurqElement
+
+  /** lurq::ui's Notification, built from its own setters. */
+  export interface NotificationProps extends Omit<Modifiers, "onClick" | "id" | "focusable"> {
+    /** What `Notification` needs: its `title`. */
+    title?: string
+    /** More of it, under the title. */
+    description?: string
+    /** Who or what it is from, before the text in place of its icon: an `Avatar`, an app's mark. */
+    media?: Child
+    /** An icon of the theme's set in place of the bell, or none: `icon(None)`. */
+    icon?: string
+    /** When it happened, as the app words it: "2m", "Yesterday". */
+    time?: string
+    /** Whether it was not read: it has the dot, and a row's title is heavier. */
+    unread?: boolean
+    /** Adds a button under the text, and what a press of it does: the first is the primary one, the others ghosts. */
+    button?: [string, () => any]
+    /** Adds something of the app's own to the actions, after what is there: a link, a menu's button. A notification has several actions, so a second call adds and does not replace. */
+    action?: Child
+    /** Adds elements under the description. */
+    children?: Child | Child[]
+    /** How it is drawn: a `NotificationVariant`, or a name the theme's recipe gives. */
+    variant?: string
+    /** What it is called to tooling that reads the tree, in place of its title. */
+    label?: string
+    /** What dismisses it says and is called: "Dismiss" by default. */
+    closeLabel?: string
+    /** What its dot is called to tooling that reads the tree: "Unread" by default. */
+    unreadLabel?: string
+    /** What a press of the notification does, given the press: it opens what it is about. The notification is pressed as a whole, a stop of Tab, and a button to what reads the tree; its own buttons are pressed apart from it. A second handler is called after the first. */
+    onClick?: (event: MouseEvent) => void
+    /** Called on a press of what dismisses it, which it has once it is given one. The app takes the notification out of what it lists. A second handler is called after the first. */
+    onClose?: () => any
+    /** Puts the notification in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this notification over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the box. What dismisses it is `<id>-close`, and its buttons `<id>-action-0`, `<id>-action-1`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Notification: (props: NotificationProps) => LurqElement
+
+  /** lurq::ui's NotificationCenter, built from its own setters. */
+  export interface NotificationCenterProps extends Omit<Modifiers, "offset" | "width" | "maxHeight" | "id"> {
+    /** What `NotificationCenter` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `NotificationCenter` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** What opens and closes it: the bell, a `Button` or a `Badge` with its count on one. It is put before the panel, is its anchor, and a press of it turns the signal. It says to what reads the tree whether the panel is open. */
+    trigger?: Child
+    /** What the panel is called, at its top and to tooling: "Notifications" by default. */
+    title?: string
+    /** Adds a notification under those it lists. It is drawn as a row. */
+    item?: NotificationOptions
+    /** Adds several notifications. */
+    items?: NotificationOptions | NotificationOptions[]
+    /** What stands in place of the list while there is nothing in it, in place of the icon and the words it draws: an `EmptyState` of the app's. */
+    empty?: Child
+    /** What it says while there is nothing in it: "No notifications" by default. */
+    emptyText?: string
+    /** What the control that marks all read says: "Mark all read" by default. */
+    markAllReadLabel?: string
+    /** What the control that clears the list says: "Clear all" by default. */
+    clearLabel?: string
+    /** What the row at the bottom says: "View all" by default. */
+    viewAllLabel?: string
+    /** Called on a press of "Mark all read", which the header has once it is given one: the app marks its notifications read. The control takes no press while none of them is unread. A second handler is called after the first. */
+    onMarkAllRead?: () => any
+    /** Called on a press of "Clear all", which the header has once it is given one: the app empties its list. The control takes no press while the list is empty. A second handler is called after the first. */
+    onClear?: () => any
+    /** Called on a press of the row at the bottom, "View all", which the panel has once it is given one, after the panel closed: the app goes to where all of them are. A second handler is called after the first. */
+    onViewAll?: () => any
+    /** What runs after a person closed the panel by a press outside it or Escape; not when the app sets the signal, and not on "View all". A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Whether Escape closes the panel. `true` by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside the panel and its bell closes it. `true` by default. */
+    dismissOnOutsidePress?: boolean
+    /** Which side of the bell the panel is on, and which edge of it it lines up with: under it, its end at the bell's end (`Placement::BottomEnd`), by default. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the panel is from the bell, along the side it is on: the theme's smallest spacing by default. */
+    offset?: Length
+    /** What the panel does where there is no room for it on its side: goes to the other side, then is moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** How wide the panel is, in place of what the theme gives it (360 in the design's). */
+    width?: Length
+    /** How high the list is at most before it scrolls, in place of what the theme gives it (360 in the design's). */
+    maxHeight?: Length
+    /** Draws the panel where it is declared, whether or not it is open, and not over the window beside its bell: for a panel that is part of a page, a gallery, a test. Its trigger is not drawn, and Escape and a press outside do not close it. */
+    inline?: boolean
+    /** What the panel is called to tooling that reads the tree, in place of its title. */
+    label?: string
+    /** Puts the notification center in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this notification center over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. Its controls are `<id>-mark-all-read`, `<id>-clear` and `<id>-view-all`. */
+    id?: string
+  }
+  export const NotificationCenter: (props: NotificationCenterProps) => LurqElement
+
+  /** lurq::ui's NumberInput, built from its own setters. */
+  export interface NumberInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onBlur" | "id" | "focusable"> {
+    /** What `NumberInput` needs: its `value`. */
+    value?: Signal<number>
+    /** The least value. None where it is not given: Home then moves the caret, and a minus can be typed. */
+    min?: number
+    /** The greatest value. None where it is not given: End then moves the caret. */
+    max?: number
+    /** How far apart the values a step takes it to are, from the least: 1 where it is not given. Page Up and Page Down take ten. */
+    step?: number
+    /** How many decimals the value keeps and shows. Where it is not given, as many as the step has: none for whole steps, which then take no decimal separator. */
+    precision?: number
+    /** How the number is written: see `NumberFormat`. */
+    format?: NumberFormatOptions
+    /** Where the buttons are, or that there are none. */
+    layout?: "split" | "stacked" | "bare"
+    /** What the input says while it is empty. */
+    placeholder?: string
+    /** A `NumberInputSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether what the input holds is wrong. Of invalid, warning and valid, the first that is set is the one shown. */
+    invalid?: boolean
+    /** Whether what the input holds is allowed with a caveat. */
+    warning?: boolean
+    /** Whether what the input holds was checked and is right. */
+    valid?: boolean
+    /** Whether the input can be read, selected and copied, and not changed: typing, the keys and the buttons do nothing. It is still a stop of Tab. */
+    readOnly?: boolean
+    /** Whether the input takes no input. */
+    disabled?: boolean
+    /** What the input is called, to what reads the tree. A field gives it its label. */
+    label?: string
+    /** Whether the input is as wide as what holds it, in place of the design's 132. */
+    fullWidth?: boolean
+    /** Called with the value each time a person changes it: as a number is typed, stepped, put right or emptied. Not called for what is already so. Each call adds a handler. */
+    onChange?: (value0: number) => any
+    /** Called with the value when a change is over, where the value is another than it was as it began: Enter or the focus leaving after typing, each step of a key, Home and End, and the release of a button held down, however many steps it took. Each call adds a handler. */
+    onChangeEnd?: (value0: number) => any
+    /** Called with the value when the focus leaves the input, after what was typed is put right: by Tab, by a press elsewhere, or by the app. Called whether or not the value changed, where a form checks it as the person leaves the field. Each call adds a handler. */
+    onBlur?: (value0: number) => any
+    /** What the button that steps up is called, to what reads the tree: "Increase" where it is not given. */
+    increaseLabel?: string
+    /** What the button that steps down is called, to what reads the tree: "Decrease" where it is not given. */
+    decreaseLabel?: string
+    /** Puts the input in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this input over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the control: what is typed in and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const NumberInput: (props: NumberInputProps) => LurqElement
+
+  /** lurq::ui's Outcome, built from its own setters. */
+  export interface OutcomeProps extends Omit<Modifiers, "width" | "height" | "id"> {
+    /** What `Outcome` needs: its `title`. */
+    title?: string
+    /** What came of it, which its mark and its colors say: an `OutcomeVariant`, or a variant the theme's recipe names. The mark of a variant that is none of these is the information sign. */
+    variant?: string
+    /** What it is called to what reads the tree, in place of its title. */
+    label?: string
+    /** More of it, under the title. */
+    description?: string
+    /** Another icon of the theme's set in the mark, in place of the variant's, still in the variant's colors; `None` for no mark. */
+    icon?: string
+    /** An element of the app's in place of the mark: an illustration, a picture. */
+    media?: Child
+    /** Adds each of `children` under the text, as `child` does. */
+    children?: Child | Child[]
+    /** Adds a button at the bottom, after those there: an outcome has several, the least first, the main one last. */
+    action?: Child
+    /** Adds each of `actions` at the bottom, as `action` does. */
+    actions?: Child | Child[]
+    /** Whether it is a box of its own, with a fill and an edge: it is unless told. One with none stands on a page or in a dialog. */
+    bordered?: boolean
+    /** A width of its own in place of the design's 300: `Length::Fill` for all of the room it is given. */
+    width?: Length
+    /** A height of its own, what it holds centred in it: `Length::Fill` for all of the room it is given. */
+    height?: Length
+    /** Puts it in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root. */
+    id?: string
+  }
+  export const Outcome: (props: OutcomeProps) => LurqElement
+
+  /** lurq::ui's PageLoader, built from its own setters. */
+  export interface PageLoaderProps extends Omit<Modifiers, "id"> {
+    /** What `PageLoader` needs: its `title`. */
+    title?: string
+    /** What is being done meanwhile, under the title in the muted color: "Loading your workspace…". It describes the loader to tooling. */
+    description?: string
+    /** A spinner in place of the ring of 28, as it is given: its kind, its size and its color. It is no status of its own in the loader, which says what is being done. */
+    spinner?: SpinnerOptions
+    /** Puts the loader in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this loader over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const PageLoader: (props: PageLoaderProps) => LurqElement
+
+  /** lurq::ui's Pagination, built from its own setters. */
+  export interface PaginationProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `Pagination` needs: its `page`. */
+    page?: Signal<number>
+    /** What `Pagination` needs: its `pages`. */
+    pages?: number
+    /** The pages are those of `total` items, `page_size` to a page: in place of a number of pages, and with what the compact form says of them. */
+    items?: [number, number]
+    /** How many pages are drawn on each side of the current one, between the first and the last: 1 unless it is said. */
+    siblings?: number
+    /** Whether it is previous and next with where the list is, and no pages: "1–20 of 284 ‹ ›", for the footer of a table. */
+    compact?: boolean
+    /** Whether no button of it takes input. */
+    disabled?: boolean
+    /** What the pagination is called to what reads the tree: "Pagination" unless it is said. */
+    label?: string
+    /** What it says of where the list is, in place of its own "1–20 of 284" or "Page 3 of 12": in another language, or of other things. Said in the compact form, and in the full form too once it is given. */
+    summaryText?: string
+    /** What the button of the page before is called: "Previous page" unless told otherwise. */
+    previousLabel?: string
+    /** What the button of the page after is called: "Next page" unless told otherwise. */
+    nextLabel?: string
+    /** The word before the number in the name of a page's button: "Page", of "Page 3", unless told otherwise. */
+    pageLabel?: string
+    /** Called with the page of each press, after the signal is set. */
+    onChange?: (value0: number) => any
+    /** Puts the pagination in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this pagination over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the whole. Its buttons have ids after it: `{id}-previous`, `{id}-next` and `{id}-page-3`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Pagination: (props: PaginationProps) => LurqElement
+
+  /** lurq::ui's PanelHeader, built from its own setters. */
+  export interface PanelHeaderProps extends Omit<Modifiers, "id"> {
+    /** What `PanelHeader` needs: its `title`. */
+    title?: string
+    /** An element of the app's before the title: an icon, an avatar. */
+    media?: Child
+    /** A button at its end, after those it has: its icon, what it is called to tooling, and what a press runs. */
+    button?: [string, string, () => any]
+    /** Called on a press of its close button, which it shows once this is given. A second handler is called after the first. */
+    onClose?: () => any
+    /** What its "more" button is called to tooling: "More" unless told. */
+    moreLabel?: string
+    /** What its close button is called to tooling: "Close" unless told. */
+    closeLabel?: string
+    /** The level of the heading it is to tooling: 2 unless told. */
+    level?: number
+    /** Puts it in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of it over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the bar. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const PanelHeader: (props: PanelHeaderProps) => LurqElement
+
+  /** lurq::ui's PasswordInput, built from its own setters. */
+  export interface PasswordInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "id" | "focusable"> {
+    /** What `PasswordInput` needs: its `value`. */
+    value?: Signal<string>
+    /** What the input says while it is empty. */
+    placeholder?: string
+    /** A glyph of the theme's set at the start of the box: a lock. */
+    icon?: string
+    /** An `InputSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether the password is shown as it is typed, in place of its mask. */
+    reveal?: boolean
+    /** Shown while `revealed` is true, which the button turns. */
+    bindReveal?: Signal<boolean>
+    /** Called on a press of the button with whether the password is to be shown. A second handler is called after the first. */
+    onReveal?: (value0: boolean) => any
+    /** Whether the button that shows the password is drawn: it is unless the app says not. */
+    revealButton?: boolean
+    /** What the button is called to tooling while the password is hidden, in place of "Show password". */
+    showLabel?: string
+    /** What the button is called to tooling while the password is shown, in place of "Hide password". */
+    hideLabel?: string
+    /** The strength the meter under the input shows, with what it says of it. `None` draws no meter. */
+    strength?: "weak" | "fair" | "good" | "strong"
+    /** What the meter says of the strength, in place of "Strong password" and the others. */
+    strengthText?: string
+    /** Whether the password is being chosen, not entered: the platform may offer a strong one. */
+    newPassword?: boolean
+    /** Whether what the input holds is wrong. */
+    invalid?: boolean
+    /** Whether what the input holds is allowed with a caveat. */
+    warning?: boolean
+    /** Whether what the input holds was checked and is right. */
+    valid?: boolean
+    /** Whether the input can be read and not changed. A masked one cannot be copied either. */
+    readOnly?: boolean
+    /** Whether the input and its button take no input. */
+    disabled?: boolean
+    /** What the input is called, to what reads the tree. A field gives it its label. */
+    label?: string
+    /** Whether the input is as wide as what holds it, in place of the design's 260. */
+    fullWidth?: boolean
+    /** Called before an edit is made, with what the input will hold: a handler may refuse it. */
+    onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** Puts the password input in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this password input over what the theme gives it. The box is styled with `input_rules`. */
+    style?: [string, PartStyleOptions]
+    /** Lays rules over the theme's recipe for the input it is made of: its box, its text, its placeholder. */
+    inputRules?: RecipeOptions
+    /** The id of the control: what is typed in and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const PasswordInput: (props: PasswordInputProps) => LurqElement
+
+  /** lurq::ui's PathField, built from its own setters. */
+  export interface PathFieldProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "id" | "focusable"> {
+    /** What `PathField` needs: its `value`. */
+    value?: Signal<string>
+    /** What the path is the path of: what the system's dialog chooses when the button of a mounted field opens it, and what the field takes of what is dropped on it (a folder, or a file). Without it the button opens nothing: it tells `on_browse`, and what is dropped is taken whatever it is. */
+    picks?: "folder" | "file" | "saveFile"
+    /** What the field says while it is empty. */
+    placeholder?: string
+    /** The glyph at the start of the box, by its name in the theme's set, in place of the folder (the file, for a field that picks one); or none, `icon(None)`. */
+    icon?: string
+    /** What the button says, and is called to tooling, in place of "Browse…". */
+    browseLabel?: string
+    /** The variant of the button that browses, with its looks at rest, under the pointer and held down: `Outline` unless told. The `Button` part is laid over it. */
+    buttonVariant?: "primary" | "secondary" | "outline" | "ghost" | "destructive"
+    /** Called on a press of the button, before the system's dialog opens where the field opens one. A second handler is called after the first. */
+    onBrowse?: () => any
+    /** Called with the path a person chose in the system's dialog, or dropped on the field, once it is set on the signal. Not for what is typed (`on_input`), nor for what the app sets. A second handler is called after the first. */
+    onPick?: (value0: string) => any
+    /** A `PathFieldSize`, or a size the theme's recipe names: the input's and the button's. Small unless told. */
+    size?: string
+    /** Whether the path is wrong. Of invalid, warning and valid, the first that is set is the one shown. */
+    invalid?: boolean
+    /** Whether the path is allowed with a caveat. */
+    warning?: boolean
+    /** Whether the path was checked and is right. */
+    valid?: boolean
+    /** Whether the path can be read, selected and copied, and not changed: the button takes nothing either. */
+    readOnly?: boolean
+    /** Whether the field and its button take no input. */
+    disabled?: boolean
+    /** What the field is called, to what reads the tree. A `Field` gives it its label. */
+    label?: string
+    /** Whether the field is as wide as what holds it, in place of the design's 440. */
+    fullWidth?: boolean
+    /** Called before an edit is made, with what the input will hold: a handler may refuse it. */
+    onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** Called with the path when Enter is pressed in the field: a path typed, to go to. */
+    onSubmit?: (value0: string) => any
+    /** Puts the path field in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this path field over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the control: what is typed in and focused. The button has it with `-browse` after it. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const PathField: (props: PathFieldProps) => LurqElement
+
+  /** lurq::ui's Persona, built from its own setters. */
+  export interface PersonaProps extends Omit<Modifiers, "presence" | "size" | "id"> {
+    /** What `Persona` needs: its `name`. */
+    name?: string
+    /** The line under the name, in the muted color: "Available · Kyiv". */
+    description?: string
+    /** Whether the person is there: the dot at the corner of the avatar. `None` leaves the avatar as it was given. */
+    presence?: "online" | "away" | "busy" | "offline"
+    /** What the dot says to tooling, in place of the presence's own word: see `Avatar::presence_label`. */
+    presenceLabel?: string
+    /** An avatar in place of the one the name gives: with a picture, an icon or a shape of its own. The persona gives it its size, and its presence where it has one. */
+    avatar?: AvatarOptions
+    /** A `PersonaSize`, or a size the theme's recipe names: the avatar's, 32 unless told, and the text to match. */
+    size?: string
+    /** Puts the persona in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this persona over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the persona's root. */
+    id?: string
+  }
+  export const Persona: (props: PersonaProps) => LurqElement
+
+  /** lurq::ui's PieChart, built from its own setters. */
+  export interface PieChartProps extends Modifiers {
+    /** What `PieChart` needs: its `names`. */
+    names?: string | string[]
+    /** What `PieChart` needs: its `series`. */
+    series?: ChartSeriesOptions
+    /** Whether it is a donut: a ring with a hole of 0.66 of its radius, as the board's Donut Chart, `Md` unless told a size. A pie, `Sm`, unless told. */
+    donut?: boolean
+    /** The color of each slice, in their order, a role of the palette or a color, in place of the theme's chart colors: for more slices than the five chart colors, or a slice whose color means something. */
+    colors?: string | string[]
+    /** What each item of the legend says after its slice's name: its share unless told. */
+    legendValue?: "share" | "value" | "none"
+    /** How a share, from 0 to 1, is written in the legend and to tooling: a whole percent unless told. */
+    shareText?: (value0: number) => any
+    /** The words a donut writes in its hole under the total of the slices shown (written with `value_text`): what the total is. Nothing in the hole unless told, as the board's; a pie has no hole to write in. */
+    totalText?: string
+  }
+  export const PieChart: (props: PieChartProps) => LurqElement
+
+  /** lurq::ui's PlayButton, built from its own setters. */
+  export interface PlayButtonProps extends Omit<Modifiers, "disabled" | "size" | "id" | "focusable"> {
+    /** Whether it plays: the glyph is then the pause one. */
+    playing?: boolean
+    /** Whether what it would play is still being fetched: a spinner for the glyph, and a press does nothing. */
+    loading?: boolean
+    /** Whether what it played has ended: the glyph is the one of playing again, and a press tells `true`. */
+    replay?: boolean
+    /** Whether it takes no input. */
+    disabled?: boolean
+    /** Its size, a `PlayButtonSize` or one the theme's recipe names. */
+    size?: string
+    /** What it stands on, a `PlayButtonVariant` or one the theme's recipe names. */
+    variant?: string
+    /** What it is called while a press would play: "Play" unless told. */
+    playLabel?: string
+    /** What it is called while a press would pause: "Pause" unless told. */
+    pauseLabel?: string
+    /** What it is called while a press would play again from the start: "Replay" unless told. */
+    replayLabel?: string
+    /** Called on a press, with what it is to be: playing if it was paused or had ended. A second handler is called after the first. Not called while it is loading or disabled. */
+    onChange?: (value0: boolean) => any
+    /** Puts the play button in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this play button over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the disc: what is pressed. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const PlayButton: (props: PlayButtonProps) => LurqElement
+
+  /** lurq::ui's Popconfirm, built from its own setters. */
+  export interface PopconfirmProps extends Omit<Modifiers, "offset" | "width" | "id"> {
+    /** What `Popconfirm` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `Popconfirm` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** What is pressed to ask: a button. It is put before the popconfirm, is its anchor, and a press of it turns the signal. */
+    trigger?: Child
+    /** The icon before the title: one of the theme's set in place of the warning sign, or `None` for no icon. */
+    icon?: string
+    /** The question: "Delete this file?". */
+    title?: string
+    /** More of it, under the title. */
+    description?: string
+    /** The button that confirms: its label ("Yes" when not given) and what it does after it closes the popconfirm. */
+    confirm?: [string, () => any]
+    /** The button that cancels: its label ("No" when not given) and what it does after it closes the popconfirm. Escape and a press outside run it too. */
+    cancel?: [string, () => any]
+    /** Whether what it confirms removes something or cannot be undone: the confirm button is destructive. */
+    destructive?: boolean
+    /** Which side of the anchor it is on: under it at its start by default, as a popover is. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far it is from its anchor, along the side it is on, as `Popover::offset`: the popover's by default. */
+    offset?: Length
+    /** What it does where there is no room for it on its side, as `Popover::collision`: the popover's by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** How wide the panel is, in place of what the theme gives it. */
+    width?: Length
+    /** What the popconfirm is called to tooling that reads the tree, in place of its title. */
+    label?: string
+    /** What runs after a person closed the popconfirm by Escape or a press outside it, after what the cancel button runs; not on a press of either button, and not when the app sets the signal. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Whether Escape closes the popconfirm. `true` by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside the popconfirm and its anchor closes it. `true` by default. */
+    dismissOnOutsidePress?: boolean
+    /** Draws the panel where the popconfirm is declared, whether or not it is open, and not over the window beside its anchor: for a gallery, a screenshot, a test. Its trigger is not drawn; its buttons still answer and set the signal to `false`. */
+    inline?: boolean
+    /** Puts the popconfirm in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this popconfirm over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+  }
+  export const Popconfirm: (props: PopconfirmProps) => LurqElement
+
+  /** lurq::ui's Popover, built from its own setters. */
+  export interface PopoverProps extends Omit<Modifiers, "offset" | "width" | "id"> {
+    /** What `Popover` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `Popover` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** What opens and closes the popover: a button. It is put before the popover, is its anchor, and a press of it turns the signal. While another popup is open a press of it closes that one and opens this one. It says to what reads the tree whether the popover is open. */
+    trigger?: Child
+    /** What the popover is about, at the top of it. */
+    title?: string
+    /** What it is for, under the title. */
+    description?: string
+    /** Adds several things the popover holds. */
+    children?: Child | Child[]
+    /** Which side of the anchor the popover is on, and which edge of it it lines up with. Under the anchor at its start by default. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the popover is from its anchor, away from it on the side it is on: the theme's smallest spacing by default. Over its anchor too it is away from it, up: a negative offset moves it toward the anchor, over it. */
+    offset?: Length
+    /** How far the popover is moved along the edge of its anchor it stands on, besides `offset` away from it: toward the end over or under its anchor, and down beside it. A negative one moves it toward the start (up): a popover at the end of a bar, 12 in from the bar's end, is `placement(Placement::TopEnd)` and `cross_offset(-12.0)`. None by default. With `at` it is not used. */
+    crossOffset?: Length
+    /** What the popover does where there is no room for it on its side: goes to the other side, then is moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Keeps the popover inside the box of `element` besides the window, a column it belongs in: where its collision flips and clamps it, it does so in that box too (`Overlay::within`). */
+    within?: ElementRef
+    /** Keeps the popover inside the box of `element` less `inset` on each side, as `within` keeps it in the box: a popover that ends 12 or more before the end of the column it belongs in is `within_inset(column, Padding::new().right(12.0))`, and with `CollisionStrategy::Clamp` it moves back toward the start just as far as that takes. */
+    withinInset?: [ElementRef, Edges]
+    /** Places the popover by the box of `element` in place of its anchor's, as it was last laid out: at its placement of that box, and flipped and clamped there. The anchor stays its trigger and where the focus goes back. A popover over a status bar and at its end, opened by an item of the bar (`Overlay::placed_by`). */
+    placedBy?: ElementRef
+    /** How wide the panel is, in place of what the theme gives it. */
+    width?: Length
+    /** Whether the popover asks something that has to be answered: an `alertdialog`, and not a `dialog`, to tooling that reads the tree. */
+    alert?: boolean
+    /** What the popover is called to tooling that reads the tree, in place of its title: for one whose title is drawn by what it holds and not given to `Popover::title`. */
+    label?: string
+    /** What the popover is described by to tooling that reads the tree. */
+    described?: string
+    /** What runs after a person closed the popover by a press outside it or Escape; not when the app sets the signal. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Whether Escape closes the popover. `true` by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside the popover and its anchor closes it. `true` by default. */
+    dismissOnOutsidePress?: boolean
+    /** Whether its anchor is the trigger of a dropdown, which a press opens: while another popup is open, a press of the anchor closes that one and goes on to the anchor, so one press switches from one to the other. `true` by default. `false` for a popover the app opens by itself (a question at a card, a popover at a row's pointer), whose anchor a press does something else to: a press of the anchor while another popup is open then only closes that one, as a press elsewhere does. */
+    switchOnAnchorPress?: boolean
+    /** Whether the popover leaves the focus where it is as it opens, in the app's field or panel, in place of taking it: a list of choices under a field being typed in, a calendar whose keys the app reads where it keeps the focus (`Calendar::keys`). A press outside it then closes it, where it closes it, and goes on to what it was on. `false` by default: the focus goes into the popover and back as it closes. */
+    keepsFocus?: boolean
+    /** Draws the panel where the popover is declared, whether or not it is open, and not over the window beside its anchor: for a gallery, a screenshot, a test. Its trigger is not drawn, and Escape and a press outside do not close it. */
+    inline?: boolean
+    /** Puts the popover in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this popover over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+  }
+  export const Popover: (props: PopoverProps) => LurqElement
+
+  /** lurq::ui's Presence, built from its own setters. */
+  export interface PresenceProps extends Omit<Modifiers, "presence" | "size" | "id"> {
+    /** What `Presence` needs: its `presence`. */
+    presence?: "online" | "away" | "busy" | "offline"
+    /** The size of the avatar whose dot this is: an `AvatarSize`, or a size the theme's recipe for an avatar names. The dots are 6, 8, 10, 12 and 14. */
+    size?: string
+    /** What the dot is called to tooling that reads the tree, in place of the presence's own word. */
+    label?: string
+    /** Puts the dot in a state the theme's recipe for an avatar names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles a part of the avatar's recipe for this dot over what the theme gives it: `AvatarPart::Presence` is the dot. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+  }
+  export const Presence: (props: PresenceProps) => LurqElement
+
+  /** lurq::ui's Progress, built from its own setters. */
+  export interface ProgressProps extends Omit<Modifiers, "size" | "width" | "id"> {
+    /** What `Progress` needs: its `value`. */
+    value?: number
+    /** The least value: none of the work done. 0 when not given. */
+    min?: number
+    /** The greatest value: the whole of the work. 1 when not given: the value is then a fraction of one. */
+    max?: number
+    /** A `ProgressVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** A `ProgressSize`, or a size the theme's recipe names. */
+    size?: string
+    /** What the work is, over the start of the rail, and what the progress is called. */
+    label?: string
+    /** Whether the label is said to tooling and not drawn: a bar whose work the text beside it already says. */
+    labelHidden?: boolean
+    /** The line under the rail: what is left, or what the work is doing, "2 minutes left". It describes the bar to tooling. */
+    description?: string
+    /** Whether the value is said over the end of the rail: as a percentage, or as `Progress::value_text` writes it. A progress that does not know how far it is says none. Off unless told, as the design's bar draws none; a `RingProgress` says its value unless told, as the design's ring does. */
+    showValue?: boolean
+    /** Writes the value as the app does, given the value as it is: `|done| format!("{done} of 128")`. Not given, its share of the range as a percentage, "62%". It is what tooling reads of the value too. */
+    valueText?: (value0: number) => any
+    /** Whether it is the thin bar across the top of a window or of a surface: 3 high, with no rail under what is filled, as wide as what holds it. Put it first in what it is the top of. */
+    topBar?: boolean
+    /** How wide the progress is: 240 when not given, and all the room there is for a top bar. */
+    width?: Length
+    /** Puts the progress in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this progress over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root: the progress with its label. */
+    id?: string
+  }
+  export const Progress: (props: ProgressProps) => LurqElement
+
+  /** lurq::ui's ProgressDialog, built from its own setters. */
+  export interface ProgressDialogProps extends Omit<Modifiers, "width" | "id"> {
+    /** What `ProgressDialog` needs: its `open`. */
+    open?: Signal<boolean>
+    /** An icon of the theme's set before the title: what kind of work it is. */
+    icon?: string
+    /** What is being done: "Copying 128 items". It is also what the dialog is called to tooling that reads the tree. */
+    title?: string
+    /** A line more of it, under the title: where from, where to, which file. */
+    description?: string
+    /** What the dialog is called to tooling that reads the tree, over its title. */
+    label?: string
+    /** How far the work is, of the greatest value: a fraction of one unless `ProgressDialog::max` says otherwise. Without one the work's end is not known. */
+    value?: number
+    /** The greatest value: the whole of the work. 1 when not given. */
+    max?: number
+    /** Says how much is done as the app does, given the value and the greatest: "42 of 128". A percentage when not given. */
+    format?: (value0: number, value1: number) => any
+    /** What the app says of the rest of the work, under the end of the bar: "about 2 min left". */
+    status?: string
+    /** A text a person opens to see more, under the footer: the file being copied, a log. It is open while `open` holds `true`, and its trigger at the start of the footer turns it. */
+    detail?: [string, Signal<boolean>]
+    /** The label of what opens the detail: "Details" when not given. */
+    detailLabel?: string
+    /** Adds a button of the app's before the cancel one, after those already there: "Pause". It does not close the dialog. */
+    button?: [string, () => any]
+    /** What the cancel button does: the dialog has one only with this. It does not close the dialog; the app does, once the work has stopped. A second handler runs after the first. */
+    onCancel?: () => any
+    /** The label of the cancel button: "Cancel" when not given. */
+    cancelLabel?: string
+    /** A width of its own over the board's 420: logical pixels, or any `Length`. */
+    width?: Length
+    /** Draws the panel where the dialog is declared, whether or not it is open, without the veil: for a gallery, a screenshot, a test. */
+    inline?: boolean
+    /** Puts the dialog in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this dialog over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+  }
+  export const ProgressDialog: (props: ProgressDialogProps) => LurqElement
+
+  /** lurq::ui's PropertyGrid, built from its own setters. */
+  export interface PropertyGridProps extends Omit<Modifiers, "height" | "disabled" | "id" | "focusable"> {
+    /** The header over the categories, with this title: "Properties", which the design writes in capitals. */
+    title?: string
+    /** What stands at the end of the header: its buttons. */
+    trailing?: () => any
+    /** Adds a category after those it has. */
+    category?: PropertyCategoryOptions
+    /** Adds categories after those it has. */
+    categories?: PropertyCategoryOptions | PropertyCategoryOptions[]
+    /** The width of the names, in place of the board's 84: where the mounted grid's divider starts. */
+    nameWidth?: number
+    /** The height of the grid, its rows scrolling in it: a long inspector's. Mounted, it builds only the rows in view and those near them, the keys reaching every row. */
+    height?: Length
+    /** What the grid is called to what reads the tree: its title, else "Properties". */
+    label?: string
+    /** Whether every value is read and not changed. */
+    readOnly?: boolean
+    /** Whether nothing in it takes input, dimmed. */
+    disabled?: boolean
+    /** Whether it is as wide as what holds it, in place of the board's 300: an inspector's column. */
+    fullWidth?: boolean
+    /** Called with the id of a property a person changed (its `id`, else its name), after its value is set: at once for a box, a choice, a color, a slider and a number, as each edit is made for a text, and as its reset is pressed. Not when the app sets a value. A second handler is called after the first. */
+    onChange?: (value0: string) => any
+    /** Puts the grid in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this grid over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the grid. A category's row is `<id>-<category's id or title>`, a property's `<id>-<property's id or name>`, its editor's holder `<id>-<property>-editor`, its reset `<id>-<property>-reset`, the divider `<id>-divider`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const PropertyGrid: (props: PropertyGridProps) => LurqElement
+
+  /** lurq::ui's QrCode, built from its own setters. */
+  export interface QrCodeProps extends Omit<Modifiers, "id"> {
+    /** What `QrCode` needs: its `text`. */
+    text?: string
+    /** How much of the code can be lost and it still read: `Medium` unless the app says another. A code with a logo is made at `High` whatever this says. */
+    level?: "low" | "medium" | "quartile" | "high"
+    /** How many modules of light the code has around it inside the card's padding: none unless the app says. The card's padding of 10 is light already, and is the quiet zone a phone needs where the modules are small; a code of large modules, or one printed on a page, takes a quiet zone of 2 to 4. */
+    quietZone?: number
+    /** The side of the code, its card and padding included: 160 unless the app or a recipe says another. The modules are as large as fit in whole logical pixels, and the code stands in the middle of what is left. */
+    length?: Length
+    /** A logo over the middle of the code, in a well of the light fill: the code is made at the highest level, which still reads with a fifth of its side covered. The well is that fifth, or the logo's size with its padding where the logo is larger: a logo larger than a fifth of the side may leave a code no phone reads. */
+    media?: Child
+    /** What tooling calls the code: the locale's "QR code" unless the app says what it is for ("Pair your phone"). */
+    label?: string
+    /** Puts the code in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this code over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const QrCode: (props: QrCodeProps) => LurqElement
+
+  /** lurq::ui's RadarChart, built from its own setters. */
+  export interface RadarChartProps extends Modifiers {
+    /** What `RadarChart` needs: its `axes`. */
+    axes?: string | string[]
+    /** What `RadarChart` needs: its `series`. */
+    series?: ChartSeriesOptions | ChartSeriesOptions[]
+  }
+  export const RadarChart: (props: RadarChartProps) => LurqElement
+
+  /** lurq::ui's Radio, built from its own setters. */
+  export interface RadioProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `Radio` needs: its `label`. */
+    label?: string
+    /** Whether the radio is its mark alone. Its label stays what it is called. */
+    labelHidden?: boolean
+    /** Whether the label goes on to more lines within the width the radio is given, the mark beside its first line and centered on it: a label that may be long. The radio is then no wider than what holds it. Not unless told: the label is on one line. */
+    labelWraps?: boolean
+    /** Whether the mark and its label are one control: what is pressed, focused and ringed is the whole of them, one stop of Tab, and its id is on the whole, the mark, the dot, the label and the count named after it (`x-mark`, `x-dot`, `x-label`, `x-count`), the element ref referring to the whole. Not unless told: the mark is what is pressed, and has the id. */
+    whole?: boolean
+    /** Whether the radio is its mark alone: the round mark with its dot while it is selected, in the recipe's parts and states, for a row that is pressed as a whole (a choice among grouped rows). It takes no press, no focus and no stop of Tab, has no label and no count, and is hidden from what reads the tree: the row around it is the control, and says that it is chosen. Its id and its element ref are on the mark, its dot `x-dot`. Not unless told. */
+    markOnly?: boolean
+    /** Refers to the mark, what is pressed, once it is laid out: what a popup the radio opens hangs from. */
+    elementRef?: ElementRef
+    /** Whether the radio is the one of several that is selected. */
+    selected?: boolean
+    /** Whether what the radio is part of was answered wrongly, or not at all. */
+    invalid?: boolean
+    /** Whether the radio takes no input. */
+    disabled?: boolean
+    /** Puts the radio in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a press of the radio while it is not selected, with what it is to be: selected, `true`. A press of the one selected calls nothing. A second handler is called after the first. */
+    onChange?: (value0: boolean) => any
+    /** Styles one part of this radio over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the mark: what is pressed. The id of the whole where it is `whole`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Radio: (props: RadioProps) => LurqElement
+
+  /** lurq::ui's RadioCard, built from its own setters. */
+  export interface RadioCardProps extends Omit<Modifiers, "focusable"> {
+    /** What `RadioCard` needs: its `title`. */
+    title?: string
+    /** Whether the card is the one of several selected: the dot in its mark, and its edge in the primary color. */
+    selected?: boolean
+    /** Called on a press of the card while it is not selected, with what it is to be: selected, `true`. A press of the one selected calls nothing. A second handler is called after the first. */
+    onChange?: (value0: boolean) => any
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const RadioCard: (props: RadioCardProps) => LurqElement
+
+  /** lurq::ui's Reveal, built from its own setters. */
+  export interface RevealProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What `Reveal` needs: its `open`. */
+    open?: boolean
+    /** What `Reveal` needs: its `content`. */
+    content?: Child
+    /** Puts the reveal in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this reveal over what the theme gives it: its time, a padding round what it holds. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Reveal: (props: RevealProps) => LurqElement
+
+  /** lurq::ui's RingProgress, built from its own setters. */
+  export interface RingProgressProps extends Omit<Modifiers, "size" | "id"> {
+    /** What `RingProgress` needs: its `value`. */
+    value?: number
+    /** The least value: none of the work done. 0 when not given. */
+    min?: number
+    /** The greatest value: the whole of the work. 1 when not given. */
+    max?: number
+    /** A `ProgressVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** A `ProgressSize`, or a size the theme's recipe names. */
+    size?: string
+    /** What the ring is called, to what reads the tree. The board draws no text beside a ring. */
+    label?: string
+    /** Whether the value is said in the middle: as a percentage, or as `RingProgress::value_text` writes it. It is unless told otherwise, as the design's ring says it; a `Progress` bar says none unless told. */
+    showValue?: boolean
+    /** Writes the value as the app does, given the value as it is. Not given, its share of the range as a percentage. */
+    valueText?: (value0: number) => any
+    /** Puts the ring in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this ring over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root. */
+    id?: string
+  }
+  export const RingProgress: (props: RingProgressProps) => LurqElement
+
+  /** lurq::ui's ScatterChart, built from its own setters. */
+  export interface ScatterChartProps extends Modifiers {
+    /** What `ScatterChart` needs: its `series`. */
+    series?: ChartSeriesOptions | ChartSeriesOptions[]
+    /** Whether the straight line that fits the first series shown best (by least squares) is drawn over the points, from its least x to its most: what the others stand apart from. */
+    trend?: boolean
+    /** How a number on the axis across is written, under the plot and in a tooltip: `2k`. As every other number unless told (`value_text`). */
+    xText?: (value0: number) => any
+  }
+  export const ScatterChart: (props: ScatterChartProps) => LurqElement
+
+  /** lurq::ui's ScrollArea, built from its own setters. */
+  export interface ScrollAreaProps extends Omit<Modifiers, "width" | "height" | "maxHeight" | "id" | "focusable"> {
+    /** What scrolls, after what the area has. */
+    children?: Child | Child[]
+    /** Which way it scrolls: down (the default), across, or `ScrollAreaOrientation::Both`. */
+    orientation?: "vertical" | "horizontal" | "both"
+    /** When its bars show: while the content overflows (the default), always, under the pointer, only while it scrolls, or never. */
+    scrollbars?: "auto" | "always" | "hover" | "scrolling" | "never"
+    /** Whether its bars stand in a lane of their own beside the content, as the board's list has it, and not over the content's edge. The lane is kept while a bar fades. */
+    gutter?: boolean
+    /** Whether what scrolls across is laid out at least as wide as the area: items that grow share the room there is, and scroll sideways only once they need more. Of an area that scrolls across. */
+    fillWidth?: boolean
+    /** What the area is called to what reads the tree: it is a region of that name, and a stop of Tab whose keys scroll it. */
+    label?: string
+    /** How wide it is: a number, a share of what holds it, or what fills it. */
+    width?: Length
+    /** How high it is: a number, a share of what holds it, or what fills it. */
+    height?: Length
+    /** The most it is high: as high as its content up to this, and scrolling past it. */
+    maxHeight?: Length
+    /** Puts the area in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this area over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const ScrollArea: (props: ScrollAreaProps) => LurqElement
+
+  /** lurq::ui's SearchField, built from its own setters. */
+  export interface SearchFieldProps extends Omit<Modifiers, "placeholder" | "refElement" | "onInput" | "size" | "disabled" | "id" | "focusable"> {
+    /** What `SearchField` needs: its `value`. */
+    value?: Signal<string>
+    /** What the field says while it is empty. */
+    placeholder?: string
+    /** The key that reaches the field, shown at its end while it is empty: `/`, `Ctrl K`. The app binds the key. */
+    shortcut?: string
+    /** What the clear button is called to tooling, in place of "Clear search": in another language. */
+    clearLabel?: string
+    /** Whether the field has its clear button while it holds something, and Escape empties it: on unless the app says otherwise, a search field being what is emptied to search again. */
+    clearable?: boolean
+    /** The icon before the text, in place of the search icon, or none: `icon(None)`. */
+    icon?: string
+    /** The ref of the field's text input: what the app focuses on the key the hint shows (`ctx.focus`). */
+    refElement?: ElementRef
+    /** Called on Enter with what the field holds. The focus stays in the field. A second handler is called after the first. */
+    onSubmit?: (value0: string) => any
+    /** Called before an edit is made, with what the field will hold: a handler may refuse it. */
+    onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** An `InputSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether what the field holds is wrong. */
+    invalid?: boolean
+    /** Whether what the field holds is allowed with a caveat. */
+    warning?: boolean
+    /** Whether what the field holds was checked and is right. */
+    valid?: boolean
+    /** Whether the field can be read and not changed: it has no clear button, and Escape does not empty it. */
+    readOnly?: boolean
+    /** Whether the field takes no input. */
+    disabled?: boolean
+    /** What the field is called, to what reads the tree. A field gives it its label. */
+    label?: string
+    /** Whether the field is as wide as what holds it, in place of the design's 280. */
+    fullWidth?: boolean
+    /** Puts the search field in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this search field over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Lays rules over the theme's recipe for the input it is made of, and over what the field says of it. */
+    inputRules?: RecipeOptions
+    /** The id of the control: what is typed in and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const SearchField: (props: SearchFieldProps) => LurqElement
+
+  /** lurq::ui's SeekBar, built from its own setters. */
+  export interface SeekBarProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
+    /** What `SeekBar` needs: its `position`. */
+    position?: Signal<number>
+    /** What `SeekBar` needs: its `duration`. */
+    duration?: number
+    /** How far what is played is loaded, in seconds from its start: drawn between what is played and the rest. */
+    buffered?: number
+    /** Where the chapters start, in seconds: the bar is cut there. The first starts at 0, given or not. */
+    chapters?: number | number[]
+    /** How many seconds an arrow key moves it: 5 unless told. */
+    step?: number
+    /** Whether it stands over a picture: white, the same in a light and a dark theme. */
+    onMedia?: boolean
+    /** Whether nothing is loaded: the track alone, with nothing played or loaded and no thumb, and it takes no input. A player draws it while it loads and after an error. */
+    empty?: boolean
+    /** Whether what plays is a live stream with nothing to go back in: the bar is full with the thumb at its end, and a press and the keys tell nothing. It is no stop of Tab. */
+    live?: boolean
+    /** A `SeekBarSize`, or a size the theme's recipe names: `SeekBarSize::Lg` on a phone. */
+    size?: string
+    /** What it is called, to what reads the tree: "Seek" unless told. */
+    label?: string
+    /** Whether it takes no input: half its opacity, and nothing of what is loaded. */
+    disabled?: boolean
+    /** Called with the position, in seconds, each time a person moves it. Each call adds a handler. */
+    onChange?: (value0: number) => any
+    /** Called with the position, in seconds, when a drag is let go or a key's step is made, where it moved. Each call adds a handler. */
+    onChangeEnd?: (value0: number) => any
+    /** Called with the time under the pointer, in seconds, as the pointer moves over a mounted bar, and with `None` when it leaves. Each call adds a handler. */
+    onHover?: (value0: number) => any
+    /** What shows the moment under the pointer, given its time in seconds: a frame of the video, shown in a frame of 128 by 72 over the time. Shown by a mounted bar. */
+    preview?: (value0: number) => any
+    /** Puts the bar in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this bar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of what is dragged and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const SeekBar: (props: SeekBarProps) => LurqElement
+
+  /** lurq::ui's SelectionMarquee, built from its own setters. */
+  export interface SelectionMarqueeProps extends Omit<Modifiers, "disabled" | "id"> {
+    /** What `SelectionMarquee` needs: its `child`. */
+    child?: Child
+    /** Called when Escape ends a marquee: where the app puts back what was selected before it. */
+    onCancel?: () => any
+    /** Whether the surface takes no drag. */
+    disabled?: boolean
+    /** What the surface is called, to what reads the tree. It draws nothing. */
+    label?: string
+    /** Draws the rectangle at `x`, `y` of the surface, `width` by `height`, with nothing dragging it: for a gallery, a screenshot, a test. */
+    rect?: [number, number, number, number]
+    /** Puts the marquee in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this marquee over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the surface. The rectangle has this id with `-marquee` after it. */
+    id?: string
+  }
+  export const SelectionMarquee: (props: SelectionMarqueeProps) => LurqElement
+
+  /** lurq::ui's Separator, built from its own setters. */
+  export interface SeparatorProps extends Omit<Modifiers, "id"> {
+    /** Which way it runs: across a column, or down a row. */
+    orientation?: "horizontal" | "vertical"
+    /** A word in the middle of the line, with the line on either side of it: "or". */
+    label?: string
+    /** How long the separator is, in logical pixels, over the room it would take: its width across a column, its height down a row, whichever way it is told to run before or after. */
+    length?: number
+    /** Whether the separator is decoration alone, which tooling that reads the tree passes by. On by default; off for one that separates parts a person moves between, which tooling is then told is a separator. */
+    decorative?: boolean
+    /** Puts the separator in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this separator over what the theme gives it: an inset is the root's padding. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+  }
+  export const Separator: (props: SeparatorProps) => LurqElement
+
+  /** lurq::ui's SettingsCard, built from its own setters. */
+  export interface SettingsCardProps extends Omit<Modifiers, "disabled" | "width" | "id" | "focusable"> {
+    /** What `SettingsCard` needs: its `setting`. */
+    setting?: ListItemOptions
+    /** A row, after those it holds already: one of the settings of a group, or one of those the card of one setting opens to. */
+    item?: ListItemOptions
+    /** Rows, in order, after those it holds already. */
+    items?: ListItemOptions | ListItemOptions[]
+    /** Whether the rows under the card's own row are shown. The card does not keep it: the app says so, and hears of a press with `on_open_change`. */
+    open?: boolean
+    /** Open while `open` is true, which a press of the card's own row turns. The handlers of `on_open_change` are told of a press after the signal is set; a value the app sets is told to none of them. */
+    bind?: Signal<boolean>
+    /** Whether the card starts open, where it keeps that itself: mounted, with neither `open` nor `bind`. */
+    defaultOpen?: boolean
+    /** Called on a press of the card's own row, with what the card is to be: open if it was closed. Not for what the app sets. A second handler is called after the first. */
+    onOpenChange?: (value0: boolean) => any
+    /** What the card is called, to what reads the tree, in place of the title of its own row. It draws nothing: a heading over a group of settings is the page's. */
+    label?: string
+    /** Whether the card takes no input: nothing in it is pressed or focused, and it is dimmed. */
+    disabled?: boolean
+    /** The density its rows are at, whatever the theme is at. */
+    density?: "compact" | "default" | "comfortable" | "touch"
+    /** A width of its own in place of all the room it is given: a number of logical pixels, or another `Length`. */
+    width?: Length
+    /** Puts the card in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this card over what the theme gives it. A row is styled on the row (`ListItem::style`). */
+    style?: [string, PartStyleOptions]
+    /** The id of the card's root. A row has the id the app gave it. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const SettingsCard: (props: SettingsCardProps) => LurqElement
+
+  /** lurq::ui's Sheet, built from its own setters. */
+  export interface SheetProps extends Omit<Modifiers, "size" | "id"> {
+    /** What `Sheet` needs: its `open`. */
+    open?: Signal<boolean>
+    /** The edge of the window the sheet comes from. */
+    side?: "start" | "end" | "top" | "bottom"
+    /** What the sheet is: "Edit profile". It is also what the sheet is called to tooling that reads the tree. */
+    title?: string
+    /** More of it, under the title, in the muted color. */
+    description?: string
+    /** What the sheet is called to tooling that reads the tree, where it has no title: "Navigation". */
+    label?: string
+    /** Adds elements to the body. */
+    children?: Child | Child[]
+    /** Adds an element to the footer, after those already there: the least action first and the main one last. At the start, the end and the top the footer is a row at the panel's end, under a line; at the bottom it is a column of buttons as wide as the sheet, the main one on top. The app puts `Button`s there. */
+    footer?: Child
+    /** A `SheetSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether the header has a button that closes the sheet, at its end. */
+    closeButton?: boolean
+    /** What the close button is called to tooling that reads the tree: "Close" when not given. */
+    closeLabel?: string
+    /** Whether the panel has the grabber at its top. A sheet at the bottom has it unless told otherwise; a sheet at another edge has none. */
+    grabber?: boolean
+    /** Whether a press on the veil closes the sheet. On by default; off for a sheet that has to be answered. For a mounted sheet, also whether a finger drags it down to close it. */
+    dismissOnVeil?: boolean
+    /** Whether Escape closes the sheet. On by default. */
+    dismissOnEscape?: boolean
+    /** What runs when a person closes the sheet, after its signal is set to `false`: by a press on the veil, by its close button, by Escape wherever the focus is, and for a mounted sheet at the bottom by a finger that drags it down and away or taps beside it. A button of the app's that closes it, or the app setting the signal, does not run it. A second handler runs after the first. */
+    onDismiss?: () => any
+    /** Which of the detents a mounted sheet is at, by its place in them: the sheet goes where the signal says, and says here where a finger put it. */
+    detent?: Signal<number>
+    /** Whether the body scrolls. It does unless told otherwise; one that does not is laid out in the room the panel has for it, at the start and the end the panel's height less the header and the footer, for what holds a scroll of its own with something that stays beside it: a sidebar with its header and its footer. */
+    bodyScrolls?: boolean
+    /** Draws the panel where the sheet is declared, whether or not it is open, without the veil and without taking the window: for a gallery, a screenshot, a test. */
+    inline?: boolean
+    /** Puts the sheet in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this sheet over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+  }
+  export const Sheet: (props: SheetProps) => LurqElement
+
+  /** lurq::ui's Sidebar, built from its own setters. */
+  export interface SidebarProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What it is called to tooling that reads the tree: "Workspace". "Sidebar" unless told otherwise. */
+    label?: string
+    /** What stays at its top: a `SidebarHeading` of the app or the workspace, a search. It has one header: a second call takes the place of the first. */
+    header?: Child
+    /** What the rail shows at its top in place of the header: the header's mark alone. Nothing unless told. */
+    headerCollapsed?: Child
+    /** What stays at its bottom: a `SidebarHeading` of who is signed in, the settings. It has one footer, where a card or a dialog adds to a row of buttons: a second call takes the place of the first. */
+    footer?: Child
+    /** What the rail shows at its bottom in place of the footer: an avatar alone. Nothing unless told. */
+    footerCollapsed?: Child
+    /** A group of items, after those it holds already. */
+    group?: SidebarGroupOptions
+    /** Groups of items, in order, after those it holds already. */
+    groups?: SidebarGroupOptions | SidebarGroupOptions[]
+    /** An element of the app's in the body, after what it holds already, in a group of no label: a `TreeView` of pages. It scrolls with the body; the rail does not show it. A group with a label over it is `SidebarGroup::content`. */
+    content?: Child
+    /** An item in a group of no label, after what it holds already. */
+    item?: SidebarItemOptions
+    /** Items in a group of no label, in order, after what it holds already. */
+    items?: SidebarItemOptions | SidebarItemOptions[]
+    /** Whether it is the rail of the items' icons: the value of the app's `Signal<bool>` that `SidebarTrigger` turns, `collapsed.get()`. Its width moves between the two. */
+    collapsed?: boolean
+    /** On a narrow window, whether it is open over the page: the app's signal, which `SidebarTrigger` sets, and choosing an item, Escape and a press on the veil clear. Without one it keeps its own, which only it closes. */
+    open?: Signal<boolean>
+    /** Whether it lies over the page, whatever the window's width: a sidebar does below the `md` breakpoint unless told. */
+    narrow?: boolean
+    /** Puts the sidebar in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this sidebar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of its root. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Sidebar: (props: SidebarProps) => LurqElement
+
+  /** lurq::ui's SidebarHeading, built from its own setters. */
+  export interface SidebarHeadingProps extends Omit<Modifiers, "onClick" | "id" | "focusable"> {
+    /** What `SidebarHeading` needs: its `title`. */
+    title?: string
+    /** The line under the title: "Workspace", an address. */
+    description?: string
+    /** The mark: an icon of the theme's set on the mark's fill. */
+    icon?: string
+    /** An element of the app's in place of the icon on its fill: an `Avatar`. */
+    media?: Child
+    /** The icon at its end: `chevrons-vertical` of a switcher, `more-horizontal` of a menu. */
+    trailingIcon?: string
+    /** Which of the board's headings it is: `SidebarHeadingVariant::Workspace` (the header's, the default) or `Account` (the footer's), or a variant a theme names. */
+    variant?: string
+    /** Whether it is its mark alone, as the rail shows it. */
+    collapsed?: boolean
+    /** Called on a press: a click, or Enter or Space while it has the focus. A heading with a handler is pressed: a button. */
+    onClick?: (event: MouseEvent) => void
+    /** The anchor of what it opens: the `Menu` of a workspace switcher hangs from it. */
+    anchor?: ElementRef
+    /** Puts the heading in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this heading over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the row, or of what is pressed. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const SidebarHeading: (props: SidebarHeadingProps) => LurqElement
+
+  /** lurq::ui's SidebarTrigger, built from its own setters. */
+  export interface SidebarTriggerProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What `SidebarTrigger` needs: its `collapsed`. */
+    collapsed?: Signal<boolean>
+    /** The signal of the sidebar over the page, which the button opens on a narrow window. */
+    open?: Signal<boolean>
+    /** Whether the window is narrow, as the sidebar is told: below the `md` breakpoint unless told. */
+    narrow?: boolean
+    /** What it is called while the sidebar is beside the page: "Collapse sidebar" unless told otherwise. */
+    collapseLabel?: string
+    /** What it is called while the sidebar is the rail: "Expand sidebar" unless told otherwise. */
+    expandLabel?: string
+    /** What it is called on a narrow window while the sidebar is closed: "Open sidebar" unless told otherwise. */
+    openLabel?: string
+    /** What it is called on a narrow window while the sidebar is open over the page: "Close sidebar" unless told otherwise. */
+    closeLabel?: string
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const SidebarTrigger: (props: SidebarTriggerProps) => LurqElement
+
+  /** lurq::ui's Sparkline, built from its own setters. */
+  export interface SparklineProps extends Omit<Modifiers, "width" | "height" | "id"> {
+    /** What `Sparkline` needs: its `values`. */
+    values?: number | number[]
+    /** The value at the bottom: the least of the values unless given. */
+    min?: number
+    /** The value at the top: the greatest of the values unless given. */
+    max?: number
+    /** The color the line is drawn in, a role of the palette or a color, as a chart's series takes it: the first of the chart colors, `Chart1`, unless given; a tone where the series is good or bad (the board's frames are `Success`). */
+    color?: string
+    /** What the sparkline shows, to tooling: "Frames per second, the last minute". */
+    label?: string
+    /** Writes what the values are, which tooling reads as the picture's description: `|values| ..`. Not given, "8 values from 118 to 144, the last 144". */
+    summaryText?: (value0: number | number[]) => any
+    /** What a sparkline of no values says to tooling: "No data" when not given. */
+    emptyText?: string
+    /** Its width, the board's 80 unless given. */
+    width?: Length
+    /** Its height, the board's 28 unless given. */
+    height?: Length
+    /** Puts the sparkline in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this sparkline over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of its canvas. */
+    id?: string
+  }
+  export const Sparkline: (props: SparklineProps) => LurqElement
+
+  /** lurq::ui's Spinner, built from its own setters. */
+  export interface SpinnerProps extends Omit<Modifiers, "size" | "id"> {
+    /** What the spinner draws: a ring, dots or bars. */
+    kind?: "ring" | "dots" | "bars"
+    /** A `SpinnerVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** A `SpinnerSize`, or a size the theme's recipe names. */
+    size?: string
+    /** What is being done, drawn beside the spinner and what it is called: "Loading results…". */
+    label?: string
+    /** Whether the label is not drawn. It stays what the spinner is called. */
+    labelHidden?: boolean
+    /** Whether the spinner is no status of its own, where what it is in says already what is being done: a button that is loading. */
+    decorative?: boolean
+    /** Puts the spinner in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this spinner over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root: the spinner with its label. */
+    id?: string
+  }
+  export const Spinner: (props: SpinnerProps) => LurqElement
+
+  /** lurq::ui's Splitter, built from its own setters. */
+  export interface SplitterProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** Which way the panes are laid: side by side (`Horizontal`, the default), or one over the other (`Vertical`). */
+    orientation?: "horizontal" | "vertical"
+    /** Adds a pane after the others, with a divider before it. */
+    pane?: SplitterPaneOptions
+    /** Adds panes after the others. */
+    panes?: SplitterPaneOptions | SplitterPaneOptions[]
+    /** Called with the sizes of the panes each time a divider moves: while it is dragged, and for each key that moves it. */
+    onResize?: (value0: number | number[]) => any
+    /** Called with the sizes of the panes once a divider has moved: when a drag that moved it is let go, and after a key, a double press or Enter moved it. */
+    onResizeEnd?: (value0: number | number[]) => any
+    /** How many pixels an arrow key moves a divider: 10 when not given. */
+    step?: number
+    /** How many pixels an arrow key moves a divider with Shift held: 50 when not given. */
+    largeStep?: number
+    /** Whether each divider has a grip in its middle: the board's Resizable. */
+    grip?: boolean
+    /** Whether the splitter is drawn as a box of its own, with a fill, an edge and round corners: the board's specimen. A splitter that is a window's layout has none. */
+    framed?: boolean
+    /** Whether the dividers take no input. */
+    disabled?: boolean
+    /** What a divider is called to tooling where the pane before it has no label. */
+    label?: string
+    /** Puts the splitter in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this splitter over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the splitter's root. Its dividers are `{id}-divider-{n}`, from 0 at the first. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Splitter: (props: SplitterProps) => LurqElement
+
+  /** lurq::ui's StatCard, built from its own setters. */
+  export interface StatCardProps extends Omit<Modifiers, "size" | "onClick" | "id" | "focusable"> {
+    /** What `StatCard` needs: its `label`. */
+    label?: string
+    /** What `StatCard` needs: its `value`. */
+    value?: string
+    /** How the number moved, as the app writes it: "+12.5%". Drawn as a badge in the variant's tone. */
+    delta?: string
+    /** What the change is measured against: "vs 0.59", "since last week". */
+    description?: string
+    /** What stands at the end of the number's row: a `Sparkline` of its last values. */
+    media?: Child
+    /** A `StatCardVariant`, or a variant a theme adds: the tone of the change, whether it is for the better or the worse. */
+    variant?: string
+    /** A `StatCardSize`, or a size the theme's recipe names: `Md`, the board's stat card, unless given. */
+    size?: string
+    /** Called when the card is pressed, given the event, or when Enter or Space is pressed while it has the focus: a card with a handler is pressed and a stop of Tab. A second handler is called after the first. */
+    onClick?: (event: MouseEvent) => void
+    /** Puts the card in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this card over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the card. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const StatCard: (props: StatCardProps) => LurqElement
+
+  /** lurq::ui's StatusBar, built from its own setters. */
+  export interface StatusBarProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** Items at the start of the bar, after those it has there. */
+    leading?: StatusItemOptions | StatusItemOptions[]
+    /** Items at the end of the bar, after those it has there. */
+    trailing?: StatusItemOptions | StatusItemOptions[]
+    /** The tone of the whole bar, a `StatusBarVariant`: an app that is debugging, offline. Each item is in it unless it has its own. */
+    variant?: string
+    /** Which end gives way first where the bar is too narrow: the trailing unless told. Items of a higher priority stay longer, wherever they are. */
+    dropsFirst?: "leading" | "trailing"
+    /** What the bar is called to what reads the tree: "Editor status". */
+    label?: string
+    /** Puts the bar and each of its items in a state the theme's recipe names, or takes them out. */
+    state?: [string, boolean]
+    /** Styles one part of this bar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const StatusBar: (props: StatusBarProps) => LurqElement
+
+  /** lurq::ui's StatusLabel, built from its own setters. */
+  export interface StatusLabelProps extends Omit<Modifiers, "size" | "id"> {
+    /** What `StatusLabel` needs: its `label`. */
+    label?: string
+    /** The icon before the words, by its name in the theme's set. */
+    icon?: string
+    /** Whether the icon turns, as a spinner does: what the label says is under way. It turns as the theme's `SpinMotion` says, or its own (`spin_motion`). */
+    spin?: boolean
+    /** A `StatusLabelVariant`, or a tone the theme's recipe names. */
+    variant?: string
+    /** A `StatusLabelSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether the whole words are said in a tooltip while they are cut, as `Tooltip::when_cut` says: a status with a detail in a narrow row. It shows only while the last layout cut them. Off unless told. */
+    tooltipWhenCut?: boolean
+    /** Refers to the words' text once it is laid out: whether the last layout cut it (`ElementRef::text_cut`), for a tooltip of the app's own (`Tooltip::when_cut(&words)`, with a hint while they are whole). `tooltip_when_cut` reads it too where it is given. */
+    wordRef?: ElementRef
+    /** Puts the label in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this label over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the label's root. Its icon is `<id>-icon`, its words `<id>-label`. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const StatusLabel: (props: StatusLabelProps) => LurqElement
+
+  /** lurq::ui's Steps, built from its own setters. */
+  export interface StepsProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `Steps` needs: its `current`. */
+    current?: Signal<number>
+    /** What `Steps` needs: its `steps`. */
+    steps?: StepOptions | StepOptions[]
+    /** Which way the steps run: in a row, or in a column. */
+    orientation?: "horizontal" | "vertical"
+    /** Whether a step that is done is pressed to go back to it. A handler given with `Steps::on_change` says so too; this is for steps bound to a signal that need no handler. */
+    pressable?: boolean
+    /** Whether a step to come is pressed too, where steps are pressed: a process whose steps can be taken in any order. */
+    ahead?: boolean
+    /** Whether the steps take no input: none is pressed, and they are dimmed. */
+    disabled?: boolean
+    /** What the steps are called to what reads the tree: "Checkout". */
+    label?: string
+    /** Puts the steps in a state the theme's recipe names, or takes them out. */
+    state?: [string, boolean]
+    /** Called when a person makes another step current, with its index from 0: a press of it, or Enter or Space on it. Not when the app sets the signal. Makes the steps that are done pressable; where the current step is a signal, the press sets it first. A second handler is called after the first. */
+    onChange?: (value0: number) => any
+    /** Styles one part of these steps over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the whole. Each step has the id `<id>-<index>`, its mark `<id>-<index>-marker`, and the line after it `<id>-<index>-line`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Steps: (props: StepsProps) => LurqElement
+
+  /** lurq::ui's TableOfContents, built from its own setters. */
+  export interface TableOfContentsProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What `TableOfContents` needs: its `entries`. */
+    entries?: TableOfContentsEntryOptions | TableOfContentsEntryOptions[]
+    /** Adds an entry. */
+    entry?: TableOfContentsEntryOptions
+    /** What the list is called, over its entries, in place of "On this page": in another language, or for another kind of list. An empty one draws no title. */
+    title?: string
+    /** The container whose scroll the list follows: the element that scrolls the sections, by the ref the app gave it. The reading line is measured from its top. With none it is measured from the top of the window. */
+    container?: ElementRef
+    /** How far under the top of the container a section's top is when the section becomes the one being read: 24 unless told. More for a container whose top is under a bar that sticks over it. */
+    readingLine?: number
+    /** The entry marked, the app's: the list sets it as the page scrolls and as an entry is pressed, and marks what the app sets. Without it a mounted list keeps the entry itself. */
+    current?: Signal<number>
+    /** Called when another section becomes the one being read, by the scroll or by a press, with its place in the list: after the signal is set where the list has one, and not when the app sets it. A second handler is called after the first. */
+    onChange?: (value0: number) => any
+    /** Called when an entry is pressed, with its place in the list, before the list goes to its section. A second handler is called after the first. */
+    onSelect?: (value0: number) => any
+    /** What the list is called to what reads the tree, in place of its title. */
+    label?: string
+    /** Puts the list in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this list over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the list. Each entry has its own, where it was given one. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const TableOfContents: (props: TableOfContentsProps) => LurqElement
+
+  /** lurq::ui's Tag, built from its own setters. */
+  export interface TagProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
+    /** What `Tag` needs: its `label`. */
+    label?: string
+    /** A `TagVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** A `TagSize`, or a size the theme's recipe names. */
+    size?: string
+    /** An icon before the text, by its name in the theme's set. */
+    icon?: string
+    /** A term before the text, in the part `Term`: what the text is the value of, `branch:` before `main`. It is shown as it is written, its punctuation too, and quieter than the text. The tag is still called by its text, and its remove button "Remove main". */
+    term?: string
+    /** The shape of the tag: `TagShape::Pill` is round at both ends, with no line around it. */
+    shape?: "default" | "pill"
+    /** What the remove button is called to what reads the tree: "Remove" and the tag's text by default ("Remove rust"). */
+    removeLabel?: string
+    /** Whether the tag takes no input: it is dimmed, and its remove button is not pressed. */
+    disabled?: boolean
+    /** Whether Tab stops at the remove button; it does unless told otherwise. `false` is a tag whose remove button the pointer reaches, and the app's own keys: Tab passes it by, and a press of it takes the tag away and leaves the focus where it was. Focused by the app, a click, Enter, Space, Backspace and Delete press it as before, and it is the same button to what reads the tree. */
+    tabStop?: boolean
+    /** Puts the tag in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a press of its remove button, which a tag with a handler has. */
+    onRemove?: () => any
+    /** Styles one part of this tag over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the tag's root. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Tag: (props: TagProps) => LurqElement
+
+  /** lurq::ui's TeachingTip, built from its own setters. */
+  export interface TeachingTipProps extends Omit<Modifiers, "offset" | "width" | "id"> {
+    /** What `TeachingTip` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `TeachingTip` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** What tooling calls it, in place of its title: for a tip with no title, or one whose title says too little alone. */
+    label?: string
+    /** What it points at, in a few words, at the top of its text. What tooling calls it, unless its label says otherwise. */
+    title?: string
+    /** What it is for, under the title. */
+    description?: string
+    /** A picture or an icon at the top of the panel, on a muted fill as wide as it. */
+    media?: Child
+    /** Adds several things it holds. */
+    children?: Child | Child[]
+    /** That it is the step `step` of `of`, counted from 1: "2 of 4" in the footer. */
+    step?: [number, number]
+    /** The button that goes on, at the end of the footer, "Next", "Got it", and what a press of it does. A second call takes the place of the first. */
+    primary?: [string, () => any]
+    /** The button before it, "Back", "Not now", and what a press of it does. */
+    secondary?: [string, () => any]
+    /** A quiet button before the others, "Skip", "Remind me later", and what a press of it does. */
+    tertiary?: [string, () => any]
+    /** What is told after its close control, Escape or a press outside it (where `dismiss_on_outside_press` says so) closed it: the signal is `false` already. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Whether Escape closes it, as its close control does. It does by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside it closes it, as its close control does. It does not by default: a press elsewhere is the person going on with what they do beside it. */
+    dismissOnOutsidePress?: boolean
+    /** Whether it has a close control at the end of its title. It has by default. */
+    closeButton?: boolean
+    /** How it looks: `TeachingTipVariant`, or a name the theme's recipe gives. */
+    variant?: string
+    /** Which side of what it points at it is on, and which edge of it it lines up with: under it and centered (`Placement::Bottom`) by default. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far it stands from what it points at, in place of what the theme gives it (4 in the design's, and its arrow's 9). */
+    offset?: Length
+    /** What it does where there is no room for it on its side: goes to the other side, then is moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Whether a triangle points from the panel at what it is about. It does by default. */
+    arrow?: boolean
+    /** Whether the focus goes into it as it opens, and back to what had it as it closes: for a tip a person is to act on before going on. Off by default, when Tab goes from what it points at into its buttons. */
+    takesFocus?: boolean
+    /** Whether Tab stays in it while the focus is in it, going round from its last button to its first: for a tip a person is to finish before going on. Off by default, when Tab goes on from its last button to what follows what it points at; a `Tour` turns it on for its card. */
+    trapsTab?: boolean
+    /** How wide the panel is, in place of what the theme gives it. */
+    width?: Length
+    /** Puts the teaching tip in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this teaching tip over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of its root, what shows. Its close control is `<id>-close`, and its buttons `<id>-primary`, `<id>-secondary` and `<id>-tertiary`. */
+    id?: string
+  }
+  export const TeachingTip: (props: TeachingTipProps) => LurqElement
+
+  /** lurq::ui's Textarea, built from its own setters. */
+  export interface TextareaProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "onBlur" | "id" | "focusable"> {
+    /** What `Textarea` needs: its `value`. */
+    value?: Signal<string>
+    /** What it shows while it holds nothing. */
+    placeholder?: string
+    /** What it is called, to what reads the tree. It draws nothing: the label a person reads is the field's, above it, which gives the textarea this name unless it has its own. */
+    label?: string
+    /** The rows it shows at least, while it holds less, and at most, before its text scrolls. Three and eight unless it is told. */
+    rows?: [number, number]
+    /** A `TextareaSize`, or a size the theme's recipe names: the type of its text, and so the height of its rows. */
+    size?: string
+    /** Whether what it holds is wrong. Of invalid, warning and valid, the first that is set is the one shown. */
+    invalid?: boolean
+    /** Whether what it holds is allowed with a caveat. */
+    warning?: boolean
+    /** Whether what it holds was checked and is right. */
+    valid?: boolean
+    /** Whether it can be read, selected and copied, and not changed. It is still a stop of Tab. */
+    readOnly?: boolean
+    /** When it is scrolled into view as it takes the focus: with the on-screen keyboard unless told otherwise, so that a focus the app asks for leaves its page where it is read. See `RevealOnFocus`. */
+    revealOnFocus?: "withKeyboard" | "always" | "never"
+    /** Whether it takes no input. */
+    disabled?: boolean
+    /** Puts the textarea in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Whether the textarea is as wide as what holds it, in place of the design's 260. */
+    fullWidth?: boolean
+    /** Called before an edit is made, with what the textarea will hold (`event.new_value`): a handler may refuse it (`TextInputEvent::prevent_default`). A read-only textarea makes no edit. A second handler is called after the first. */
+    onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** Called with what the textarea holds when the focus leaves it: by Tab, by a press elsewhere, or by the app. Where a form checks a value as the person leaves the field. A second handler is called after the first. */
+    onBlur?: (value0: string) => any
+    /** Styles one part of this textarea over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the box: what is typed into. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Textarea: (props: TextareaProps) => LurqElement
+
+  /** lurq::ui's Toast, built from its own setters. */
+  export interface ToastProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What `Toast` needs: its `title`. */
+    title?: string
+    /** More of what happened, under the title. */
+    description?: string
+    /** Its tone: a `ToastVariant`, or a variant a theme adds, which has no icon of its own. */
+    variant?: string
+    /** An icon of the theme's set in place of the variant's, which a neutral toast has none of, or none: `icon(None)`. */
+    icon?: string
+    /** Whether the toast has its close control. It has unless told otherwise: what a toast is for is to be closed or to leave. */
+    closeButton?: boolean
+    /** What it is called to tooling that reads the tree, in place of its title. */
+    label?: string
+    /** Whether the toast has a rail along its bottom edge that says how long it has left. */
+    timer?: boolean
+    /** How long a `Toasts` shows it: `TOAST_DURATION` if it says nothing. */
+    duration?: number
+    /** Whether it stays until it is closed, or its action is pressed. */
+    persistent?: boolean
+    /** Puts the toast in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a press of its close control. A toast shown by a `Toasts` leaves then too. A second handler is called after the first. */
+    onClose?: () => any
+    /** Styles one part of this toast over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Toast: (props: ToastProps) => LurqElement
+
+  /** lurq::ui's Toggle, built from its own setters. */
+  export interface ToggleProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
+    /** What `Toggle` needs: its `label`. */
+    label?: string
+    /** What a press of the toggle gives the focus to, in place of taking it itself: the text a toggle of an editor's bar works on, which goes on being typed in. The toggle is still a stop of Tab. */
+    focuses?: ElementRef
+    /** A `ToggleSize`, or a size the theme's recipe names. */
+    size?: string
+    /** An icon before the label, by its name in the theme's set. */
+    icon?: string
+    /** An element before the label, where an icon by name is not enough: the dot of a recording. It stands where the icon would, before one that is given too. */
+    leading?: Child
+    /** Whether the toggle is its icon alone: a square as wide as it is high. */
+    iconOnly?: boolean
+    /** Whether the toggle is on. */
+    on?: boolean
+    /** On while `on` is true, which a press turns. The handlers of `on_change` are called after the signal is set. */
+    bind?: Signal<boolean>
+    /** Whether the toggle takes no input. */
+    disabled?: boolean
+    /** Puts the toggle in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a press, with what the toggle is to be: on if it was off. */
+    onChange?: (value0: boolean) => any
+    /** Styles one part of this toggle over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Toggle: (props: ToggleProps) => LurqElement
+
+  /** lurq::ui's Toggletip, built from its own setters. */
+  export interface ToggletipProps extends Omit<Modifiers, "offset" | "disabled" | "width" | "id" | "focusable"> {
+    /** What `Toggletip` needs: its `label`. */
+    label?: string
+    /** The icon of the button, by its name in the theme's set, in place of the "i". */
+    icon?: string
+    /** What the panel says. */
+    text?: string
+    /** A link under the text, "Learn more", with an arrow after it, and what its press does. A second call takes the place of the first. */
+    link?: [string, () => any]
+    /** Adds several things the panel holds. */
+    children?: Child | Child[]
+    /** Which side of the button the panel is on, and which edge of it it lines up with: above it and centered (`Placement::Top`) by default. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the panel stands from the button, in place of what the theme gives it (6 in the design's). */
+    offset?: Length
+    /** What the panel does where there is no room for it on its side: goes to the other side, then is moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Whether a triangle points from the panel to the button. */
+    arrow?: boolean
+    /** Shows the panel whatever the button says (`Some(true)`), or never (`Some(false)`); `None`, as it starts, leaves it to the button. For a gallery, a test. */
+    forceOpen?: boolean
+    /** What is told after a person closed the panel, by another press of its button, a press outside it or Escape. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Whether Escape closes the panel. It does by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside the panel and its button closes it. It does by default. */
+    dismissOnOutsidePress?: boolean
+    /** Whether the button takes nothing. */
+    disabled?: boolean
+    /** How wide the panel is, in place of what the theme gives it. */
+    width?: Length
+    /** Puts the toggletip in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this toggletip over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of its button. The root of its panel, what shows, is `<id>-panel`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Toggletip: (props: ToggletipProps) => LurqElement
+
+  /** lurq::ui's TokenInput, built from its own setters. */
+  export interface TokenInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "onBlur" | "id" | "focusable"> {
+    /** What `TokenInput` needs: its `value`. */
+    value?: Signal<string>
+    /** The characters that make an item of the draft as Enter does, in place of the comma: of a list (`TokenInput::list`). An item cannot hold one of them; with none, only Enter makes an item. */
+    separators?: string | string[]
+    /** Whether an item the list already has is not added again: of a list. What was typed is dropped. */
+    unique?: boolean
+    /** The signal that holds the draft, what is typed and is no item yet, of a list: the query the app reads for suggestions, as a `Combobox`'s is. What the app sets on it is what the input shows after its tokens. */
+    query?: Signal<string>
+    /** Whether the draft becomes an item when the focus leaves the input, of a list. Otherwise it stays typed. */
+    commitOnBlur?: boolean
+    /** Called with the list when a person changed it: an item made of the draft, pasted, or taken away. Of a list. */
+    onChange?: (value0: string | string[]) => any
+    /** Called with the draft when a person changed it: what is typed and is no item yet, the query for suggestions. Of a list. */
+    onQuery?: (value0: string) => any
+    /** How the app finds the tokens in the text: called with the text in every render. A list's tokens are its items, and this is not asked. Tokens that overlap one before them, that hold a line break or that are not on the text's characters are left out. */
+    findTokens?: (value0: string) => any
+    /** Text on several rows: the input is as high as `min_rows` while it holds less, grows to `max_rows`, and then scrolls. Tokens and text share each row and wrap as words do. */
+    rows?: [number, number]
+    /** What the input says while it is empty. */
+    placeholder?: string
+    /** Whether the placeholder is also drawn after the tokens while nothing is typed after them: `KON-63 × Add a task…`, a prompt for the next item. It stands where the caret at the end does, in the placeholder's part's style, and goes as a character is typed or an input method composes; it is no part of the value. Off by default: the placeholder is drawn only while the input is empty. */
+    placeholderAfterTokens?: boolean
+    /** A `TokenInputSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether what the input holds is wrong. Of invalid, warning and valid, the first that is set is the one shown. */
+    invalid?: boolean
+    /** Whether what the input holds is allowed with a caveat. */
+    warning?: boolean
+    /** Whether what the input holds was checked and is right. */
+    valid?: boolean
+    /** Whether the input can be read, selected and copied, and not changed. Its tokens have no cross. */
+    readOnly?: boolean
+    /** Whether the input takes no input. Its tokens have no cross. */
+    disabled?: boolean
+    /** What the input is called, to what reads the tree. A field gives it its label unless it has its own. */
+    label?: string
+    /** Whether the input is as wide as what holds it, in place of the design's 260. */
+    fullWidth?: boolean
+    /** Puts the input in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called before an edit is made, with what the input will hold: a handler may refuse it (`TextInputEvent::prevent_default`). Taking a token away by its cross is an edit too. Over a list the text of the event is the one the input keeps the list as: `TokenInput::on_change` and `TokenInput::on_query` say what a person did there. */
+    onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** Called when the focus leaves the input, by Tab, by a press elsewhere or by the app, with what is typed in it: the text it holds, or of a list the draft, after `TokenInput::commit_on_blur` made an item of it. Where a form checks what was typed as the person leaves the field; the list is the app's signal. A second handler is called after the first. */
+    onBlur?: (value0: string) => any
+    /** Styles one part of this input over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the control: what is typed in and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const TokenInput: (props: TokenInputProps) => LurqElement
+
+  /** lurq::ui's Toolbar, built from its own setters. */
+  export interface ToolbarProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
+    /** A `ToolbarVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** The size of the bar's buttons and toggles: a `ToolbarSize`, small by default, as the board draws the bar. The bar is as high as they are and its padding. */
+    size?: string
+    /** Whether the controls that do not fit go into a menu at the end of the bar. Without it, a bar narrower than its controls cuts them off. */
+    overflow?: boolean
+    /** What the bar is called, to what reads the tree: "Formatting". */
+    label?: string
+    /** What the More button is called, in its tooltip and to what reads the tree: "More" by default. */
+    moreLabel?: string
+    /** A command that is never in the bar, only in the menu of its More button, after what did not fit: a command a person seldom needs ("Settings", "Customize"). With one, the More button is always there. */
+    secondaryCommand?: ToolbarCommandOptions
+    /** Commands that are only in the menu, after the ones the bar has. */
+    secondaryCommands?: ToolbarCommandOptions | ToolbarCommandOptions[]
+    /** The icon of the More button, by its name in the theme's set: three dots by default, a command bar's chevron. */
+    moreIcon?: string
+    /** Whether the bar's controls take no input: a bar of a document that is read only. Each button, toggle and group of toggles in it is disabled, and so are the items of its menu and its More button. An element given as it is (`ToolbarItem::element`) is the app's to disable. */
+    disabled?: boolean
+    /** Puts the bar in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this toolbar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the bar. Its More button has this id with `-more` after it, and the menu `-menu`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const Toolbar: (props: ToolbarProps) => LurqElement
+
+  /** lurq::ui's Tooltip, built from its own setters. */
+  export interface TooltipProps extends Omit<Modifiers, "maxWidth" | "offset" | "disabled" | "id"> {
+    /** What `Tooltip` needs: its `text`. */
+    text?: string
+    /** The keys of a shortcut that does what the element does, after the text: "Ctrl+B". */
+    shortcut?: string
+    /** A second line under the text, which says more: "Signed in as ada@example.com" under "Switch account". The text is then its title, in a medium weight; both wrap at the box's greatest width. */
+    note?: string
+    /** Whether its text is a path, a command or code, set in the theme's mono family. */
+    mono?: boolean
+    /** The widest the box is before its text wraps, in place of the recipe's (200 in the design's): a path says itself on one line where the tooltip is given room for it. */
+    maxWidth?: Length
+    /** Shows the tooltip only while the text whose ref `text` is is cut, as the last layout drew it: ended by an ellipsis where its room ran out, or cut to a limit of lines (`ElementRef::text_cut`). A label that says itself whole in its tooltip has one only where it is not whole already. The pointer and the focus show it as they would; a text that fits shows nothing, and is not described by it to what reads the tree, since it says the same itself. `text` is the label's own ref, in the element the tooltip is mounted on or anywhere else. With a `hint` it says the hint while the text is whole, and is shown then too. */
+    whenCut?: ElementRef
+    /** What the tooltip says while the text `when_cut` names is whole, in place of showing nothing: a tab whose label is a short key says the page's title while the key fits, and the title is its text, said while the key is cut too. Tooling is told the element is described by the hint. An empty hint is none. */
+    hint?: string
+    /** Keeps the tooltip clear of `frame`, an element around the one it describes, on the side it opens on: its distance is measured from the frame's edge, and along it the tooltip lines up with its element as its placement says. A chip's tooltip over the field the chip sits in, not over the chip. Where the frame has no room on that side it goes to the frame's other side (`Overlay::clear_of`). */
+    over?: ElementRef
+    /** Which side of what it describes the tooltip is on, where there is room, and which edge of it it lines up with: above it and centered (`Placement::Top`) by default. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the tooltip stands from what it describes, in place of what the theme gives it (6 in the design's). The pointer crosses it to the tooltip without the tooltip going. */
+    offset?: Length
+    /** What the tooltip does where there is no room for it on its side: goes to the other side, then is moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Whether a triangle points from the box to what it describes. */
+    arrow?: boolean
+    /** How long the pointer rests on the element before the tooltip shows: a duration of the theme's, or a set one; `TOOLTIP_DELAY` unless this says otherwise. The keyboard's focus shows it at once, and so does the pointer within `TOOLTIP_SKIP_DELAY` of another tooltip going. */
+    openDelay?: number
+    /** How long the tooltip stays after the pointer left both it and the element: time to cross the room between them. 100 ms by default. */
+    closeDelay?: number
+    /** Shows the tooltip whatever the pointer and the focus do (`Some(true)`), or never (`Some(false)`); `None`, as it starts, leaves it to them. For a gallery, a test, a tour of the app. */
+    forceOpen?: boolean
+    /** Whether the tooltip never shows: the element is as it would be without it. */
+    disabled?: boolean
+    /** Puts the tooltip in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this tooltip over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the tooltip's root: what shows. */
+    id?: string
+    children?: string | number | (string | number)[]
+  }
+  export const Tooltip: (props: TooltipProps) => LurqElement
+
+  /** lurq::ui's Tour, built from its own setters. */
+  export interface TourProps extends Omit<Modifiers, "offset" | "id"> {
+    /** What `Tour` needs: its `current`. */
+    current?: Signal<number>
+    /** Adds a step after those it has. */
+    step?: TourStepOptions
+    /** Adds several steps. */
+    steps?: TourStepOptions | TourStepOptions[]
+    /** The label of the button that goes back a step: "Back" by default. */
+    backLabel?: string
+    /** The label of the button that goes on a step: "Next" by default. */
+    nextLabel?: string
+    /** The label of the button that goes on from the last step and ends the tour: "Done" by default. */
+    doneLabel?: string
+    /** The label of the button that leaves the tour before its end: "Skip" by default. */
+    skipLabel?: string
+    /** Whether every step but the last has a quiet button that leaves the tour, "Skip", before the others. A press of it leaves as Escape does. It has none by default, as the design draws none. */
+    skipButton?: boolean
+    /** How its tips look. */
+    variant?: string
+    /** Which side of what they point at its tips are on, where a step does not say: under it and centered (`Placement::Bottom`) by default. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far its tips stand from what they point at, in place of what the theme gives them. */
+    offset?: Length
+    /** What its tips do where there is no room for them on their side: go to the other side, then are moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Whether its tips have an arrow. They have by default. */
+    arrow?: boolean
+    /** Whether the focus goes into the step's card as the tour starts, and back to what had it as the tour ends. It does by default: a tour is gone through before a person goes on. Without, Tab goes into the card from what it points at. */
+    takesFocus?: boolean
+    /** Whether Tab stays in the step's card while the focus is in it: from its last button Tab goes to its first, and Shift+Tab from its first to its last. It does by default; without, Tab goes on from the card's last button to what follows what the step points at. The card closes nothing behind it either way: the page answers the pointer, and Escape leaves the tour. */
+    trapsTab?: boolean
+    /** Whether Escape leaves the tour. It does by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside the step's tip leaves the tour. It does not by default. */
+    dismissOnOutsidePress?: boolean
+    /** Told the step the tour is at after a person changed it, `None` as they end or leave it: after a bound signal is set, and before `on_finish` and `on_dismiss`. Not told when the app sets the signal, nor for a step it is at already. A second handler is called after the first. */
+    onChange?: (value0: number) => any
+    /** What is told when the last step's button is pressed, after the signal is `None`; not when Escape leaves the tour. A second handler is called after the first. */
+    onFinish?: () => any
+    /** What is told after Escape, "Skip" or a press outside left the tour, the signal `None` already; not when its last step's button ends it. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Puts its tips in a state the theme's recipe names, or takes them out of it. */
+    state?: [string, boolean]
+    /** Styles one part of its tips over what the theme gives them. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root of the tip that shows, whichever step it is, where the step has none of its own. Its buttons are `<id>-primary`, `<id>-secondary` and, for "Skip", `<id>-tertiary`. */
+    id?: string
+  }
+  export const Tour: (props: TourProps) => LurqElement
+
+  /** lurq::ui's TrayPopover, built from its own setters. */
+  export interface TrayPopoverProps extends Omit<Modifiers, "offset" | "width" | "id"> {
+    /** What `TrayPopover` needs: its `title`. */
+    title?: string
+    /** The app's mark before its title, in place of an icon on the tile: its own picture, 28 by 28. */
+    media?: Child
+    /** The app's mark as an icon of the theme's set, on a tile of the primary color. */
+    icon?: string
+    /** How the app is doing, under its title after a dot: "Synced just now". */
+    status?: string
+    /** The tone of the status, which colors its dot: a `TrayStatusVariant`, `Success` by default, or a name the theme's recipe gives. */
+    statusVariant?: string
+    /** Adds a row under those it has: a `TrayAction`, a `TrayToggle`, or a `TrayItem`. */
+    item?: "separator"
+    /** Adds several rows. */
+    items?: "separator" | "separator"[]
+    /** Adds a line under the rows it has, between two groups of them. The line under the header is there by itself. */
+    separator?: boolean
+    /** Adds several things of the app's own. */
+    children?: Child | Child[]
+    /** Shows the panel over the window beside `anchor` while `open` is `true`, in place of where it is declared: under it, its end at the anchor's end, 6 from it. */
+    anchored?: [Signal<boolean>, ElementRef]
+    /** Which side of its anchor an anchored panel is on, and which edge of it it lines up with: `Placement::BottomEnd` by default, as under a menu bar; `Placement::TopEnd` over a taskbar. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far an anchored panel is from its anchor, along the side it is on: 6 by default. */
+    offset?: Length
+    /** What an anchored panel does where there is no room for it on its side: goes to the other side, then is moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Whether Escape closes an anchored panel. `true` by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside an anchored panel and its anchor closes it. `true` by default. */
+    dismissOnOutsidePress?: boolean
+    /** What runs after a person closed an anchored panel by a press outside it or Escape; not when the app sets the signal, and not on a command. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** How wide the panel is, in place of what the theme gives it (280 in the design's). */
+    width?: Length
+    /** What the panel is called to tooling that reads the tree, in place of its title. */
+    label?: string
+    /** Puts the tray popover in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this tray popover over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+  }
+  export const TrayPopover: (props: TrayPopoverProps) => LurqElement
+
+  /** lurq::ui's Watermark, built from its own setters. */
+  export interface WatermarkProps extends Omit<Modifiers, "offset" | "id"> {
+    /** What `Watermark` needs: its `text`. */
+    text?: string
+    /** A picture repeated in place of the text: a logo, a stamp. It is the app's, at the size it gives it; it is turned as the text would be, and faint. */
+    media?: Child
+    /** The room between one mark's box and the next, across and down, before the marks are turned: the design's 27 and 29. */
+    gap?: [number, number]
+    /** How far each mark is turned, in degrees, clockwise where it is more than nothing: the design's -20, rising to the right. Nothing lays the marks level. */
+    angle?: number
+    /** Where the first mark's box is from the top left of what is covered, before it is turned: the design's -20 and 18. The marks go on from it every way. */
+    offset?: [number, number]
+    /** How much further along every other row is: the design's 40, so the rows do not line up. Nothing lines them up. */
+    stagger?: number
+    /** What the watermark covers, more than one thing laid one over another from its top left. */
+    children?: Child | Child[]
+    /** Puts the watermark in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this watermark over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root. */
+    id?: string
+  }
+  export const Watermark: (props: WatermarkProps) => LurqElement
+
+  /** lurq::ui's Waveform, built from its own setters. */
+  export interface WaveformProps extends Omit<Modifiers, "disabled" | "id"> {
+    /** What `Waveform` needs: its `progress`. */
+    progress?: Signal<number>
+    /** What `Waveform` needs: its `peaks`. */
+    peaks?: number | number[]
+    /** Whether nothing of it was heard yet: every bar is then in the color of the part not played. */
+    unheard?: boolean
+    /** How far an arrow key moves it, from 0 to 1: a twentieth unless told. */
+    step?: number
+    /** What it is called, to what reads the tree: "Seek" unless told. */
+    label?: string
+    /** Whether it takes no input: half its opacity. */
+    disabled?: boolean
+    /** Called with where a person moves it to, from 0 to 1. Each call adds a handler. */
+    onChange?: (value0: number) => any
+    /** Called with where it is when a drag is let go, a press is over or a key's step is made, where it moved. Each call adds a handler. */
+    onChangeEnd?: (value0: number) => any
+    /** Puts the waveform in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this waveform over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the waveform: of what is pressed and focused, where it is operated. */
+    id?: string
+  }
+  export const Waveform: (props: WaveformProps) => LurqElement
+
+  /** lurq::ui's WindowChrome, built from its own setters. */
+  export interface WindowChromeProps extends Omit<Modifiers, "id"> {
+    /** Draws the bar as `platform` has it, in place of the platform the app runs on (`WindowPlatform::current`). */
+    platform?: "windows" | "macos" | "gnome" | "kde"
+    /** The app's icon in the bar, where the platform shows one (Windows and KDE): a name of the theme's icons, an image of the app's (`ImageData`, with the `raster` feature), or `None` for none. By default the window's own: the image the app set as the window's icon (`WindowHandle::set_icon` or the shell's `with_icon`), or a box where it has none. See `WindowChromeIcon`. */
+    icon?: "window" | "none"
+    /** The window's title, shown in the bar (before the tabs in a bar with tabs) and given to the window, where the system shows it (the task bar, the window switcher). It ends with an ellipsis where the bar has no room for it. */
+    title?: string
+    /** The bar's name to what reads the tree. Its title by default. */
+    label?: string
+    /** What the app puts at the start of the bar, after the icon (after the lights on macOS): a menubar, as an editor has its menus there; a button. A press there is the element's: it does not drag the window. It gives way when the bar is short of room as its own flex settings say (`flex_shrink`, a least width, a give-way order): with none, it keeps its width. */
+    leading?: Child
+    /** What the app puts at the end of the bar, before the window's controls (after the title on macOS): a search, an account. A press there is the element's: it does not drag the window. */
+    trailing?: Child
+    /** Tabs in the bar (`WindowTabs`): the bar is the board's bar with tabs, higher, with no line under it, the app's icon and title (where it has them) before the tabs, the tabs on its bottom edge so that the selected one runs into the content. The bar's room the tabs leave still drags the window. */
+    tabs?: Child
+    /** The window's controls: which there are, their names, and what the close one tells the app. */
+    controls?: WindowControlsOptions
+    /** What the window shows under the bar. */
+    content?: Child
+    /** A layer laid over the whole window, under the title bar's inset, as the engine's chrome has them. */
+    overlay?: Child
+    /** Layers laid over the whole window, in order. */
+    overlays?: Child | Child[]
+    /** Puts the chrome in a state the theme's recipe names, or takes it out: `WindowChromeState::Inactive` and `WindowChromeState::Maximized` for the still form, which has no window to read them from. */
+    state?: [string, boolean]
+    /** Styles one part of this chrome over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the bar. Its icon is `{id}-icon`, its title `{id}-title`, its controls `{id}-minimize`, `{id}-maximize` and `{id}-close`. */
+    id?: string
+  }
+  export const WindowChrome: (props: WindowChromeProps) => LurqElement
+
+  export interface AudioQueueItemOptions {
+    /** What `AudioQueueItem` needs: its `title`. */
+    title?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** Who it is by, under the title. */
+    description?: string
+    /** The artwork, cut to a box of 32. Where there is none, the `music` glyph on the muted fill stands for it. */
+    media?: Child
+    /** How long it is, in seconds. */
+    duration?: number
+    /** Whether it cannot be played: half the opacity, and a press does nothing. */
+    disabled?: boolean
+    /** Called on a press of the row, after the queue's `on_change`. Each call adds a handler. */
+    onSelect?: () => any
+    /** Called on a press of the row's "more" button. Each call adds a handler. The button is there once one is given. */
+    onMore?: () => any
+    /** The ref the row's "more" button takes: what a menu of the app hangs from. */
+    moreAnchor?: ElementRef
+    /** The id of the row; its "more" button has it with `-more` after it. */
+    id?: string
+  }
+  export interface AvatarOptions {
+    /** What `Avatar` needs: its `name`. */
+    name?: string
+    /** The letters the face shows, in place of the initials it takes from the name: the app's own way of making them ("Ada Lovelace" as "AL" where the first two words give them, a project's one letter). The name stays what tooling that reads the tree calls the avatar. Empty letters show the icon of a person, as a name with no letters does. */
+    initials?: string
+    /** A picture of the person in place of the initials, which fills the avatar and is clipped to its shape: a `Picture` of pixels the app has, of a file or bytes it decodes, of a resource or an address the app's loader reads, with a cache key and a size to decode to where it wants them. While the picture is on its way, and when it did not come, the avatar shows its initials or its icon, and they go out over the picture when it is there. */
+    picture?: PictureOptions
+    /** An icon in place of the initials, by its name in the theme: for what is not a person, a bot or a team. `None` is no icon at all, not even the person a name with no letters has. */
+    icon?: string
+    /** An `AvatarSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Its `shape`. */
+    shape?: "circle" | "square"
+    /** The dot at its corner that says whether the person is there; `None` for no dot. */
+    presence?: "online" | "away" | "busy" | "offline"
+    /** What the dot says to tooling that reads the tree, after the name, in place of the presence's own word ("online", "away", "busy", "offline"): the app's word for it, or the word in another language. */
+    presenceLabel?: string
+    /** Puts the avatar in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this avatar over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the avatar's root. */
+    id?: string
+  }
+  export interface BarListItemOptions {
+    /** What `BarListItem` needs: its `name`. */
+    name?: string
+    /** What `BarListItem` needs: its `value`. */
+    value?: number
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** The color this row's bar is drawn in, a role of the palette or a color, in place of the list's: the one row to point at. */
+    color?: string
+    /** Called when the row is pressed, or Enter or Space is pressed while it has the focus, before the list's `on_select`. A row with a handler is pressed. A second handler is called after the first. */
+    onSelect?: () => any
+    /** Whether a row that is pressed takes nothing now: it is faded and the keys pass it by. */
+    disabled?: boolean
+    /** The id of the row. */
+    id?: string
+  }
+  export interface BreadcrumbStepOptions {
+    /** What `BreadcrumbStep` needs: its `label`. */
+    label?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** What the step stands for, which the breadcrumb's handler is told when it is followed: a route, a path, a key. */
+    value?: string
+    /** An icon before the text, by its name in the theme's set. */
+    icon?: string
+    /** Whether the step is not followed: it is dimmed, not a stop of Tab, and its item in the menu of the hidden steps is disabled. A place one may not go to from here. */
+    disabled?: boolean
+    /** Whether the step is a link, over what its place makes it: every step but the last is one unless told otherwise, and the last is the page one is on. `link(true)` on the last step makes it a link like the others, and the trail then has no current page: an editor's form whose trail ends with the record it edits. `link(false)` on a step before it makes it plain text (`BreadcrumbPart::Text`): a place on the way that cannot be gone to, which is no stop of Tab, is not followed, and is disabled in the menu of the hidden steps. `link(false)` on the last step leaves it the page one is on. */
+    link?: boolean
+    /** Puts this step alone in a state the theme's recipe names, or takes it out: the parts of the step (its link or its page, its icon) are styled in it, and the other steps and the separators are not. A key in the family of code, the page's title in a title's type, a last step drawn as the steps before it: `recipe.when(Selector::new().state("ancestor"), BreadcrumbPart::Page, |s| s.foreground(MutedForeground))`. */
+    state?: [string, boolean]
+    /** Called when the step is followed: a click of it, Enter or Space while it is focused, or choosing it in the menu of the hidden steps. The page one is on, and a step that is no link, are not followed. */
+    onSelect?: () => any
+    /** Called when a person asks for the step's place beside what is open, in place of following the step: a press of its link with the middle button, or with Ctrl held (Cmd on macOS), and Enter with it while the link is focused. An app with tabs opens the place in a new one. Such a press is the handler's alone: the step is not followed, so neither its `on_select` nor the breadcrumb's is called, and the link takes no focus. It is given the press, whose `shift` asks for a tab that is switched to. The last step, the page, has no link, and a hidden step's item in the menu is chosen as before. A second handler is called after the first. */
+    onOpenAside?: (event: MouseEvent) => void
+    /** The id of what is pressed to follow the step, or of the page for the last one. A hidden step's item in the menu has it. */
+    id?: string
+  }
+  export interface BulletedListItemOptions {
+    /** What `BulletedListItem` needs: its `text`. */
+    text?: string
+    /** Adds an element under the item's line: a paragraph, a block of code. */
+    child?: Child
+    /** Adds elements under the item's line. */
+    children?: Child | Child[]
+    /** A list in the item, under what it says and what it holds: its bullets are rings, and it keeps the marker it was given (numbers in a list of bullets). */
+    list?: BulletedListOptions
+    /** An icon of the theme's set as the mark of this item, in place of the list's. */
+    icon?: string
+    /** An element of the app's as the mark of this item, in place of the list's: a status dot, a picture. It stands in the middle of the item's first line. */
+    media?: Child
+    /** The id of the item's row. */
+    id?: string
+  }
+  export interface BulletedListOptions {
+    /** What `BulletedList` needs: its `items`. */
+    items?: BulletedListItemOptions | BulletedListItemOptions[]
+    /** Adds an item. */
+    item?: BulletedListItemOptions
+    /** What stands before each item: a `BulletedListMarker`, or the name of an icon of the theme's set. */
+    marker?: "bullet" | "number" | "none"
+    /** The number of the first item of a numbered list, in place of 1. */
+    start?: number
+    /** How a numbered list writes the number of an item, in place of `1.`: `a)`, `i.`, a number in another script. */
+    numberText?: (value0: number) => any
+    /** Its name to what reads the tree. */
+    label?: string
+    /** Puts it in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+  }
+  export interface ButtonOptions {
+    /** What `Button` needs: its `label`. */
+    label?: string
+    /** A `ButtonVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** A `ButtonSize`, or a size the theme's recipe names. */
+    size?: string
+    /** A second line under the label that says more of what the button does: "Schedule", and under it "Pick a date and time". The button is then as high as the two lines, with a larger icon beside them. */
+    description?: string
+    /** Whether the description goes on to the next lines in the room the button has, in place of one line cut with an ellipsis: an answer that says what a press of it leads to. The button is as high as its lines. */
+    descriptionWraps?: boolean
+    /** The shape of the button's corners. */
+    shape?: "default" | "pill"
+    /** An icon before the label, by its name in the theme's set (`icons`). It is drawn in the color of the label, at the size the recipe gives `ButtonPart::Icon` for the button's size. */
+    icon?: string
+    /** An icon after the label: a chevron, an arrow. */
+    trailingIcon?: string
+    /** Whether the button is its icon alone: a square as wide as it is high, or a circle with `ButtonShape::Pill`. Its label is not drawn, and stays what the button is called. */
+    iconOnly?: boolean
+    /** Whether what the button started is under way: a spinner turns in the place of its icon, or before its label, and a click, Enter and Space do nothing until it is over. The label is the app's to change: "Saving…". */
+    loading?: boolean
+    /** An element before the label, where an icon by name is not enough. */
+    leading?: Child
+    /** An element after the label. */
+    trailing?: Child
+    /** Whether the button takes no input: it is not pressed, hovered or focused, and Tab passes it by. */
+    disabled?: boolean
+    /** Whether the button is as wide as what it is in. */
+    fullWidth?: boolean
+    /** Whether the label takes the room the button has: what is before it stands at the button's start, and what is after it (a `trailing_icon`, a `trailing` element) at its end, as a select's chevron does. Its description, where it has one, takes that room too. A button as wide as its content looks the same; one that is wider (`full_width`, or a width of the app's) puts its room between the label and what is after it. */
+    fillLabel?: boolean
+    /** Puts the button in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a click, and on Enter and Space while the button is focused. */
+    onClick?: (event: MouseEvent) => void
+    /** Called when a person asks for what the button opens beside what is open, in place of pressing it: a press of the middle button, or a press with Ctrl held (Cmd on macOS), and Enter with it while the button is focused. An app with tabs opens the place in a new one. Such a press is the handler's alone: the button's `on_click` is not called, it takes no focus, submits no form and does not reach what is around it. It is given the press, whose `shift` asks for a tab that is switched to. A second handler is called after the first. */
+    onOpenAside?: (event: MouseEvent) => void
+    /** Called when the button takes the focus: from Tab, from the arrows of a group it is in, or from the app. A press of a button that is a stop of Tab focuses it too; one that is not (`tab_stop`) is focused by no press. What it says beside it may follow the button the keyboard is on. A second handler is called after the first. */
+    onFocus?: () => any
+    /** Whether Tab stops at the button; it does unless told otherwise. `false` is a button the pointer and the app's own shortcuts reach, as a toolbar's or a list's are in many desktop apps: Tab passes it by, and a press of it leaves the focus where it was. Focused by the app, it is pressed by Enter and Space as before, and it is the same button to what reads the tree. */
+    tabStop?: boolean
+    /** Whether the button takes the focus; it does unless told otherwise. `false` is a button that never takes it, by a press, by Tab or by a request (`Ctx::focus`), the engine's `focusable(false)`: a press of it does what it did and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. `tab_stop(false)` is the lesser: the app can still focus that one. */
+    focusable?: boolean
+    /** Whether the focus goes to the button as the dialog, the popover or the menu it is in opens, in place of their first stop of Tab: a dialog's main action, so that Enter does it. It is a stop of Tab as it was, in its place. Off unless told. */
+    autofocus?: boolean
+    /** Styles one part of this button over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** The ref of the button's element: what an app focuses or measures. */
+    refElement?: ElementRef
+    /** What a press of the button gives the focus to, in place of taking it itself: the text a button of an editor's bar works on, which goes on being typed in. The button is still a stop of Tab, and a press of it from the keyboard gives the focus on too. */
+    focuses?: ElementRef
+    /** The tooltip `mount` puts on the button, in place of the one an icon alone has of its label: its label with the keys of a shortcut, on another side, or a tooltip for a button with words. */
+    tooltip?: TooltipOptions
+    /** Whether the whole label is said in a tooltip while it is cut, as `Tooltip::when_cut` says: a button narrower than its label, whose label ends in an ellipsis. It shows only while the last layout cut the label, and not on a button that is its icon alone or that was given a `tooltip` of its own. Off unless told. */
+    tooltipWhenCut?: boolean
+    /** Refers to the label's text once it is laid out: whether the last layout cut it (`ElementRef::text_cut`), for a tooltip of the app's own (`Tooltip::when_cut(&label)`, with a hint while it is whole). `tooltip_when_cut` reads it too where it is given. It is the text the default label draws: a theme's renderer of the label builds its own. */
+    labelRef?: ElementRef
+  }
+  export interface ChartLegendItemOptions {
+    /** What `ChartLegendItem` needs: its `name`. */
+    name?: string
+    /** What `ChartLegendItem` needs: its `color`. */
+    color?: string
+    /** What it says after its name, in the mono type: a slice's share, a series' total. The app's words. */
+    value?: string
+  }
+  export interface ChartSeriesOptions {
+    /** What `ChartSeries` needs: its `name`. */
+    name?: string
+    /** What `ChartSeries` needs: its `values`. */
+    values?: number | number[]
+    /** Its color: a role of the palette or a color, in place of the theme's chart color of its place. */
+    color?: string
+  }
+  export interface ChartTooltipRowOptions {
+    /** What `ChartTooltipRow` needs: its `color`. */
+    color?: string
+    /** What `ChartTooltipRow` needs: its `name`. */
+    name?: string
+    /** What `ChartTooltipRow` needs: its `value`. */
+    value?: string
+  }
+  export interface CommandItemOptions {
+    /** What `CommandItem` needs: its `label`. */
+    label?: string
+    /** An icon before the label, by its name in the theme's set (`icons`). */
+    icon?: string
+    /** A second text after the label, in the muted color: the folder of a file, the page a setting is on. */
+    detail?: string
+    /** The keys that do the same, at the end of the row, as a menu writes them: "Ctrl+D". The palette only shows them: the app binds the keys. */
+    shortcut?: string
+    /** Words that find the command and are not shown: "theme" for "Toggle dark mode". */
+    keywords?: string | string[]
+    /** Whether the command cannot be run now: it is shown dimmed, and the keys and the pointer pass it by. */
+    disabled?: boolean
+    /** Called when the command is run, before the palette closes. */
+    onSelect?: () => any
+    /** The id of the row. */
+    id?: string
+  }
+  export interface FieldErrorOptions {
+    /** What `FieldError` needs: its `label`. */
+    label?: string
+    /** What `FieldError` needs: its `error`. */
+    error?: string
+    /** The id of the line's element. */
+    id?: string
+    /** A press of the line focuses `field`: the first element that takes the focus under the one the ref is on. A `Field`'s control is under the field's root, so a ref on a row around the field will do. */
+    focuses?: ElementRef
+  }
+  export interface InputOptions {
+    /** What `Input` needs: its `value`. */
+    value?: Signal<string>
+    /** What would complete what is typed, drawn after it in the muted foreground while the input has the focus with the caret at its end: Tab puts it there, as an edit of the input's. The app gives the rest of the word or the line, for what the input holds now, and none (`""`) where it has nothing to offer. */
+    completion?: string
+    /** What the input says while it is empty. */
+    placeholder?: string
+    /** A glyph of the theme's set at the start of the box: a search's magnifier. */
+    icon?: string
+    /** An `InputSize`, or a size the theme's recipe names. */
+    size?: string
+    /** Whether what the input holds is wrong. Of invalid, warning and valid, the first that is set is the one shown. */
+    invalid?: boolean
+    /** Whether what the input holds is allowed with a caveat. */
+    warning?: boolean
+    /** Whether what the input holds was checked and is right. */
+    valid?: boolean
+    /** Whether the input can be read, selected and copied, and not changed. It is still a stop of Tab. */
+    readOnly?: boolean
+    /** When it is scrolled into view as it takes the focus: with the on-screen keyboard unless told otherwise, so that a focus the app asks for leaves its page where it is read. See `RevealOnFocus`. */
+    revealOnFocus?: "withKeyboard" | "always" | "never"
+    /** Whether the input takes no input. */
+    disabled?: boolean
+    /** What the input is called, to what reads the tree. It draws nothing: the label a person reads is the field's, above it, which gives the input this name unless it has its own. */
+    label?: string
+    /** Whether the input is as wide as what holds it, in place of the design's 260. */
+    fullWidth?: boolean
+    /** Puts the input in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called before an edit is made, with what the input will hold: a handler may refuse it (`TextInputEvent::prevent_default`). */
+    onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** Called with what the input holds when Enter is pressed in it, outside a composition and with no modifier: a search to run, a name to accept. Enter does nothing else then. A second handler is called after the first. */
+    onSubmit?: (value0: string) => any
+    /** Called with what the input holds when the focus leaves it: by Tab, by a press elsewhere, or by the app. Where a form checks a value as the person leaves the field, not at each key and not only on Enter. A second handler is called after the first. */
+    onBlur?: (value0: string) => any
+    /** Styles one part of this input over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the control: what is typed in and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export interface LinkOptions {
+    /** What `Link` needs: its `label`. */
+    label?: string
+    /** An icon after the text, by its name in the theme's set. */
+    trailingIcon?: string
+    /** Whether the link leaves the app: it has an arrow up and to the right after its text, where it has no trailing icon of its own. */
+    external?: boolean
+    /** The address it goes to: a press opens it in the browser (`open_url`)), after the link's `on_click` handlers are told, unless one of them calls `prevent_default`. An app with a router gives it none, and goes to its route in `on_click`. */
+    href?: string
+    /** Whether the link takes no input. */
+    disabled?: boolean
+    /** Puts the link in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Called on a click, and on Enter and Space while the link is focused. */
+    onClick?: (event: MouseEvent) => void
+    /** Styles one part of this link over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export interface ListItemOptions {
+    /** What `ListItem` needs: its `title`. */
+    title?: string
+    /** A second line under the title, in the muted color: who, what, when. */
+    description?: string
+    /** Whether the title is still read: a bone stands in place of its words, as wide and as high as the recipe's part `title_skeleton` says, on a line of the title's height, so that the words that come move nothing. The row is still called by its title (what the app has, or a word that says what it is) and tells tooling it is busy. */
+    titlePending?: boolean
+    /** Whether the description is still read: a bone stands in its place, as wide and as high as the recipe's part `description_skeleton` says, on a line of the description's height, whether the row has a description yet or not. The row is drawn as one of two lines, and tells tooling it is busy. */
+    descriptionPending?: boolean
+    /** An element after the title, on its line, after those given before: a `Tag` that says *Default* or *Changed*, a `Badge`. The title gives way before them. */
+    tag?: Child
+    /** Whether the whole title is said in a tooltip while it is cut with an ellipsis, as `Tooltip::when_cut` says: shown after the theme's delay, and only while the last layout cut the title. Off unless told. */
+    titleTooltipWhenCut?: boolean
+    /** What the row needs explained, in a few words: the mark of an `InfoLabel` after the title and its tags, an "i" in a circle, with the words in a tooltip above it wherever the row is rendered. A press of the mark is not the row's. An empty text is no mark. */
+    info?: string
+    /** An element of the app's on a line of its own under the title's line and over the description, after those given before: the value a setting names, such as a program's path, with the description that says more under it. Its presses are its own, not the row's. Its part is `subtitle`, `x-subtitle`. */
+    subtitle?: Child
+    /** An element of the app's under the description, in the text's column, after those given before: a `Link` that says more, a path on a line of its own. Its presses are its own, not the row's. */
+    detail?: Child
+    /** What the row says under itself, after what was given before: a problem, a question, a code to copy. It stands across the row, under the line of its title and what is at its end, as part of the row (a list's line is under it), and a press of it is not a press of the row. */
+    below?: Child
+    /** What stands before the text: an `Avatar`, a picture, a mark of the app's. */
+    leading?: Child
+    /** An icon before the text, by its name in the theme's set. */
+    icon?: string
+    /** A checkbox before the text, checked or not: the row is the checkbox, which its press checks and unchecks through `on_click`. */
+    checkbox?: boolean
+    /** A radio before the text, chosen or not: the row is the radio, which its press chooses through `on_click`. */
+    radio?: boolean
+    /** A value at the end, in the muted color: what a setting is set to. */
+    value?: string
+    /** A note at the end, small and in the mono type: a time, a size. */
+    meta?: string
+    /** What stands at the end, after the value: a `Switch`, a `Badge`, a button. */
+    trailing?: Child
+    /** Whether what stands after the text stands at the top of the row, by the title, in place of the middle of the whole row: a row that grows under its title (chips, a block it opens) keeps its controls by its title. What is before the text, an icon, stands at the top with it. */
+    trailingAtTop?: boolean
+    /** Where what stands before the text stands across the row: in the middle of the text (the default), at its top, or in the middle of the title's line, where a description that wraps makes the text taller than it. With `trailing_at_top` it is at the top unless told. */
+    leadingAlign?: "center" | "top" | "firstLine"
+    /** An element on the title's line, before the title, in the text's column (part `title_leading`): a status dot. What is under the title (a subtitle, the description, a detail) starts under it, at the text's start, where under `leading` it would start under the title. */
+    titleLeading?: Child
+    /** The keys that do what the row does, at its end, as `Kbd::shortcut` writes them: "Mod+N". */
+    shortcut?: string
+    /** Whether a chevron stands at the very end: the row leads somewhere. */
+    chevron?: boolean
+    /** Whether the row is the one selected, or one of them. */
+    selected?: boolean
+    /** Whether the row takes no input: it is dimmed, and is not pressed. */
+    disabled?: boolean
+    /** What a press of the row does, given the press: the row is pressed, a stop of Tab, and a button to what reads the tree. A second handler is called after the first. */
+    onClick?: (event: MouseEvent) => void
+    /** Called when a person asks for what the row opens beside what is open, in place of pressing it: a press of the middle button, or a press with Ctrl held (Cmd on macOS), and Enter with it while the row is focused. An app with tabs opens the place in a new one. Such a press is the handler's alone: the row's `on_click` is not called, its `href` is not gone to, it takes no focus and does not reach what is around it. It is given the press, whose `shift` asks for a tab that is switched to. A row with only this handler is pressed too, and a plain press of it does nothing. A second handler is called after the first. */
+    onOpenAside?: (event: MouseEvent) => void
+    /** Whether Tab stops at a row that is pressed; it does unless told otherwise. `false` is a row the pointer and the app's own shortcuts reach: Tab passes it by (what stands at its end is a stop of its own as before), and a press of it leaves the focus where it was. Focused by the app or by the arrows of the list it is in, it is pressed by Enter and Space as before, and it is the same row to what reads the tree. */
+    tabStop?: boolean
+    /** Where a press of the row goes, in the app's router: the row is pressed, and a link to what reads the tree. Outside a router it goes nowhere, and its `on_click` is still called. */
+    href?: string
+    /** The density the row is at, whatever its theme is at: how high it is. */
+    density?: "compact" | "default" | "comfortable" | "touch"
+    /** Puts the row in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this row over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the row's element: what is pressed and focused. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export interface MentionsControllerOptions {
+  }
+  export interface MenuItemOptions {
+    /** What `MenuItem` needs: its `label`. */
+    label?: string
+    /** Whether choosing the item leaves its menu open: its handlers are called, and the menu, the focus in it and, in a menu that keeps the focus in the app's field, the active item stay where they are. An option of a filter that chooses several, `checked` or not as the app says. `false` by default. An item that opens a submenu or a page does that, and asking for it aside still closes the menu. */
+    keepsOpen?: boolean
+    /** An icon before the label, by its name in the theme's set (`icons`). */
+    icon?: string
+    /** Whether the item's icon names a side of the screen, and is the one it is named in either direction (`Icon::sided`): the arrow of an item that moves a panel to the window's left edge. It is not unless told: an arrow or a chevron points the way the line runs. */
+    iconSided?: boolean
+    /** An element before the label in place of the icon, where an icon by name is not enough: an avatar of whom the item is about, a mark of a service. It is drawn in the part `MenuItemPart::Leading`. */
+    leading?: Child
+    /** All the item shows, the app's own element, in place of its icon, its label, its detail and what is at its end: a row of the app's design that is still the menu's item. The item keeps the rest: it is pressed, reached by the arrows and matched by typing its label, called by its label to tooling, checked, disabled or unavailable for its reason (which it says to tooling, and the app draws or not), destructive, and choosing it closes the menu and calls its handlers; a submenu still hangs from it. Its root has the item's style, the fill under the pointer and the keyboard's focus included, and is as high as the element and never lower than a row (the state `MenuItemState::Content`). What the element draws in a state (dimmed, the destructive color) is the app's. */
+    content?: Child
+    /** A second line under the label that says more of the item: "gpt-5 · high" under an agent's name. The item is as high as its two lines. */
+    detail?: string
+    /** The item cannot be chosen now, for `reason`: it is disabled, ends in a lock, and says the reason as its detail where it has none of its own. Tooling reads the reason as what describes the item. An empty reason makes it available again. */
+    unavailable?: string
+    /** The keys that do the same, written at the end of the item: "Ctrl+Z", "F2". The item only shows them: the app binds the keys. */
+    shortcut?: string
+    /** Whether what the item turns on is on: a check at its end. An item given this is one that is checked or not, to what reads the tree. */
+    checked?: boolean
+    /** Whether the item is the one selected of several that follow one another, as a zoom of 50%, 100% or 200%: a dot at its end. An item given this is a radio, selected or not, to what reads the tree. The app says which is selected, and is told by `on_select`. */
+    radio?: boolean
+    /** Whether the item removes, or cannot be undone: it is drawn in the destructive color. */
+    destructive?: boolean
+    /** Whether the item cannot be chosen: it is dimmed, and the arrow keys pass it by. */
+    disabled?: boolean
+    /** A menu the item opens beside it, with a chevron at its end: "Export as", and the formats beside it. The submenu hangs from this item, by the anchor it was made with; a press of the item and the pointer on it open it, and the pointer on another item of the menu closes it. Choosing an item of the submenu closes both menus. The item opens its submenu and is not chosen itself: it has no `on_select`. */
+    submenu?: MenuOptions
+    /** Puts the item in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Items the item shows in its menu's place, with a row at their top that goes back: a player's "Quality" and its qualities. The item has a chevron at its end and is not chosen itself; its menu shows the page by its `page` signal, and its label is the page's title. Choosing an item of the page closes the menu and calls that item's handlers. */
+    page?: MenuItemOptions | MenuItemOptions[]
+    /** Its `on_select`. */
+    onSelect?: () => any
+    /** Called when a person asks for what the item stands for beside what is open, in place of choosing it: a press of the middle button, or a press with Ctrl held (Cmd on macOS), and Enter with it while the item is focused or, in a menu that keeps the focus in the app's field, is the active one. An app with tabs opens the place in a new one. Such a press is the handler's alone: `on_select` is not called, the item takes no focus, and the menu closes, with the menus it is in, as after a choice. It is given the press, whose `shift` asks for a tab that is switched to. An item that is disabled, or opens a submenu or a page, is asked for nothing. A second handler is called after the first. */
+    onOpenAside?: (event: MouseEvent) => void
+    /** Styles one part of this item over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the item: what is pressed. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export interface MenuKeysOptions {
+    /** What `MenuKeys` needs: its `field`. */
+    field?: ElementRef
+  }
+  export interface MenuOptions {
+    /** What `Menu` needs: its `open`. */
+    open?: Signal<boolean>
+    /** What `Menu` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** Anything a menu holds, after what it holds already: an item, a separator, a heading, an element or a section that scrolls. */
+    entry?: "separator"
+    /** A section after what the menu holds already that scrolls where `entries` are higher than `max_height`, in logical pixels (the part `MenuPart::Scroll`): the skills under a menu's commands, the files after an `@`, the branches of a long list. Its items are the menu's as any other: choosing one closes the menu, they are named after the menu's id, the arrows and typing reach them, and the one the focus goes to is scrolled into view. In a menu that keeps the focus they are among the items the keys move, and the active one is scrolled into view; the section goes back to its top as the menu opens and whenever what it holds changes, unless the active item stays by its key (`keeps_focus`). */
+    scrolling?: ["separator" | "separator"[], number]
+    /** What opens the submenus of the menu's items: the pointer coming onto an item (`SubmenuOpen::Hover`, the default), or only a press of it (`SubmenuOpen::Press`), as a menu whose items open lists beside it on a click. */
+    submenus?: "hover" | "press"
+    /** Whether the anchor is the trigger of a dropdown: while another popup is open, a press of it closes that one and goes on to the anchor, so one press switches from one to the other. `true` by default. `false` for a menu whose anchor a press does something else to: a menu `at` the pointer over a row, which the row's secondary press opens, or one the app opens by itself. A menu that keeps the focus, a submenu and a context menu are never one. */
+    switchOnAnchorPress?: boolean
+    /** A command, after what the menu holds already. */
+    item?: MenuItemOptions
+    /** Commands, in order, after what the menu holds already. */
+    items?: MenuItemOptions | MenuItemOptions[]
+    /** A line that ends one group of items and starts the next. */
+    separator?: boolean
+    /** Elements of the app's, in order, after what the menu holds already: see `child`. */
+    children?: Child | Child[]
+    /** A heading over the items after it, which says what they are about: "Zoom", "Workspace". */
+    heading?: string
+    /** The menu's name to what reads the tree: "File", "Account". */
+    label?: string
+    /** Where the panel opens beside its anchor: under it from its start, by default, and a submenu beside its item from its top. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the panel is from its anchor, along the side it opens on, in place of the design's 4. A submenu's first item stays level with its item. For a context menu, how far its corner is from the point it was asked for, down and toward the end. */
+    offset?: Length
+    /** How far the panel is moved along the edge of its anchor it stands on, besides `offset` away from it: toward the end for a menu under or over its anchor, down for one beside it, and back with a negative value. A title bar's switcher whose menu starts 12 before its edge: `cross_offset(-12.0)`, as a popover's `cross_offset`. None by default; not used by a context menu, nor with `at`. */
+    crossOffset?: Length
+    /** What the panel does where the window has no room for it on the side it asks for: the engine's `CollisionStrategy`, which turns it to the other side by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Keeps the menu inside the box of `element` besides the window, a panel it belongs in: where its collision flips and clamps it, it does so in that box too (`Overlay::within`). A submenu is kept inside what its own menu is given. */
+    within?: ElementRef
+    /** Places the menu by the box of `element` in place of its anchor's, as it was last laid out: at its placement of that box, `offset` away, and flipped and clamped there (`Overlay::placed_by`). The anchor stays what opens it and where the focus goes back. A menu at the end of a row that a button inside the row opens. */
+    placedBy?: ElementRef
+    /** Called when a person closes the menu other than by choosing: Escape, a press outside it, or Tab. Not when the app sets its signal. A second handler is called after the first. */
+    onDismiss?: () => any
+    /** Called with `false` when a person closes the menu: a choice, Escape, a press outside it, or Tab. The menu is opened by its anchor, which the app wires. A second handler is called after the first. */
+    onOpenChange?: (value0: boolean) => any
+    /** Which item's page the menu shows in its place, by the item's place among what the menu holds (items, separators and headings counted): `None` for the menu's own items. Choosing an item that has a `page` sets it, and so does Right on that item; the row at the top of the page, Left and a person closing the menu set it back to `None`. A menu whose items have pages is given this; without it a press of such an item shows nothing. */
+    page?: Signal<number>
+    /** What the row that goes back from a page is called to what reads the tree, before the page's title: "Back" unless told. */
+    backLabel?: string
+    /** Whether Escape closes the menu. On by default. */
+    dismissOnEscape?: boolean
+    /** Whether a press outside the menu closes it. On by default. */
+    dismissOnOutsidePress?: boolean
+    /** Leaves the focus in the app's field as the menu opens, where a person goes on typing: a combobox's list, the commands after a `/`, the people after an `@`. The panel takes no focus, nor does a press of an item; one item is the active one (state `MenuItemState::Active`, `a11y_selected` to tooling), the first that can be chosen as the menu opens and the one the pointer comes onto. Where what the menu holds changes while it is open (a row that opens its own rows under it), the active item stays the item of the same `key` where there is one that can be chosen, and its section stays where it is scrolled to; an item with no key, or one gone, gives way to the first, as in a list that typing filters. While the field `keys` was made with has the focus, the panel reads its keys (`MenuKeys::key_down`): Up and Down move the active item, Enter chooses it, Ctrl+Enter (Cmd+Enter on macOS) asks for it aside, Escape closes the menu, and every other key is the field's. A press outside the panel, in the field too, closes the menu and goes on to what it was on, unless `dismiss_on_outside_press` says otherwise; a press of the anchor opens nothing. The items of an item's page and of a submenu are not reached by these keys. */
+    keepsFocus?: MenuKeysOptions
+    /** Draws the panel where the menu is in the tree, open or not, and not over the window from its anchor: for a gallery, a test, or a list of commands that is part of a page. Choosing an item still calls its handler and sets the open signal to `false`. */
+    inline?: boolean
+    /** Puts the menu in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this menu over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export interface MenubarMenuOptions {
+    /** What `MenubarMenu` needs: its `title`. */
+    title?: string
+    /** What `MenubarMenu` needs: its `entries`. */
+    entries?: "separator" | "separator"[]
+    /** Whether the menu cannot be opened: its item is dimmed, and the arrows pass it by. */
+    disabled?: boolean
+    /** The id of the menu's item on the bar: what is pressed. Its panel is `{id}-menu`. */
+    id?: string
+  }
+  export interface NavItemOptions {
+    /** What `NavItem` needs: its `label`. */
+    label?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** The path of the app's router it goes to when it is chosen. An item that opens a panel goes nowhere itself. */
+    href?: string
+    /** What choosing it does, beside going to its path. An item that opens a panel is not chosen. */
+    onSelect?: () => any
+    /** Whether it is the page shown. */
+    current?: boolean
+    /** An icon of the theme's set before its text. */
+    icon?: string
+    /** Whether it cannot be pressed: it is dimmed, and its panel does not open. */
+    disabled?: boolean
+    /** The panel of links it opens under it, in place of going somewhere: it is a button with a chevron. */
+    panel?: NavPanelOptions
+    /** The id of the item: what is pressed. Its panel is `{id}-panel`. */
+    id?: string
+  }
+  export interface NavLinkOptions {
+    /** What `NavLink` needs: its `title`. */
+    title?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** A line or two about where it goes, under its title. */
+    description?: string
+    /** An icon of the theme's set at its start. */
+    icon?: string
+    /** The path of the app's router it goes to when it is chosen. */
+    href?: string
+    /** What choosing it does, beside going to its path. Choosing it closes its panel first, and then calls this. */
+    onSelect?: () => any
+    /** Whether it is the page shown: its item is marked as holding it. */
+    current?: boolean
+    /** Whether it cannot be chosen: it is dimmed, and the keys pass it by. */
+    disabled?: boolean
+    /** The id of the link: what is pressed. */
+    id?: string
+  }
+  export interface NavPanelOptions {
+    /** A link, after those it holds. */
+    link?: NavLinkOptions
+    /** Links, in order, after those it holds. */
+    links?: NavLinkOptions | NavLinkOptions[]
+    /** How many columns its links are in: the first column is filled first, each holding as many as the others or one more. One unless told. */
+    columns?: number
+    /** What the app features at the start of the panel, a column of its own beside the links: a `Card` of the newest release. */
+    featured?: Child
+  }
+  export interface NotificationOptions {
+    /** What `Notification` needs: its `title`. */
+    title?: string
+    /** More of it, under the title. */
+    description?: string
+    /** Who or what it is from, before the text in place of its icon: an `Avatar`, an app's mark. */
+    media?: Child
+    /** An icon of the theme's set in place of the bell, or none: `icon(None)`. */
+    icon?: string
+    /** When it happened, as the app words it: "2m", "Yesterday". */
+    time?: string
+    /** Whether it was not read: it has the dot, and a row's title is heavier. */
+    unread?: boolean
+    /** Adds a button under the text, and what a press of it does: the first is the primary one, the others ghosts. */
+    button?: [string, () => any]
+    /** Adds something of the app's own to the actions, after what is there: a link, a menu's button. A notification has several actions, so a second call adds and does not replace. */
+    action?: Child
+    /** Adds elements under the description. */
+    children?: Child | Child[]
+    /** How it is drawn: a `NotificationVariant`, or a name the theme's recipe gives. */
+    variant?: string
+    /** What it is called to tooling that reads the tree, in place of its title. */
+    label?: string
+    /** What dismisses it says and is called: "Dismiss" by default. */
+    closeLabel?: string
+    /** What its dot is called to tooling that reads the tree: "Unread" by default. */
+    unreadLabel?: string
+    /** What a press of the notification does, given the press: it opens what it is about. The notification is pressed as a whole, a stop of Tab, and a button to what reads the tree; its own buttons are pressed apart from it. A second handler is called after the first. */
+    onClick?: (event: MouseEvent) => void
+    /** Called on a press of what dismisses it, which it has once it is given one. The app takes the notification out of what it lists. A second handler is called after the first. */
+    onClose?: () => any
+    /** Puts the notification in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this notification over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the box. What dismisses it is `<id>-close`, and its buttons `<id>-action-0`, `<id>-action-1`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export interface NumberFormatOptions {
+    /** What is written before the number: a currency's sign. */
+    prefix?: string
+    /** What is written after the number: a unit. */
+    suffix?: string
+    /** Whether the thousands are set apart: `1,234,567`. */
+    grouping?: boolean
+    /** The separator of decimals, the one that is typed, and the one between thousands: a locale's. */
+    separators?: [string, string]
+  }
+  export interface PartAnimationOptions {
+    /** What `PartAnimation` needs: its `duration`. */
+    duration?: "fast" | "base" | "slow" | "slower"
+  }
+  export interface PartStyleOptions {
+    /** Its `background`. */
+    background?: string
+    /** Its `foreground`. */
+    foreground?: string
+    /** A border on every side. */
+    border?: Border
+    /** A line along the bottom of the part, in place of a border on every side: the underline of a link. */
+    underline?: Border
+    /** A line along the start side of the part, in place of a border on every side: the mark of the chosen tab of a list that runs down. The start is the left, and the right where the part is built in a right-to-left direction (`current_direction`). */
+    startLine?: Border
+    /** A line along the end side of the part, in place of a border on every side: the edge of a sheet at the window's start. */
+    endLine?: Border
+    /** A line along the top of the part, in place of a border on every side: the edge of a drawer at the bottom of a layout. */
+    topLine?: Border
+    /** Its `radius`. */
+    radius?: number
+    /** A radius for each corner, from the top left clockwise: a part that is round at one end and square at the other, as the fill of a bar that starts at the window's edge is. */
+    corners?: [number, number, number, number]
+    /** Its `shadow`. */
+    shadow?: { offsetX?: number; offsetY?: number; blur?: number; spread?: number; color?: string; inset?: boolean }
+    /** A color laid over the part's background, under its content. */
+    veil?: string
+    /** Its `outline`. */
+    outline?: { width?: number; color?: string; offset?: number }
+    /** The theme's focus ring as the part's outline: its width, offset and color. */
+    focusRing?: boolean
+    /** Its `padding_x`. */
+    paddingX?: Length
+    /** Its `padding_y`. */
+    paddingY?: Length
+    /** The padding over the part's content alone, where it is not what is under it: a label that sits a pixel low in its row. It is laid over `padding_y`. */
+    paddingTop?: Length
+    /** The padding under the part's content alone. It is laid over `padding_y`. */
+    paddingBottom?: Length
+    /** The padding before the part's content alone, at its left. It is laid over `padding_x`. */
+    paddingStart?: Length
+    /** The padding after the part's content alone, at its right. It is laid over `padding_x`. */
+    paddingEnd?: Length
+    /** Its `gap`. */
+    gap?: Length
+    /** Where the part's children stand along it, where it is a row or a column: `Justify::End` puts the text of a part with a `width` of its own at its end. Where the part's renderer puts them unless told. */
+    justify?: "start" | "end" | "center" | "spaceBetween" | "spaceAround" | "spaceEvenly"
+    /** Whether the part's `enter` plays where the part comes in with what holds it, in the same frame: a page's first paint. `false` has the part there at once then, and play its enter only where it comes into what was there: a panel keyed by its tab fades in as another tab is chosen, and not as the page is first painted. It does unless told. */
+    enterWithParent?: boolean
+    /** Turns the part about its middle by `degrees`, clockwise, without moving what is around it: a chevron of a section that turns as it opens, which a transition of its transform (`Transition::transform()`) runs. */
+    rotate?: number
+    /** Its `width`. */
+    width?: Length
+    /** Its `height`. */
+    height?: Length
+    /** Its `min_width`. */
+    minWidth?: Length
+    /** The least the part is high: it is higher for what is in it. */
+    minHeight?: Length
+    /** Its `max_width`. */
+    maxWidth?: Length
+    /** The most the part is high: what is in it is cut, or scrolls, past it. */
+    maxHeight?: Length
+    /** A width and a height that are the same: an icon, a square button. */
+    square?: Length
+    /** The typography role of the part's text: every field of its text at once. */
+    typography?: "heading" | "title" | "body" | "description" | "caption" | "label" | "fieldLabel" | "button" | "link" | "mono" | "heading1" | "heading2" | "heading3" | "heading4" | "heading5" | "heading6" | "prose" | "article"
+    /** Its `font_family`. */
+    fontFamily?: "sans" | "mono"
+    /** The size of the part's text, in logical pixels. */
+    fontSize?: number
+    /** Its `weight`. */
+    weight?: number
+    /** Its `font_style`. */
+    fontStyle?: "normal" | "italic"
+    /** Its text in the bold weight. */
+    bold?: boolean
+    /** Its text leaning. */
+    italic?: boolean
+    /** Its `line_height`. */
+    lineHeight?: number
+    /** Its `letter_spacing`. */
+    letterSpacing?: number
+    /** Adds a transition of the part. */
+    transition?: PartTransitionOptions
+    /** What the part plays as it appears. */
+    enter?: PartAnimationOptions
+    /** What the part plays as it leaves. */
+    exit?: PartAnimationOptions
+    /** What the part plays as it appears while motion is reduced, in place of its `enter`: a fade where the enter moves, or `None`, for a part that is there at once. A part that does not say plays its enter. */
+    reducedEnter?: PartAnimationOptions
+    /** What the part plays as it leaves while motion is reduced, in place of its `exit`: a fade where the exit moves, or `None`, for a part that is gone at once. A part that does not say plays its exit. */
+    reducedExit?: PartAnimationOptions
+    /** Its `cursor`. */
+    cursor?: "default" | "contextMenu" | "help" | "pointer" | "progress" | "wait" | "cell" | "crosshair" | "text" | "verticalText" | "alias" | "copy" | "move" | "noDrop" | "notAllowed" | "grab" | "grabbing" | "eResize" | "nResize" | "neResize" | "nwResize" | "sResize" | "seResize" | "swResize" | "wResize" | "ewResize" | "nsResize" | "neswResize" | "nwseResize" | "colResize" | "rowResize" | "allScroll" | "zoomIn" | "zoomOut" | "dndAsk" | "allResize" | "none"
+    /** Gives a part that scrolls its own bars: a thin one in a lane of its own, where the theme's lies over the content. */
+    scrollbar?: { width?: number; minThumbLength?: number; trackColor?: string; thumbColor?: string; thumbHoveredColor?: string; thumbPressedColor?: string; thumbInset?: number; thumbRadius?: number; trackRadius?: number; padding?: number; visible?: "auto" | "always" | "never" | "onHover" | "whileScrolling"; fadeDelay?: number; fadeDuration?: number }
+    /** This style with `over` laid on it. */
+    merged?: PartStyleOptions
+  }
+  export interface PartTransitionOptions {
+    /** What `PartTransition` needs: its `what`. */
+    what?: { duration?: number; delay?: number; easing?: "linear" | "ease" | "easeIn" | "easeOut" | "easeInOut"; property?: "backgroundColor" | "borderColor" | "width" | "height" | "opacity" | "blur" | "backdropBlur" | "offsetX" | "offsetY" | "transform" | "foreground" | "outline" | "boxShadow" | "glass" }
+    /** What `PartTransition` needs: its `duration`. */
+    duration?: "fast" | "base" | "slow" | "slower"
+  }
+  export interface PictureOptions {
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** The key a decoded picture's pixels are kept under, in place of the one its source makes: the same key is the same pixels. An app that stores a hash of what it shows gives it. */
+    cacheKey?: number
+    /** Decodes no larger than `width` by `height` pixels, keeping the ratio and never enlarging: a thumbnail of a large photo does not keep all of it. An SVG, which has no pixels of its own, is drawn as large as fits. */
+    downscaleTo?: [number, number]
+    /** What the picture is called: what it shows of itself where there are no pixels, and its name to tooling that reads the tree. An `alt` text. */
+    label?: string
+    /** Whether the picture says nothing the words around it do not: tooling that reads the tree passes it by. */
+    decorative?: boolean
+    /** The box's width. Not said, it follows the height by the pixels' ratio, or is the pixels' own. */
+    width?: Length
+    /** The box's height. Not said, it follows the width by the pixels' ratio, or is the pixels' own. */
+    height?: Length
+    /** A box of `width` by `height` pixels. */
+    sizePx?: [number, number]
+    /** The box's width over its height, which gives the side that is not said from the one that is, and with neither said makes the box as wide as its room. It holds the box of a picture whose pixels are not there yet. */
+    aspectRatio?: number
+    /** How the pixels fill the box: they cover it unless told. */
+    fit?: "cover" | "contain" | "fill" | "none"
+    /** Where the pixels are held in the box where they are cut or do not fill it: the middle unless told. */
+    anchor?: "topStart" | "topCenter" | "topEnd" | "centerStart" | "center" | "centerEnd" | "bottomStart" | "bottomCenter" | "bottomEnd"
+    /** Its `shape`. */
+    shape?: "rounded" | "circle"
+    /** The pixels alone: no fill of the box, no corners, no line around it. */
+    bare?: boolean
+    /** Which form it is drawn in, a `PictureSize`, in place of the one its width gives it. */
+    size?: string
+    /** What the box shows while the pixels are on their way. */
+    placeholder?: "skeleton" | "none"
+    /** Shows the box as it is while the pixels are on their way, whatever its source: for a picture the app is still fetching and has no source for yet. */
+    loading?: boolean
+    /** How far the load has come, of 1, where the app knows: a rail in the middle of the box in place of the sheen, and along the bottom edge of a small picture. `None` for a load that cannot tell. A picture the app's loader reads from an address shows it by itself where the server says how much there is. */
+    progress?: number
+    /** The line that says a picture did not load: "The picture didn't load." unless told. */
+    errorDescription?: string
+    /** The button that asks again for a picture that did not load: "Try again" unless told. */
+    retryLabel?: string
+    /** What the download button is called: "Download" unless told. */
+    downloadLabel?: string
+    /** What the button that opens the picture in its lightbox is called: "Open" unless told. */
+    openLabel?: string
+    /** What the menu's button is called: "More" unless told. */
+    moreLabel?: string
+    /** Called on a press of the button that asks again for a picture that did not load, before the picture asks. A second handler is called after the first. */
+    onRetry?: () => any
+    /** Called once the picture's pixels are there: once for a source, and again for one asked for anew. */
+    onLoad?: () => any
+    /** A caption under the picture, which makes it a figure: "Figure 1. The lake at dusk." */
+    caption?: string
+    /** The title in the bar over the picture's bottom edge. */
+    title?: string
+    /** The line under the title in the bar. */
+    description?: string
+    /** What stands at the top of the picture, at its start: a badge. */
+    badge?: Child
+    /** Called on a press of the download button, which the bar has once this is given. A second handler is called after the first. */
+    onDownload?: () => any
+    /** An item of the menu behind More, which the bar has once it has an item. The menu opens on a mounted picture. */
+    menuItem?: MenuItemOptions
+    /** Items of the menu behind More, in order. */
+    menuItems?: MenuItemOptions | MenuItemOptions[]
+    /** A button of the app's own in the bar, before the picture's: each call adds one. */
+    action?: Child
+    /** Buttons of the app's own in the bar, in order. */
+    actions?: Child | Child[]
+    /** Whether the bar is drawn. Without it the picture is its pixels, its badge and the app's layer. */
+    bar?: boolean
+    /** Shows the bar, and the ring of the mark of a picture that can be chosen, or hides the bar, whatever the pointer and the focus do: for a picture that always says what it is, and for a gallery's page of states. */
+    forceBarShown?: boolean
+    /** Things of the app's own over the picture, in order. */
+    children?: Child | Child[]
+    /** Called on a press of the picture: a click, or Enter or Space while it has the focus. A picture given one is pressed as a whole; a press of a button of its bar is that button's. */
+    onClick?: (event: MouseEvent) => void
+    /** Whether the picture can be chosen: a press chooses it, and the ring of its mark shows under the pointer. */
+    selectable?: boolean
+    /** Whether the picture is chosen: the mark at its top, and a line around it. The app says so; the picture tells `on_change` what a press would make it. */
+    selected?: boolean
+    /** Called on a press of a picture that can be chosen, with what it is to be. A second handler is called after the first. */
+    onChange?: (value0: boolean) => any
+    /** The form as a whole (`PictureVariant`): the phone's where the person points with a finger (`Pointer::Coarse`, `touch_form`), whatever the window's width and the theme's density, unless told. */
+    variant?: string
+    /** A press of the picture, or Enter or Space while it has the focus, opens it in a `Lightbox` over the window: the picture alone, whole, to bring closer. The lightbox shows its `title` and its `description`. The bar of a large picture has a button that opens it too, the last one: a picture that can be chosen is chosen by a press, and opened by that button. */
+    lightbox?: boolean
+    /** Whether its lightbox is open, to read and to set. Without it the picture keeps it. */
+    open?: Signal<boolean>
+    /** Called when its lightbox opens, and when it is closed. */
+    onOpenChange?: (value0: boolean) => any
+    /** Its `disabled`. */
+    disabled?: boolean
+    /** Puts the picture in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this picture over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the picture's box; its parts are `{id}-retry`, `{id}-download`, `{id}-more`. */
+    id?: string
+  }
+  export interface PropertyCategoryOptions {
+    /** What `PropertyCategory` needs: its `title`. */
+    title?: string
+    /** Whether it is open as the grid is first shown: it is unless told. The mounted grid keeps it after. */
+    defaultOpen?: boolean
+    /** Whether nothing in it takes input. */
+    disabled?: boolean
+    /** The id of its row's element under the grid's id. */
+    id?: string
+  }
+  export interface RecipeOptions {
+    /** A rule for the case `selector` describes. */
+    when?: [SelectorOptions, string, PartStyleOptions]
+    /** A rule that always holds. */
+    base?: [string, PartStyleOptions]
+    /** A rule for a variant. */
+    variant?: [string, string, PartStyleOptions]
+    /** A rule for a size. */
+    size?: [string, string, PartStyleOptions]
+    /** A rule for a density of the theme: a row that is lower in a compact tool and higher under a finger. */
+    density?: ["compact" | "default" | "comfortable" | "touch", string, PartStyleOptions]
+    /** The rules that move a row of `part`, `height` high at the default density, by the steps of the others in the case of `selector`: 8 lower in a compact theme, 8 higher in a comfortable one and 12 higher under a finger, as a row of 36 is 28, 44 and 48 (`ROW_STEPS`). */
+    rowDensity?: [SelectorOptions, string, number]
+    /** A rule for a state of the component: checked, disabled, loading, or a state an app names. */
+    state?: [string, string, PartStyleOptions]
+    /** A rule for a part under the pointer, whatever the variant. */
+    hovered?: [string, PartStyleOptions]
+    /** A rule for a part held down. */
+    pressed?: [string, PartStyleOptions]
+    /** A rule for a part focused from the keyboard. */
+    focusVisible?: [string, PartStyleOptions]
+    /** A rule for a part while the interaction group it is in is under the pointer or holds the focus: an action at the end of a row that shows only then. See `Selector::within`. */
+    within?: [string, PartStyleOptions]
+    /** A rule for a part while the interaction group it is in is under the pointer: laid over `within`. */
+    withinHovered?: [string, PartStyleOptions]
+    /** A rule for a part while the interaction group it is in is held down: laid over `within_hovered`. */
+    withinPressed?: [string, PartStyleOptions]
+    /** Adds the rules of `other` after this recipe's: where both style a case, `other` wins. */
+    extend?: RecipeOptions
+    /** Says `value` of the component's root under `name` to tooling that reads the tree, the DevTools and the MCP tree, as an element's own `describe` does: the state an app's tests and an agent read, `("tone", "warning")`. It is said on the node of the root part (`Themed::ROOT`) when the renderer gives it the part's style, before what the component says of itself, so a reader that takes the first value of a name takes this one. What `Styled::describe` lays over an instance. Like an element's `describe`, it says nothing unless a tooling feature (`devtools`, `mcp`) is on. */
+    describe?: [string, string]
+  }
+  export interface SelectorOptions {
+    /** Its `variant`. */
+    variant?: string
+    /** Its `size`. */
+    size?: string
+    /** While the theme is at `density` (`Theme::density`). */
+    density?: "compact" | "default" | "comfortable" | "touch"
+    /** While the component is in `state` too. */
+    state?: string
+    /** Its `hovered`. */
+    hovered?: boolean
+    /** Its `pressed`. */
+    pressed?: boolean
+    /** Its `focus_visible`. */
+    focusVisible?: boolean
+    /** While the pointer is on the element the part is in that is an interaction group, or the focus is on it or in it (`.interaction_group(true)`, which a component puts on what is pressed: a row, an item); a part in no group answers to the innermost button it is in, as to a group (the label of a button). What it sets is painted only, never sized. With `hovered` or `pressed`, while the group is under the pointer or held down, and not while it only holds the focus: the veil of a row on a cell of it that covers the row's. With another interaction, as without one. */
+    within?: boolean
+  }
+  export interface SidebarGroupOptions {
+    /** What `SidebarGroup` needs: its `label`. */
+    label?: string
+    /** How many it has, at the end of its label. */
+    count?: number
+    /** An action at the end of its label: a small ghost `Button` that adds to the group. */
+    action?: Child
+    /** Whether its label opens and closes it. */
+    collapsible?: boolean
+    /** Whether a group that opens and closes is open when the sidebar first shows it. It is, unless told otherwise; the sidebar keeps whether it is open from then on. */
+    defaultOpen?: boolean
+    /** An item, after those it holds already. */
+    item?: SidebarItemOptions
+    /** Items, in order, after those it holds already. */
+    items?: SidebarItemOptions | SidebarItemOptions[]
+    /** An element of the app's under its items: a `TreeView` of pages, a list of its own. It scrolls with the sidebar's body, opens and closes with a group that does, and is as wide as the group. The items' arrow keys pass it by: a tree in it is a stop of Tab of its own after the items, with its own keys. The rail does not show it. A second call takes the place of the first. */
+    content?: Child
+  }
+  export interface SidebarItemOptions {
+    /** What `SidebarItem` needs: its `label`. */
+    label?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** The icon before its name, by its name in the theme's set: what the rail shows of it. */
+    icon?: string
+    /** A badge at its end: a `Badge`, "New". */
+    badge?: Child
+    /** How many things it holds, at its end: the unread of an inbox. */
+    count?: number
+    /** The keys that go to it, at its end, as `Kbd::shortcut` writes them: "Mod+1". */
+    shortcut?: string
+    /** Whether it is where the app is. */
+    selected?: boolean
+    /** Whether it takes no input. */
+    disabled?: boolean
+    /** Whether its nested items are open when the sidebar first shows it: they are where one of them is selected, unless told otherwise. The sidebar keeps whether they are open from then on. */
+    defaultOpen?: boolean
+    /** Called when it is chosen: pressed, or Enter or Space while it has the focus. */
+    onSelect?: () => any
+    /** Called when a person asks for it beside what is open, in place of going to it: a press of the middle button on it, or a press with Ctrl held (Cmd on macOS). An app with tabs opens it in a new one. Such a press does not choose the item: `on_select` is not called, its path is not gone to, its nested items stay as they are and the sidebar over the page stays open. It is given the press, whose `shift` asks for a tab that is switched to, as `ListItem::on_open_aside` is. A second handler is called after the first. */
+    onOpenAside?: (event: MouseEvent) => void
+    /** A nested item, after those it holds already. */
+    child?: SidebarItemOptions
+    /** Nested items, in order, after those it holds already. */
+    children?: SidebarItemOptions | SidebarItemOptions[]
+    /** The id of what is pressed. */
+    id?: string
+  }
+  export interface SpinnerOptions {
+    /** What the spinner draws: a ring, dots or bars. */
+    kind?: "ring" | "dots" | "bars"
+    /** A `SpinnerVariant`, or a variant the theme's recipe names. */
+    variant?: string
+    /** A `SpinnerSize`, or a size the theme's recipe names. */
+    size?: string
+    /** What is being done, drawn beside the spinner and what it is called: "Loading results…". */
+    label?: string
+    /** Whether the label is not drawn. It stays what the spinner is called. */
+    labelHidden?: boolean
+    /** Whether the spinner is no status of its own, where what it is in says already what is being done: a button that is loading. */
+    decorative?: boolean
+    /** Puts the spinner in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this spinner over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root: the spinner with its label. */
+    id?: string
+  }
+  export interface SplitterPaneOptions {
+    /** What `SplitterPane` needs: its `content`. */
+    content?: Child
+    /** How many pixels long the pane is along the splitter to begin with. It keeps them as the splitter grows and shrinks: a side bar. */
+    length?: number
+    /** What share of the splitter the pane takes to begin with, from 0 to 1. It keeps its share as the splitter grows and shrinks. */
+    share?: number
+    /** The least the pane is, in pixels: no divider and no window makes it smaller while it is open. */
+    min?: number
+    /** The most the pane is, in pixels. */
+    max?: number
+    /** Whether the pane closes when a divider is dragged under half its least size, and opens again by a drag back, by a double press on the divider or by Enter on it. The pane that takes the rest of the room does not close. */
+    collapsible?: boolean
+    /** What the pane is called: the divider after it is called so too, to tooling that reads the tree. */
+    label?: string
+    /** Whether the pane keeps its size: no divider beside it moves it, by the pointer or by the keys, and it does not close. The splitter still gives it what the window takes from or adds to a pane that takes the rest. */
+    disabled?: boolean
+    /** The id of the pane's element. */
+    id?: string
+  }
+  export interface StatusItemOptions {
+    /** What `StatusItem` needs: its `label`. */
+    label?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** An icon before the text, by its name in the theme's set. */
+    icon?: string
+    /** Whether the item shows its icon alone: its text is its name to what reads the tree. */
+    iconOnly?: boolean
+    /** The tone of the item, a `StatusItemVariant`: the bar's unless told. */
+    variant?: string
+    /** Called when the item is pressed: by a click, or by Space or Enter while it is focused. An item with a handler is pressed; one without says what it says. A second handler is called after the first. */
+    onSelect?: () => any
+    /** What a tooltip over the item says, of a mounted bar: "3 warnings, 0 errors". */
+    tooltip?: string
+    /** How far what the item says has gone, from 0 to 1: a rail after its text. */
+    progress?: number
+    /** How long the item stays where the bar is too narrow: the lower leave first, 0 unless told. */
+    priority?: number
+    /** Whether a pressed item takes no input: it is dimmed. */
+    disabled?: boolean
+    /** Its `id`. */
+    id?: string
+  }
+  export interface StepOptions {
+    /** What `Step` needs: its `title`. */
+    title?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** A line under the title that says more. */
+    description?: string
+    /** An icon of the theme's set in place of the step's number, until the step is done. */
+    icon?: string
+    /** Whether the step has gone wrong: its mark and its title say so, whatever else it is. */
+    invalid?: boolean
+    /** Whether the step takes no input: it is not pressed, Tab and the arrows pass it by, and it is dimmed. */
+    disabled?: boolean
+    /** The id of the step's element, in place of `<id>-<index>`. Its mark and the line after it keep the ids of its index. */
+    id?: string
+  }
+  export interface TableOfContentsEntryOptions {
+    /** What `TableOfContentsEntry` needs: its `label`. */
+    label?: string
+    /** What `TableOfContentsEntry` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** How deep the section is: 1, the default, for a section of the page, 2 for a section of a section, which is set in. */
+    level?: number
+    /** Whether the entry takes no input. */
+    disabled?: boolean
+    /** Its `id`. */
+    id?: string
+  }
+  export interface ToolbarCommandOptions {
+    /** What `ToolbarCommand` needs: its `label`. */
+    label?: string
+    /** The id of the item in the menu. */
+    id?: string
+    /** An icon before the label, by its name in the theme's set. */
+    icon?: string
+    /** Whether it is checked: an item with a check mark, on or off. */
+    checked?: boolean
+    /** Whether it cannot be chosen. */
+    disabled?: boolean
+    /** What choosing it does, after the handlers it has. */
+    onSelect?: () => any
+  }
+  export interface TooltipOptions {
+    /** What `Tooltip` needs: its `text`. */
+    text?: string
+    /** The keys of a shortcut that does what the element does, after the text: "Ctrl+B". */
+    shortcut?: string
+    /** A second line under the text, which says more: "Signed in as ada@example.com" under "Switch account". The text is then its title, in a medium weight; both wrap at the box's greatest width. */
+    note?: string
+    /** Whether its text is a path, a command or code, set in the theme's mono family. */
+    mono?: boolean
+    /** The widest the box is before its text wraps, in place of the recipe's (200 in the design's): a path says itself on one line where the tooltip is given room for it. */
+    maxWidth?: Length
+    /** Shows the tooltip only while the text whose ref `text` is is cut, as the last layout drew it: ended by an ellipsis where its room ran out, or cut to a limit of lines (`ElementRef::text_cut`). A label that says itself whole in its tooltip has one only where it is not whole already. The pointer and the focus show it as they would; a text that fits shows nothing, and is not described by it to what reads the tree, since it says the same itself. `text` is the label's own ref, in the element the tooltip is mounted on or anywhere else. With a `hint` it says the hint while the text is whole, and is shown then too. */
+    whenCut?: ElementRef
+    /** What the tooltip says while the text `when_cut` names is whole, in place of showing nothing: a tab whose label is a short key says the page's title while the key fits, and the title is its text, said while the key is cut too. Tooling is told the element is described by the hint. An empty hint is none. */
+    hint?: string
+    /** Keeps the tooltip clear of `frame`, an element around the one it describes, on the side it opens on: its distance is measured from the frame's edge, and along it the tooltip lines up with its element as its placement says. A chip's tooltip over the field the chip sits in, not over the chip. Where the frame has no room on that side it goes to the frame's other side (`Overlay::clear_of`). */
+    over?: ElementRef
+    /** Which side of what it describes the tooltip is on, where there is room, and which edge of it it lines up with: above it and centered (`Placement::Top`) by default. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** How far the tooltip stands from what it describes, in place of what the theme gives it (6 in the design's). The pointer crosses it to the tooltip without the tooltip going. */
+    offset?: Length
+    /** What the tooltip does where there is no room for it on its side: goes to the other side, then is moved into the window, by default. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Whether a triangle points from the box to what it describes. */
+    arrow?: boolean
+    /** How long the pointer rests on the element before the tooltip shows: a duration of the theme's, or a set one; `TOOLTIP_DELAY` unless this says otherwise. The keyboard's focus shows it at once, and so does the pointer within `TOOLTIP_SKIP_DELAY` of another tooltip going. */
+    openDelay?: number
+    /** How long the tooltip stays after the pointer left both it and the element: time to cross the room between them. 100 ms by default. */
+    closeDelay?: number
+    /** Shows the tooltip whatever the pointer and the focus do (`Some(true)`), or never (`Some(false)`); `None`, as it starts, leaves it to them. For a gallery, a test, a tour of the app. */
+    forceOpen?: boolean
+    /** Whether the tooltip never shows: the element is as it would be without it. */
+    disabled?: boolean
+    /** Puts the tooltip in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this tooltip over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the tooltip's root: what shows. */
+    id?: string
+  }
+  export interface TourStepOptions {
+    /** What `TourStep` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** What `TourStep` needs: its `title`. */
+    title?: string
+    /** What it is for, under the title. */
+    description?: string
+    /** A picture or an icon at the top of the panel. */
+    media?: Child
+    /** Which side of what it points at it is on, in place of the tour's. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** The id of its tip's root while it shows, in place of the tour's. Its buttons are `<id>-primary` and `<id>-secondary`. */
+    id?: string
+  }
+  export interface WindowControlsOptions {
+    /** Whether the window has a minimize control. On by default. */
+    minimizable?: boolean
+    /** Whether the window has a maximize control: off for a window of a size of its own. On by default. */
+    maximizable?: boolean
+    /** The minimize control's name to what reads the tree. "Minimize" by default. */
+    minimizeLabel?: string
+    /** The maximize control's name while the window is not maximized. "Maximize" by default. */
+    maximizeLabel?: string
+    /** The maximize control's name while the window is maximized, when it restores it. "Restore" by default. */
+    restoreLabel?: string
+    /** The close control's name to what reads the tree. "Close" by default. */
+    closeLabel?: string
+    /** Called when the close control is pressed, before the window is asked to close. A second handler is called after the first. */
+    onClose?: () => any
+  }
+}
+
+declare module "*.png" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.jpg" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.jpeg" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.gif" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.webp" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.bmp" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.tif" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.tiff" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.ico" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.svg" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.avif" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.mp4" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.m4v" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.mov" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.webm" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.mkv" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.mp3" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.m4a" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.aac" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.wav" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.ogg" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.oga" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.opus" {
+  const source: import("lurq").Asset
+  export default source
+}
+
+declare module "*.flac" {
+  const source: import("lurq").Asset
+  export default source
+}

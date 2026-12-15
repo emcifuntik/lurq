@@ -102,6 +102,7 @@ mod registry;
 mod runtime;
 mod scheduler;
 mod signals;
+mod typings;
 
 #[cfg(feature = "app")]
 pub use app::App;
@@ -123,3 +124,4 @@ pub use plugin::Plugin;
 pub use props::{Callback, Prop};
 pub use runtime::{ConsoleLevel, Runtime, live_handles, started};
 pub use signals::JsSignal;
+pub use typings::{Typings, typings, write_typings};

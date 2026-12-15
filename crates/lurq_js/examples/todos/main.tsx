@@ -1,4 +1,4 @@
-import { Button, Card, Column, Input, Row, Text, component } from "lurq"
+import { Button, Card, Column, Input, Row, Text, component, type Signal } from "lurq"
 import { TodoItem, type Todo } from "./item.tsx"
 
 const SOURCE = "https://jsonplaceholder.typicode.com/todos?_limit=5"
@@ -48,7 +48,7 @@ export default function Todos(ctx) {
 }
 
 // A component in the object form, as lurq's Rust trait is written: `create` makes its state, `render` draws it.
-const Counter = component({
+const Counter = component<{ label: string }, { seconds: Signal<number> }>({
   name: "Counter",
   create(ctx) {
     const seconds = ctx.signal(0)

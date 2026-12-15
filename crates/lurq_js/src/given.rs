@@ -118,7 +118,7 @@ impl Given {
       make: Rc::new(|ctx, name, _| rquickjs::String::from_str(ctx.clone(), name).map(|name| (name.into_value(), None))),
       types: Rc::new(|declarations, name| {
         let props = C::Props::ts(declarations);
-        format!("  export const {name}: (props: {props}) => unknown\n")
+        format!("  export const {name}: (props: {props}) => import(\"lurq\").LurqElement\n")
       }),
       native: None,
       build: Some(build),

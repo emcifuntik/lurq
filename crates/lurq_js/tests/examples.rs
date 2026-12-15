@@ -142,10 +142,19 @@ impl PluginNotes {
 #[test]
 fn the_plugins_toolbar_lists_both_plugins_buttons() {
   let mut app = App::new();
-  let js = Runtime::new()
+  let runtime = Runtime::new()
     .modules(format!("{EXAMPLES}/plugins"))
-    .object("notes", PluginNotes)
-    .install(&mut app);
+    .object("notes", PluginNotes);
+  // What the example writes when it runs: checked in, for tsc to check its modules with.
+  let types = format!("{EXAMPLES}/plugins/app.d.ts");
+  let before = std::fs::read_to_string(&types).unwrap_or_default();
+  runtime.write_types(&types).expect("app.d.ts is written");
+  assert_eq!(
+    std::fs::read_to_string(&types).unwrap(),
+    before,
+    "examples/plugins/app.d.ts is now written: commit it"
+  );
+  let js = runtime.install(&mut app);
   js.extension_point("toolbar.button");
   for name in ["clock", "spin"] {
     js.load_with(

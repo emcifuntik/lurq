@@ -1,0 +1,85 @@
+name: lurq_js
+
+# The JavaScript bindings (design/js-bindings.md): their tests, lurq's dynamic API they build on, and the typings of
+# "lurq" checked by tsc against the examples. lurq_js needs Rust 1.98 (oxc); it is outside the workspace's default
+# members, so it is named here.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - "crates/lurq/**"
+      - "crates/lurq_macros/**"
+      - "crates/lurq_js/**"
+      - "crates/lurq_js_macros/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/lurq-js.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lurq-js-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    # The platform lurq_js is built and tried on.
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: lurq-js-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: lurq's dynamic API
+        run: cargo test -p lurq --features dynamic --test dynamic_tests
+
+      - name: lurq_js, with every feature
+        # The typings test fails where crates/lurq_js/types is not what lurq writes.
+        run: cargo test -p lurq_js -p lurq_js_macros --features lurq_js/fetch,lurq_js/tokio,lurq_js/media,lurq_js/svg
+
+      - name: Clippy
+        run: cargo clippy -p lurq_js -p lurq_js_macros --features lurq_js/fetch,lurq_js/tokio --tests --examples
+
+      - name: Without default features
+        run: cargo check -p lurq_js --no-default-features
+
+  typings:
+    # The checked-in typings, checked by tsc against the examples' modules.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: crates/lurq_js
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: TypeScript
+        run: npm ci
+
+      - name: tsc --noEmit on each example
+        run: npm run check-types

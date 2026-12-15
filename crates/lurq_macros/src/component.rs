@@ -504,7 +504,9 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
     let doc = format!("What `{name}` needs: its `{prop}`.");
     needed_tys.push(ty.clone());
     entries.push(quote! {
-      table.push(crate::dynamic::Property { name: #prop, ty: (#ty).expect("new's parameters are read"), doc: #doc });
+      if let ::std::option::Option::Some(ty) = #ty {
+        table.push(crate::dynamic::Property { name: #prop, ty, doc: #doc });
+      }
     });
     let fallback = if text_param.as_deref() == Some(prop.as_str()) {
       quote!(.or_else(|| props.take("text")))
@@ -625,6 +627,10 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
   };
   let doc = format!("lurq::ui's {name}, built from its own setters.");
   let expected = format!("a map of {name}'s props");
+  let type_label = match &**self_ty {
+    Type::Path(path) => path.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default(),
+    _ => String::new(),
+  };
   // A value whose `new` takes one text: the text alone stands for it (`"Home"` for `{ label: "Home" }`).
   let shorthand = match needed.as_slice() {
     [(prop, Param::Str)] => quote!(::std::option::Option::Some(#prop)),
@@ -713,7 +719,7 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
 
     #[cfg(feature = "dynamic")]
     impl crate::dynamic::FromDyn for #self_ty {
-      const TY: crate::dynamic::DynType = crate::dynamic::DynType::Props(crate::dynamic::PropsOf(Self::dynamic_props));
+      const TY: crate::dynamic::DynType = crate::dynamic::DynType::Props(crate::dynamic::PropsOf { name: #type_label, props: Self::dynamic_props });
 
       fn from_dyn(arg: crate::dynamic::Arg) -> ::std::result::Result<Self, crate::dynamic::DynError> {
         let (name, mut props) = crate::dynamic::DynProps::of(arg, #expected, #shorthand)?;

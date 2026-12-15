@@ -73,7 +73,7 @@ pub(crate) fn sees(visible: &Visible, name: &str) -> bool {
 const EXTENSIONS: [&str; 4] = ["tsx", "ts", "jsx", "js"];
 
 /// The files imported as what a picture, a video or a sound is read from.
-const ASSETS: [&str; 24] = [
+pub(crate) const ASSET_EXTENSIONS: [&str; 24] = [
   "png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff", "ico", "svg", "avif", "mp4", "m4v", "mov", "webm", "mkv",
   "mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac",
 ];
@@ -82,7 +82,7 @@ const ASSETS: [&str; 24] = [
 pub(crate) fn is_asset(name: &str) -> bool {
   name
     .rsplit_once('.')
-    .is_some_and(|(_, extension)| ASSETS.contains(&extension.to_ascii_lowercase().as_str()))
+    .is_some_and(|(_, extension)| ASSET_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
 }
 
 /// What an imported file is in JS: an object `convert` reads as its source.

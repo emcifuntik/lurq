@@ -621,7 +621,7 @@ fn the_types_of_the_app_module_are_written() {
     "  export class Counter {",
     "    constructor(step: number)",
     "    static units(): string[]",
-    "  export const Badge: (props: BadgeProps) => unknown",
+    "  export const Badge: (props: BadgeProps) => import(\"lurq\").LurqElement",
     "  export class Take {",
     "    longer(other: Take): boolean",
     "    append(other: Take): void",

@@ -202,11 +202,15 @@ impl std::error::Error for DynError {}
 
 /// The props of a value built from a map: what [`DynType::Props`] holds.
 #[derive(Clone, Copy)]
-pub struct PropsOf(pub fn() -> &'static [Property]);
+pub struct PropsOf {
+  /// The type's name: what a binding's types call it.
+  pub name: &'static str,
+  pub props: fn() -> &'static [Property],
+}
 
 impl PropsOf {
   pub fn props(self) -> &'static [Property] {
-    (self.0)()
+    (self.props)()
   }
 }
 
@@ -254,6 +258,8 @@ pub enum DynType {
   Enum(&'static [&'static str]),
   /// A value of the kind, or a signal of it the control is bound to.
   Value(ValueKind),
+  /// A signal of the kind, shared: what a component's `bind` and `new` take.
+  Signal(ValueKind),
   /// What `ref_element` is given: an element ref.
   Ref,
   /// The options of a choice: a list of strings, or of maps of `value` and `label`.
