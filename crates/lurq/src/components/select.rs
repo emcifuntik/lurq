@@ -55,6 +55,9 @@ pub struct SelectOption<T> {
   detail_family: Option<FontFamily>,
   disabled: bool,
   hidden: bool,
+  faded: bool,
+  label_overflow: TextOverflow,
+  detail_overflow: TextOverflow,
 }
 
 #[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
@@ -77,6 +80,9 @@ impl<T> SelectOption<T> {
       detail_family: None,
       disabled: false,
       hidden: false,
+      faded: false,
+      label_overflow: TextOverflow::Elipsis,
+      detail_overflow: TextOverflow::Elipsis,
     }
   }
 
@@ -296,6 +302,62 @@ impl<T> SelectOption<T> {
     self
   }
 
+  /// Whether the option is drawn faded beside the others, as one that cannot be chosen is, while a press and the
+  /// keys still choose it: a value that is there to be picked but is secondary, an archived item in a filter, an
+  /// item from an older source (issue #373). It is said to be so to nothing that reads the tree: it is an option as
+  /// any other. A disabled option is drawn as disabled whether faded or not.
+  ///
+  /// ```
+  /// use lurq::components::SelectOption;
+  ///
+  /// let options = [("Q4 plan", false), ("Q3 plan (archived)", true)]
+  ///   .map(|(name, archived)| SelectOption::new(name, name).faded(archived));
+  /// ```
+  pub fn faded(mut self, faded: bool) -> Self {
+    self.faded = faded;
+    self
+  }
+
+  /// Where the label gives way with an ellipsis where its row has no room for it: at its end, the default, at its
+  /// start or in its middle (issue #371), in the open list and in the closed field while it is chosen. A
+  /// [`TextOverflow::Clip`] is taken as the end.
+  ///
+  /// ```
+  /// use lurq::components::{SelectOption, TextOverflow};
+  ///
+  /// let path = "module/customer-billing-portal-v2-2";
+  /// let option = SelectOption::new(path, path).label_overflow(TextOverflow::ElipsisMiddle);
+  /// ```
+  pub fn label_overflow(mut self, overflow: TextOverflow) -> Self {
+    self.label_overflow = cut_with_ellipsis(overflow);
+    self
+  }
+
+  /// Where the second line ([`detail`](Self::detail)) gives way with an ellipsis: at its end, the default, at its
+  /// start or in its middle. A [`TextOverflow::Clip`] is taken as the end.
+  ///
+  /// ```
+  /// use lurq::components::{SelectOption, TextOverflow};
+  ///
+  /// let option = SelectOption::new("lurq", "lurq")
+  ///   .detail("H:/projects/lurq/.claude/worktrees/issues-371-381")
+  ///   .detail_overflow(TextOverflow::ElipsisStart);
+  /// ```
+  pub fn detail_overflow(mut self, overflow: TextOverflow) -> Self {
+    self.detail_overflow = cut_with_ellipsis(overflow);
+    self
+  }
+
+  /// Where the label and the second line give way with an ellipsis, for a list that draws its options itself.
+  pub(crate) fn overflows(&self) -> (TextOverflow, TextOverflow) {
+    (self.label_overflow, self.detail_overflow)
+  }
+
+  /// Whether it is drawn faded while it can be chosen ([`faded`](Self::faded)).
+  pub fn is_faded(&self) -> bool {
+    self.faded
+  }
+
   /// The option with its value made another: the same label, detail, elements, hint, group, type and disabled.
   pub(crate) fn map<U>(self, value: impl FnOnce(T) -> U) -> SelectOption<U> {
     SelectOption {
@@ -315,6 +377,9 @@ impl<T> SelectOption<T> {
       detail_family: self.detail_family,
       disabled: self.disabled,
       hidden: self.hidden,
+      faded: self.faded,
+      label_overflow: self.label_overflow,
+      detail_overflow: self.detail_overflow,
     }
   }
 
@@ -465,6 +530,8 @@ pub struct SelectTriggerState {
   /// The type of its own the one selected option's label is drawn in, where it has one: what the default trigger
   /// draws `label` in.
   pub(crate) label_type: Option<OptionType>,
+  /// Where the one selected option's label gives way ([`SelectOption::label_overflow`]).
+  pub(crate) label_overflow: TextOverflow,
   /// What refers to the text the default trigger draws the label in ([`Select::value_ref`]).
   pub(crate) value_ref: Option<ElementRef>,
 }
@@ -667,6 +734,20 @@ where
       true => self.options.iter().map(|option| option.hidden).collect(),
       false => Vec::new(),
     };
+    // Where each option's lines give way, where any does elsewhere than at its end.
+    let overflows: Vec<(TextOverflow, TextOverflow)> = match self
+      .options
+      .iter()
+      .any(|option| option.overflows() != (TextOverflow::Elipsis, TextOverflow::Elipsis))
+    {
+      true => self.options.iter().map(SelectOption::overflows).collect(),
+      false => Vec::new(),
+    };
+    // What the open list draws faded: nothing is kept for a list that draws none so.
+    let faded: Vec<bool> = match self.options.iter().any(|option| option.faded) {
+      true => self.options.iter().map(|option| option.faded).collect(),
+      false => Vec::new(),
+    };
     let hints: Vec<Option<Arc<str>>> = self.options.iter().map(|option| option.hint.clone()).collect();
     let groups: Vec<Option<Arc<str>>> = self.options.iter().map(|option| option.group.clone()).collect();
     let tooltips: Vec<Option<Arc<str>>> = if self.options.iter().any(|option| option.tooltip.is_some()) {
@@ -793,7 +874,12 @@ where
       [index] => types.get(*index).cloned().flatten(),
       _ => None,
     };
+    let label_overflow = match selected.as_slice() {
+      [index] => overflows.get(*index).map_or(TextOverflow::Elipsis, |(label, _)| *label),
+      _ => TextOverflow::Elipsis,
+    };
     let trigger_state = SelectTriggerState {
+      label_overflow,
       label_type,
       value_ref: self.value_ref,
       leading: adornment(&leading).or(icon),
@@ -817,6 +903,8 @@ where
     if let Some(state) = &state {
       state.set_status(self.status);
       state.set_hidden(hidden);
+      state.set_faded(faded);
+      state.set_overflows(overflows);
       state.set_search(self.search.and_then(|row| search_row(row.into_node(), state)));
     }
     (*self.node)
@@ -847,12 +935,20 @@ fn default_trigger(state: SelectTriggerState, style: &SelectStyle) -> Node {
   let drawn = state.input.is_none();
   let mut text_node = match state.input {
     Some(input) => input.into_node(),
-    None => match (is_placeholder, style.placeholder_text.as_ref()) {
-      (true, Some(text_style)) => Node::text_styled(&text, text_style.clone()),
-      _ => trigger.label_node(&text, state.label_type.as_ref()),
+    None => {
+      // The chosen option's label gives way where it says; the placeholder at its end.
+      let overflow = if is_placeholder {
+        TextOverflow::Elipsis
+      } else {
+        state.label_overflow
+      };
+      match (is_placeholder, style.placeholder_text.as_ref()) {
+        (true, Some(text_style)) => Node::text_styled(&text, text_style.clone()),
+        _ => trigger.label_node(&text, state.label_type.as_ref()),
+      }
+      .text_wrap(false)
+      .text_overflow(overflow)
     }
-    .text_wrap(false)
-    .text_overflow(TextOverflow::Elipsis),
   }
   .min_width(0.0);
   if drawn && let Some(value_ref) = state.value_ref {
@@ -1055,5 +1151,14 @@ where
 {
   fn from(select: Select<T>) -> Self {
     Element::from_node(select.finalize())
+  }
+}
+
+/// `overflow` as a select's line takes it: with an ellipsis where it gives way, at its end for a
+/// [`TextOverflow::Clip`].
+fn cut_with_ellipsis(overflow: TextOverflow) -> TextOverflow {
+  match overflow {
+    TextOverflow::Clip => TextOverflow::Elipsis,
+    cut => cut,
   }
 }

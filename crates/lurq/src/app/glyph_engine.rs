@@ -21,6 +21,7 @@ mod cap_height;
 mod carets;
 pub(crate) mod direction;
 mod face_weight;
+mod fallback_weights;
 mod generic_families;
 mod hinted;
 pub(crate) mod input_tokens;
@@ -560,6 +561,11 @@ impl GlyphEngine {
     let mut font_system = FontSystem::new();
     load_platform_fonts(&mut font_system);
     generic_families::set_generic_families(font_system.db_mut());
+    // The platform's fallback families at every weight: else text at a weight one lacks falls back to any font.
+    #[cfg(not(target_os = "ios"))]
+    fallback_weights::fill_fallback_weights(font_system.db_mut(), &cosmic_text::PlatformFallback);
+    #[cfg(target_os = "ios")]
+    fallback_weights::fill_fallback_weights(font_system.db_mut(), &ios_fallback::IosFallback);
     // The same fonts, with the fallback lists cosmic-text has no iOS for.
     #[cfg(target_os = "ios")]
     let font_system = {

@@ -904,3 +904,128 @@ fn an_options_tooltip_told_to_wait_shows_only_while_its_label_is_cut() {
     );
   }
 }
+
+/// Issue #372: an option's tooltip told to wait for a cut counts its second line too: a short label over a long path
+/// says the path while the path is cut.
+#[test]
+fn an_options_tooltip_told_to_wait_counts_a_cut_second_line() {
+  use std::time::Duration;
+
+  const LONG: &str = "packages/renderer/src/passes/shadow_cascade.rs";
+  const SAYS: &str = "The shadow pass, said whole";
+  let chosen = Signal::new(0u8);
+  let mut stage = Stage::new(move |_| {
+    let options = [
+      SelectOption::new(0, "blur")
+        .detail("blur.rs")
+        .tooltip("The blur pass")
+        .tooltip_when_cut(true),
+      SelectOption::new(1, "shadow")
+        .detail(LONG)
+        .tooltip(SAYS)
+        .tooltip_when_cut(true),
+    ];
+    Column::new()
+      .size(400.0, 300.0)
+      .padding(8.0)
+      .child(
+        Listbox::new(chosen.clone(), options)
+          .style(ListboxPart::Root, |s| s.width(140.0))
+          .id("box"),
+      )
+      .into()
+  });
+  let says = |stage: &Stage, content: &str| {
+    stage
+      .quads()
+      .into_iter()
+      .any(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == content))
+  };
+  stage.own_timers();
+  stage.hover("box-0");
+  stage.tick_timers(Duration::from_secs(2));
+  stage.pass();
+  assert!(!says(&stage, "The blur pass"), "no tooltip over lines that fit");
+
+  stage.hover("box-1");
+  stage.tick_timers(Duration::from_secs(4));
+  stage.pass();
+  assert!(says(&stage, SAYS), "the tooltip comes over a cut second line");
+}
+
+/// Issue #373: an option drawn faded reads as a disabled one does, and a press and the keys still choose it.
+#[test]
+fn a_faded_option_reads_as_a_disabled_one_and_is_chosen_as_any() {
+  let chosen = Signal::new("wgpu");
+  let held = chosen.clone();
+  let mut stage = Stage::new(move |_| {
+    let options = vec![
+      SelectOption::new("wgpu", "wgpu"),
+      SelectOption::new("old", "Archived renderer").faded(true),
+      SelectOption::new("gl", "OpenGL (legacy)").disabled(true),
+      SelectOption::new("metal", "Metal"),
+    ];
+    Column::new()
+      .padding(8.0)
+      .child(Listbox::new(held.clone(), options).id("box"))
+      .into()
+  });
+  assert_eq!(
+    stage.text("Archived renderer"),
+    stage.text("OpenGL (legacy)"),
+    "drawn as the disabled one"
+  );
+  assert_ne!(stage.text("Archived renderer").0, stage.text("Metal").0);
+  stage.click("box-1");
+  assert_eq!(chosen.get(), "old", "a press chooses it");
+  stage.click("box-3");
+  assert_eq!(chosen.get(), "metal");
+  stage.key("ArrowUp");
+  assert_eq!(chosen.get(), "old", "the keys come to it, past the disabled one");
+  stage.hover("box-1");
+  assert_eq!(
+    stage.fill_color("box-1"),
+    Some(light(PaletteColor::Highlight)),
+    "chosen, highlighted"
+  );
+}
+
+/// Issue #376: a listbox takes a bar of its own; one in a lane of its own keeps the options clear of it, by itself and
+/// in a virtual list, where the theme's bar lies over their ends.
+#[test]
+fn a_listbox_with_a_bar_in_a_lane_of_its_own_keeps_its_options_clear_of_it() {
+  use lurq::layout::scrollbar::{ScrollBarPlacement, ScrollBarStyle};
+
+  let end_of_first = |mounted: bool, lane: bool| {
+    let chosen = Signal::new(0u8);
+    let mut stage = Stage::new(move |ctx| {
+      let options = (0..40u8).map(|row| SelectOption::new(row, format!("Row {row}")));
+      let mut listbox = Listbox::new(chosen.clone(), options)
+        .style(ListboxPart::Root, |s| s.width(200.0).max_height(160.0))
+        .id("box");
+      if lane {
+        listbox = listbox.scrollbar(ScrollBarStyle {
+          placement: ScrollBarPlacement::Reserved,
+          ..ScrollBarStyle::default()
+        });
+      }
+      Column::new()
+        .padding(8.0)
+        .child(if mounted { listbox.mount(ctx) } else { listbox.into() })
+        .into()
+    });
+    let (x, _, width, _) = stage.bounds("box-0");
+    let (bx, _, bwidth, _) = stage.bounds("box");
+    (bx + bwidth) - (x + width)
+  };
+  for mounted in [false, true] {
+    let (over, clear) = (end_of_first(mounted, false), end_of_first(mounted, true));
+    let bar = ScrollBarStyle::default();
+    assert!(
+      clear - over >= bar.width,
+      "mounted {mounted}: the options end {} before the box's end with a lane, {over} without: the bar is {} wide",
+      clear,
+      bar.width
+    );
+  }
+}

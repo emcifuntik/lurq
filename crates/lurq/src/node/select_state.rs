@@ -44,14 +44,21 @@ struct SelectInner {
   types: Vec<Option<OptionType>>,
   /// What each option says in a tooltip beside the open list, where it has one.
   tooltips: Vec<Option<Arc<str>>>,
-  /// What refers to the label of each option whose tooltip shows only while its label is cut: whether the open
-  /// list's last layout cut it.
-  tip_labels: Vec<Option<crate::core::ElementRef>>,
+  /// What refers to the label and the second line of each option whose tooltip shows only while one of them is
+  /// cut: whether the open list's last layout cut it.
+  tip_labels: Vec<Option<TipLines>>,
   /// What each option holds besides its label, where one does: empty where none does.
   more: Vec<Option<OptionMore>>,
   disabled: Vec<bool>,
   /// Whether the open list leaves each option out, where it leaves any out: empty where it shows them all.
   hidden: Vec<bool>,
+  /// Whether each option is drawn faded while it can be chosen, where any is: empty where none is.
+  faded: Vec<bool>,
+  /// Where each option's label and second line give way, where any does elsewhere than at its end.
+  overflows: Vec<(
+    crate::node::node_kind::TextOverflow,
+    crate::node::node_kind::TextOverflow,
+  )>,
   /// The builders of the elements before and after each option's label.
   leading: Vec<Option<SelectAdornment>>,
   trailing: Vec<Option<SelectAdornment>>,
@@ -239,6 +246,20 @@ impl SelectInner {
   }
 }
 
+/// The refs of an option's label and its second line, where its tooltip shows only while one of them is cut.
+#[derive(Clone, Default)]
+pub(crate) struct TipLines {
+  pub(crate) label: crate::core::ElementRef,
+  pub(crate) detail: crate::core::ElementRef,
+}
+
+impl TipLines {
+  /// Whether the open list's last layout cut the label or the second line (issue #372).
+  fn cut(&self) -> bool {
+    self.label.text_cut() || self.detail.text_cut()
+  }
+}
+
 impl SelectState {
   pub(crate) fn new() -> Self {
     Self {
@@ -253,6 +274,8 @@ impl SelectState {
         more: Vec::new(),
         disabled: Vec::new(),
         hidden: Vec::new(),
+        faded: Vec::new(),
+        overflows: Vec::new(),
         leading: Vec::new(),
         trailing: Vec::new(),
         selected: Vec::new(),
@@ -314,8 +337,9 @@ impl SelectState {
     inner.tooltips = tooltips;
   }
 
-  /// What refers to the label of option `index` in the open list, where its tooltip shows only while it is cut.
-  pub(crate) fn tip_label(&self, index: usize) -> Option<crate::core::ElementRef> {
+  /// What refers to the label and the second line of option `index` in the open list, where its tooltip shows only
+  /// while one of them is cut.
+  pub(crate) fn tip_lines(&self, index: usize) -> Option<TipLines> {
     self.inner.lock().unwrap().tip_labels.get(index).cloned().flatten()
   }
 
@@ -335,6 +359,45 @@ impl SelectState {
   /// Which options the open list leaves out (`SelectOption::hidden`); empty where it shows them all.
   pub(crate) fn set_hidden(&self, hidden: Vec<bool>) {
     self.inner.lock().unwrap().hidden = hidden;
+  }
+
+  /// Which options are drawn faded while they can be chosen (`SelectOption::faded`); empty where none is.
+  pub(crate) fn set_faded(&self, faded: Vec<bool>) {
+    self.inner.lock().unwrap().faded = faded;
+  }
+
+  /// Where each option's label and second line give way (`SelectOption::label_overflow`); empty where every one
+  /// gives way at its end.
+  pub(crate) fn set_overflows(
+    &self,
+    overflows: Vec<(
+      crate::node::node_kind::TextOverflow,
+      crate::node::node_kind::TextOverflow,
+    )>,
+  ) {
+    self.inner.lock().unwrap().overflows = overflows;
+  }
+
+  /// Where the label and the second line of option `index` give way.
+  pub(crate) fn overflows(
+    &self,
+    index: usize,
+  ) -> (
+    crate::node::node_kind::TextOverflow,
+    crate::node::node_kind::TextOverflow,
+  ) {
+    use crate::node::node_kind::TextOverflow;
+    let inner = self.inner.lock().unwrap();
+    inner
+      .overflows
+      .get(index)
+      .copied()
+      .unwrap_or((TextOverflow::Elipsis, TextOverflow::Elipsis))
+  }
+
+  /// Whether option `index` is drawn faded while it can be chosen.
+  pub(crate) fn is_faded(&self, index: usize) -> bool {
+    self.inner.lock().unwrap().faded.get(index).copied().unwrap_or(false)
   }
 
   /// Which options the open list leaves out, by their index: empty where it shows them all.
@@ -525,9 +588,9 @@ impl SelectState {
     let Some(text) = inner.tooltips.get(tip.index).cloned().flatten() else {
       return OptionTip::None;
     };
-    // One that says only a cut label shows nothing while the label is whole.
-    if let Some(label) = inner.tip_labels.get(tip.index).cloned().flatten()
-      && !label.text_cut()
+    // One that says only a cut label shows nothing while the label and its second line are whole.
+    if let Some(lines) = inner.tip_labels.get(tip.index).cloned().flatten()
+      && !lines.cut()
     {
       return OptionTip::None;
     }

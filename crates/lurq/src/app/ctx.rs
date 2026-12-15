@@ -957,6 +957,17 @@ impl Interval {
 }
 
 thread_local! {
+  /// How many components' renders are under way on this thread, one in another.
+  static RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether a component is being rendered on this thread: what mounts an element declared as a component
+/// (`Element::component`), which shows nothing built outside a render.
+pub(crate) fn in_render() -> bool {
+  RENDERS.with(|renders| renders.get() > 0)
+}
+
+thread_local! {
   /// The moment a timer started on this thread takes as now, where a test drives time itself
   /// ([`set_timer_clock`]): the wall clock where there is none.
   static TIMER_CLOCK: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
@@ -3942,6 +3953,7 @@ impl Ctx {
     }
     tracking::start_tracking();
     self.rendering = true;
+    RENDERS.with(|renders| renders.set(renders.get() + 1));
     // What the render builds goes through this router (`router::current_navigator`).
     #[cfg(feature = "router")]
     crate::router::navigator::enter_render(self.context_map.get::<crate::router::Navigator>());
@@ -4036,6 +4048,9 @@ impl Ctx {
     #[cfg(feature = "router")]
     if self.rendering {
       crate::router::navigator::leave_render();
+    }
+    if self.rendering {
+      RENDERS.with(|renders| renders.set(renders.get().saturating_sub(1)));
     }
     self.rendering = false;
     if let Some(previous) = self.previous_render_contexts.take()

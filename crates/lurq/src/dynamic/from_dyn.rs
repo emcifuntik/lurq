@@ -319,7 +319,8 @@ mod enums {
     MouseButton { "left" => MouseButton::Left, "right" => MouseButton::Right, "middle" => MouseButton::Middle,
       "back" => MouseButton::Back, "forward" => MouseButton::Forward }
     HitTestBehavior { "auto" => HitTestBehavior::Auto, "none" => HitTestBehavior::None, "content_only" => HitTestBehavior::ContentOnly }
-    TextOverflow { "clip" => TextOverflow::Clip, "ellipsis" => TextOverflow::Elipsis }
+    TextOverflow { "clip" => TextOverflow::Clip, "ellipsis" => TextOverflow::Elipsis,
+      "ellipsis_start" => TextOverflow::ElipsisStart, "ellipsis_middle" => TextOverflow::ElipsisMiddle }
     TextTransformMode { "bitmap" => TextTransformMode::Bitmap, "rasterized" => TextTransformMode::Rasterized }
     TextInputOverflow { "multiline" => TextInputOverflow::Multiline, "scroll" => TextInputOverflow::Scroll }
     TextInputOverflowAnchor { "start" => TextInputOverflowAnchor::Start, "end" => TextInputOverflowAnchor::End }

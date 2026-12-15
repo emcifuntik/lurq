@@ -165,3 +165,90 @@ impl std::fmt::Debug for HeadPass {
     write!(f, "{:?} in a box of {}, spacer {}", self.drawn, self.title, self.spacer)
   }
 }
+
+// Issue #381: a text cut on its one line keeps the room it was cut to, as CSS's `text-overflow: ellipsis` does, so
+// an end-aligned one ends at the room's end and not a letter short of it.
+#[test]
+fn a_cut_text_keeps_the_room_it_was_cut_to() {
+  use lurq::layout::{layout_kind::Justify, text_style::TextAlign};
+  const WORDS: &str = "Decisions about retention and the deletion of customer data";
+  let row = |align: TextAlign| {
+    Row::new().justify(Justify::End).child(
+      Row::new().flex_shrink(1.0).child(
+        Text::new(WORDS)
+          .nowrap()
+          .text_overflow(TextOverflow::Elipsis)
+          .text_align(align)
+          .flex_shrink(1.0)
+          .min_width(Dimension::Px(0.0)),
+      ),
+    )
+  };
+  for align in [TextAlign::End, TextAlign::Start] {
+    let mut app = App::new();
+    let mut tree = Tree::new();
+    tree.set_root(row(align));
+    tree.set_layout_constraints_override(Some(Constraints::tight(Size::new(225.0, LINE_HEIGHT))));
+    tree.pass_headless(&mut app);
+    let layout = tree.last_layout().expect("layout result").clone();
+    let group = &layout.children[0];
+    let text = &group.result.children[0];
+    let drawn = tree
+      .resolve_quads(&layout)
+      .into_iter()
+      .find_map(|quad| match quad.content {
+        QuadContent::Text { text, .. } => Some(text),
+        _ => None,
+      })
+      .expect("the text is drawn");
+    assert!(drawn.ends_with('…'), "{align:?}: cut, drawn as {drawn:?}");
+    assert_eq!(text.result.size.width, 225.0, "{align:?}: the room's width");
+    assert_eq!(
+      group.offset.x + text.offset.x + text.result.size.width,
+      225.0,
+      "{align:?}: its box ends at the room's end"
+    );
+  }
+}
+
+// Issue #371: a text cut at its start keeps its end, and one cut in its middle keeps its start and its end; each
+// says it is cut, and is drawn in its room.
+#[test]
+fn a_text_cut_at_its_start_or_in_its_middle_keeps_its_end() {
+  const PATH: &str = "module/customer-billing-portal-v2-2";
+  for (cut, check) in [
+    (
+      TextOverflow::ElipsisStart,
+      (|drawn: &str| drawn.starts_with('…') && PATH.ends_with(&drawn['…'.len_utf8()..])) as fn(&str) -> bool,
+    ),
+    (TextOverflow::ElipsisMiddle, |drawn: &str| {
+      let (head, tail) = drawn.split_once('…').unwrap_or_default();
+      !head.is_empty() && !tail.is_empty() && PATH.starts_with(head) && PATH.ends_with(tail)
+    }),
+  ] {
+    let mut app = App::new();
+    let mut tree = Tree::new();
+    tree.set_root(
+      Row::new().child(
+        Text::new(PATH)
+          .nowrap()
+          .text_overflow(cut)
+          .flex_shrink(1.0)
+          .min_width(Dimension::Px(0.0)),
+      ),
+    );
+    tree.set_layout_constraints_override(Some(Constraints::tight(Size::new(120.0, LINE_HEIGHT))));
+    tree.pass_headless(&mut app);
+    let layout = tree.last_layout().expect("layout result").clone();
+    let drawn = tree
+      .resolve_quads(&layout)
+      .into_iter()
+      .find_map(|quad| match quad.content {
+        QuadContent::Text { text, .. } => Some(text),
+        _ => None,
+      })
+      .expect("the text is drawn");
+    assert!(check(&drawn), "{cut:?}: drawn as {drawn:?}");
+    assert!(layout.children[0].result.size.width <= 120.0, "{cut:?}: in its room");
+  }
+}
