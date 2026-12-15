@@ -622,7 +622,7 @@ works.
    looping forever and being stopped.
 7. **Generated coverage** (done on 2026-12-15, §17). The dynamic table generated from the builder macro for every modifier and every `ui`
    component; `lurq.d.ts` generated and checked by `tsc --noEmit` on the examples in CI.
-8. **Development comfort.** Hot reload, DevTools names, build-time bytecode for release, a docs page
+8. **Development comfort** (done on 2026-12-15, §18). Hot reload, DevTools names, build-time bytecode for release, a docs page
    (`docs/src/content/docs/javascript.md`).
 9. **Later.** The typed wrapper `lurq_js::component!` (§4.2), signals kept across hot reload, router / query / form
    bindings, overlays and modals, the `lurq-js` runner, the web through the browser's engine.
@@ -1042,4 +1042,56 @@ Built on `feat/js`, 2026-12-15. Ivan, 2026-12-15: Node.js and `tsc` in CI ("Та
 Found while building it: a setter of the same name as a parameter of `new` gave a prop twice (`new` wins); a
 constructor under `#[cfg]` is not one an element is built by; the typings differ by feature (a video's source is
 `media`'s), so the checked-in ones are written with every feature, as CI runs them.
+
+## 18. Stage 8: hot reload, DevTools names, bytecode, the docs page
+
+Built on `feat/js`, 2026-12-15.
+
+- **Hot reload.** `Runtime::hot_reload(true)` watches the module folder: a thread compares the files' times every
+  250 ms and wakes the UI thread with a thread timeout. `lurq_js::reload()` does what a change does:
+  - the app's engine starts anew from the files, each start under an id of its own (`MAIN` stands for whichever runs
+    now), so a handle of the old engine is `Gone`;
+  - what the old engine registered goes (`Registry::remove_engine`);
+  - the modules `load` ran run again, in their order;
+  - every JS component placed from Rust is mounted anew, its state lost. `Js` places a `JsHost` that keys its
+    `JsComponent` by the reload's count, read in its render.
+  
+  Plugins stay. A module that does not compile draws its error in the component's place until it compiles. The
+  examples turn it on in debug builds. Tests: `tests/reload.rs` (new code of a module and of what it imports; a
+  broken module and its fix; the watcher).
+- **DevTools names.** `Component::tag_name(&self) -> Option<Arc<str>>`, asked once a component is created, names it
+  in the tree, DevTools and a lookup by tag in place of its type's name. A JS component says its function's name,
+  `component({ name })`'s, or its export's: `Screen`, `Greeting`, `Counter`, not `JsComponent`.
+- **Bytecode at build time.** `lurq_js::build::modules("ui")` in `build.rs` (feature `compiler`, on in a build
+  dependency) writes `$OUT_DIR/lurq_js_modules.bin`, and tells Cargo to run again when a file changes:
+  - every module of the folder, compiled to QuickJS bytecode (TS, TSX and JSX by oxc first);
+  - each module's line map, so an error is still shown at the `.tsx`'s lines;
+  - every picture, video and sound of the folder, as it is.
+  
+  `Runtime::bundle(lurq_js::include_modules!())` loads it, with no folder and no compiler. QuickJS-ng finds a
+  module's imports as it compiles it, so at build time each import is an empty module, and the imports are found and
+  linked again when the app runs. Bytecode is written in the target's byte order.
+  
+  A bundle starts with which lurq_js and which QuickJS-ng wrote it and its byte order. `Runtime::bundle` panics on
+  any other ("build it again"), because bytecode QuickJS did not write is undefined behaviour. A module given as source
+  wins over the bundle, and the bundle wins over the folder. Plugins never load bytecode. Tests: `tests/bytecode.rs`.
+- **The docs page** `docs/src/content/docs/javascript.md`, in the guides. It covers:
+  - setup and features;
+  - the two forms of a component and `ctx`;
+  - the elements and the design system's components;
+  - what the app gives JS;
+  - plugins;
+  - errors;
+  - TypeScript;
+  - hot reload;
+  - release builds.
+
+Found while building it:
+- `Picture::new` is under `cfg(raster)`, so after the generator skipped such constructors nothing read a `Picture`,
+  and `Avatar.picture` and `Lightbox` were left out with `media` and `canvas` on. A picture is now read as `<Picture>`'s
+  props or its source alone.
+- A Windows checkout turned the checked-in `.d.ts` files into CRLF, so CI found them changed. A `.gitattributes`
+  keeps them LF, and what compares them reads CRLF as the same text.
+
+Still open: the iOS build of QuickJS needs a Mac (§13).
 

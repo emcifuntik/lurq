@@ -11,6 +11,18 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-15
 
+### JavaScript: stage 8 built
+
+- **State.** Built on `feat/js` (PR 378), with nothing released between the stages ("ми не будемо шипити
+  напівготову фічу"). Stage 8 adds:
+  - hot reload, which mounts each JS component anew and drops its state;
+  - JS names in DevTools;
+  - bytecode built in `build.rs`, which only the lurq_js and QuickJS-ng that wrote it load;
+  - the docs page.
+  
+  See [js-bindings.md](js-bindings.md) §18.
+- **Defaults taken.** Hot reload is off unless the app turns it on. The examples turn it on in debug builds.
+
 ### JavaScript: Node.js and tsc in CI
 
 - **Question.** Stage 7 checks the typings of `"lurq"` with `tsc --noEmit` on the examples: that makes Node.js and
