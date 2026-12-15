@@ -24,6 +24,7 @@ pub struct FormSecondaryButtonProps {
   pub on_click: Option<ClickCallback>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl FormPrimaryButtonProps {
   pub fn new(label: impl Into<Arc<str>>) -> Self {
     Self {
@@ -49,6 +50,7 @@ impl FormPrimaryButtonProps {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl FormSecondaryButtonProps {
   pub fn new(label: impl Into<Arc<str>>) -> Self {
     Self {

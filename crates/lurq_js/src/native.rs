@@ -766,6 +766,20 @@ fn app_natives<'js>(ctx: &Ctx<'js>, natives: &Object<'js>) -> rquickjs::Result<(
     ),
   )?;
 
+  #[cfg(feature = "form")]
+  natives.set(
+    "form",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, options: Object<'js>| -> rquickjs::Result<Value<'js>> {
+        let mut given = crate::forms::options(&js, options)?;
+        let form_options = std::mem::replace(&mut given.options, lurq::components::FormOptions::new());
+        let handle = with_creating(&js, "form", |ctx| Ok(ctx.form(form_options)))?;
+        crate::forms::finish(&js, handle, given)
+      },
+    ),
+  )?;
+
   #[cfg(feature = "router")]
   natives.set(
     "router",

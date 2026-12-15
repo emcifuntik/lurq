@@ -115,6 +115,13 @@
     onClickOutside(element: ElementRef, f: (event: MouseEvent) => void): void
     /** A signal of a value kept on the disk under `key` (as JSON), `initial` where none is kept yet. */
     persistent<T>(key: string, initial: T): Signal<T>
+    /** lurq's form, made in create: its defaults, each field's check, what is told its values or its errors. */
+    form(options: {
+      defaults?: Record<string, string | number | boolean | [number, number]>
+      validate?: Record<string, FormCheck>
+      onSubmit?: (values: Record<string, any>) => void
+      onInvalid?: (errors: Record<string, string[]>) => void
+    }): LurqForm
     /** lurq's router of these routes, made in create: draw it with `<Router router={..} />`. */
     router(routes: Route[]): Navigation
     /** The navigation of the router the component is under, or null. */
@@ -140,6 +147,33 @@
         guard?: (route: { path: string; params: Record<string, string> }) => boolean | string | void
       }
     | { fallback: true; component: Component<any> }
+
+  /** A value of Rust's JS carries without reading it: a form's field, a form. */
+  export interface Native<Kind extends string> {
+    readonly kind: Kind
+  }
+
+  /** A field's check: why it is not valid, or nothing. */
+  export type FormCheck = (value: any, values: Record<string, any>) => string | null | undefined | void
+
+  /** lurq's form: what `ctx.form` made, given to `<Form form>`. */
+  export interface LurqForm extends Native<"form"> {
+    text(name: string): Native<"text field">
+    number(name: string): Native<"number field">
+    flag(name: string): Native<"flag field">
+    range(name: string): Native<"range field">
+    values(): Record<string, string | number | boolean | [number, number]>
+    errors(): Record<string, string[]>
+    isDirty(): boolean
+    isTouched(): boolean
+    isSubmitting(): boolean
+    setSubmitting(submitting: boolean): void
+    setError(name: string, message: string): void
+    clearErrors(): void
+    validate(): boolean
+    submit(): void
+    reset(): void
+  }
 
   /** Where a router is, and what moves it. */
   export interface Navigation {

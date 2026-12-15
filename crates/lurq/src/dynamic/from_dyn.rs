@@ -1127,6 +1127,32 @@ impl FromDyn for crate::core::ElementRefMut {
   }
 }
 
+/// A value of Rust's a binding carries (`DynValue::Native`), taken as the `T` lurq made it.
+macro_rules! native_from_dyn {
+  ($($ty:ty => $kind:literal;)*) => {$(
+    impl FromDyn for $ty {
+      const TY: DynType = DynType::Native($kind);
+
+      fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+        let error = arg.error(concat!("a ", $kind, " lurq made"));
+        match arg.value() {
+          DynValue::Native(native) => native.get::<$ty>().cloned().ok_or(error),
+          _ => Err(error),
+        }
+      }
+    }
+  )*};
+}
+
+#[cfg(feature = "form")]
+native_from_dyn! {
+  crate::components::FormHandle => "form";
+  crate::components::Control<String> => "text field";
+  crate::components::Control<f64> => "number field";
+  crate::components::Control<bool> => "flag field";
+  crate::components::Control<(f64, f64)> => "range field";
+}
+
 /// Rich text as its Markdown.
 #[cfg(feature = "markdown")]
 impl FromDyn for crate::components::RichText {

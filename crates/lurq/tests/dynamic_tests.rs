@@ -536,6 +536,8 @@ fn every_element_of_the_design_system_is_built_by_name() {
 fn lurqs_building_blocks_are_built_by_name_from_their_own_setters() {
   let mut report = String::new();
   for (name, built, left, _) in dynamic::building_block_coverage() {
+    // Built: generated, and found by its name.
+    let built = built && dynamic::intrinsic(name).is_some();
     if !built || !left.is_empty() {
       report.push_str(&format!(
         "{name}{}: {}\n",

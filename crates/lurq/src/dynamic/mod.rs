@@ -70,6 +70,40 @@ pub enum DynValue {
   Ref(ElementRef),
   /// What a picture, a video or a sound is read from, as the binding resolved it: a file, bytes, an address.
   Source(crate::resources::Source),
+  /// A value of Rust's a binding holds without reading it, and gives where it is taken: a form's field, a form.
+  Native(NativeValue),
+}
+
+/// A value of Rust's a binding carries from where lurq made it (`ctx.form`) to where lurq takes it (`<Form form>`):
+/// what it is, for a message and the binding's types, and the value.
+#[derive(Clone)]
+pub struct NativeValue {
+  pub kind: &'static str,
+  value: Arc<dyn std::any::Any + Send + Sync>,
+}
+
+impl NativeValue {
+  pub fn new<T: std::any::Any + Send + Sync>(kind: &'static str, value: T) -> Self {
+    Self {
+      kind,
+      value: Arc::new(value),
+    }
+  }
+
+  /// The value, where it is a `T`.
+  pub fn get<T: std::any::Any>(&self) -> Option<&T> {
+    self.value.downcast_ref::<T>()
+  }
+
+  pub fn same(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.value, &other.value)
+  }
+}
+
+impl fmt::Debug for NativeValue {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "Native({})", self.kind)
+  }
 }
 
 /// A lurq signal of one of the kinds a binding shares.
@@ -129,6 +163,7 @@ impl DynValue {
       Self::Signal(signal) => Self::Signal(signal.clone()),
       Self::Ref(element) => Self::Ref(element.clone()),
       Self::Source(source) => Self::Source(source.clone()),
+      Self::Native(value) => Self::Native(value.clone()),
     })
   }
 
@@ -149,6 +184,7 @@ impl DynValue {
       Self::Signal(DynSignal::Value(_)) => "a signal of a value".into(),
       Self::Ref(_) => "an element ref".into(),
       Self::Source(_) => "a source".into(),
+      Self::Native(value) => format!("a {}", value.kind),
     }
   }
 }
@@ -170,6 +206,7 @@ impl fmt::Debug for DynValue {
       Self::Signal(signal) => write!(f, "{signal:?}"),
       Self::Ref(_) => f.write_str("Ref"),
       Self::Source(source) => write!(f, "Source({:x})", source.cache_key()),
+      Self::Native(value) => write!(f, "{value:?}"),
     }
   }
 }
@@ -186,6 +223,7 @@ impl PartialEq for DynValue {
       (Self::Callback(a), Self::Callback(b)) => Arc::ptr_eq(&a.0, &b.0),
       (Self::Signal(a), Self::Signal(b)) => a.id() == b.id(),
       (Self::Source(a), Self::Source(b)) => a.cache_key() == b.cache_key(),
+      (Self::Native(a), Self::Native(b)) => a.same(b),
       _ => false,
     }
   }
@@ -359,6 +397,8 @@ pub enum DynType {
   Key,
   /// Any data, as the binding gives it: a table's row ([`DynData`]).
   Data,
+  /// A value of Rust's of this kind, as lurq gave it ([`NativeValue`]).
+  Native(&'static str),
   /// A value of the kind, or a signal of it the control is bound to.
   Value(ValueKind),
   /// A signal of a value of this type, shared; or a value, which a signal of the component's own starts at.

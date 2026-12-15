@@ -92,6 +92,8 @@ mod elements;
 mod errors;
 #[cfg(feature = "fetch")]
 mod fetch;
+#[cfg(feature = "form")]
+mod forms;
 mod given;
 mod globals;
 mod handles;

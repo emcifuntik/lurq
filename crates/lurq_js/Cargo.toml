@@ -13,7 +13,7 @@ categories = ["gui"]
 publish = false
 
 [features]
-default = ["compiler", "app", "image", "router"]
+default = ["compiler", "app", "image", "router", "form"]
 # `lurq_js::App`: a window whose content is a JS component, for an app in JS alone.
 app = ["lurq/winit", "lurq/wgpu"]
 # TypeScript, TSX and JSX compiled in the process by oxc (needs Rust 1.98). Without it only JavaScript loads.
@@ -24,6 +24,8 @@ fetch = ["dep:ureq", "lurq/http"]
 image = ["lurq/image"]
 # SVG pictures (`<Picture src="logo.svg">`).
 svg = ["lurq/canvas"]
+# lurq's forms from JS: `ctx.form(options)`, `<Form>`, `<FormTextInput field>` and the other inputs.
+form = ["lurq/form"]
 # lurq's router from JS: `ctx.router(routes)`, `<Router>`, `<Outlet>`, `ctx.navigator()`.
 router = ["lurq/router"]
 # Values kept on the disk between runs: `ctx.persistent(key, initial)` (lurq's `persistent_storage`).

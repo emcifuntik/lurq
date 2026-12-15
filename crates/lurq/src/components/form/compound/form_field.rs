@@ -16,6 +16,10 @@ pub struct FormFieldProps<T: SignalValue> {
   pub hint: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder(T = String)]
+#[lurq_macros::dynamic_builder(T = f64)]
+#[lurq_macros::dynamic_builder(T = bool)]
+#[lurq_macros::dynamic_builder(T = (f64, f64))]
 impl<T: SignalValue> FormFieldProps<T> {
   pub fn new(control: Control<T>) -> Self {
     Self {

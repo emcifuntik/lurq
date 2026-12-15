@@ -267,6 +267,8 @@ fn the_lurq_module_exports_every_intrinsic() {
     "Dynamic",
     "ErrorBoundary",
     "Fragment",
+    "Outlet",
+    "Router",
     "component",
     "createContext",
     "register",

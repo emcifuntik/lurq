@@ -932,6 +932,30 @@ pub struct FormData {
   fields: Vec<(String, String)>,
 }
 
+/// What a form submitted: each field's name and value, in order.
+#[cfg(all(feature = "form", feature = "dynamic"))]
+impl crate::dynamic::ToDyn for FormData {
+  const TY: crate::dynamic::DynType = crate::dynamic::DynType::List(&crate::dynamic::DynType::Args(&[
+    crate::dynamic::DynType::String,
+    crate::dynamic::DynType::String,
+  ]));
+
+  fn to_dyn(&self) -> crate::dynamic::DynValue {
+    crate::dynamic::DynValue::Array(
+      self
+        .fields
+        .iter()
+        .map(|(name, value)| {
+          crate::dynamic::DynValue::Array(vec![
+            crate::dynamic::DynValue::string(name.as_str()),
+            crate::dynamic::DynValue::string(value.as_str()),
+          ])
+        })
+        .collect(),
+    )
+  }
+}
+
 #[cfg(feature = "form")]
 impl FormData {
   pub fn new() -> Self {

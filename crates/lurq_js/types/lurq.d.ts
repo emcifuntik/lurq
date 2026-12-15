@@ -83,10 +83,114 @@ declare module "lurq" {
     futureAction<A extends unknown[], T>(f: (...args: A) => Promise<T>): FutureAction<A, T>
     stream<T>(factory: () => AsyncIterable<T>): FutureHandle<T>
     catchErrors(handler: (error: { message: string; stack: string; component: string }) => void): void
+    /** The app's words for `key` in its locale, `{name}` put in from `args`. */
+    t(key: string, args?: Record<string, unknown>): string
+    /** The width class of the window: `"compact"`, `"medium"`, `"expanded"`, or null. */
+    breakpoint(): string | null
+    /** Whether the person asked for less motion. */
+    reducedMotion(): boolean
+    /** What of the window the system's bars and the keyboard cover. */
+    safeArea(): { top: number; right: number; bottom: number; left: number }
+    /** `"light"` or `"dark"`. */
+    appearance(): string
+    /** A color of the theme's palette by its role: `"primary"`, `"muted_foreground"`. */
+    paletteColor(role: string): string
+    /** The window the component is in. */
+    window(): {
+      title(): string | null
+      setTitle(title: string): void
+      close(): void
+      requestClose(): void
+      setMinimized(on: boolean): void
+      setMaximized(on: boolean): void
+      setFullScreen(on: boolean): void
+      copyToClipboard(text: string): void
+    }
+    /** Opens an address in the system's browser; throws where it cannot. */
+    openUrl(url: string): void
+    /** The system's share sheet. */
+    share(share: { url: string; title?: string; text?: string }): void
+    scrollIntoView(element: ElementRef): void
+    scrollToTop(): void
+    historyBack(): void
+    /** Called with a press of the pointer outside `element`; asked in each render. */
+    onClickOutside(element: ElementRef, f: (event: MouseEvent) => void): void
+    /** A signal of a value kept on the disk under `key` (as JSON), `initial` where none is kept yet. */
+    persistent<T>(key: string, initial: T): Signal<T>
+    /** lurq's form, made in create: its defaults, each field's check, what is told its values or its errors. */
+    form(options: {
+      defaults?: Record<string, string | number | boolean | [number, number]>
+      validate?: Record<string, FormCheck>
+      onSubmit?: (values: Record<string, any>) => void
+      onInvalid?: (errors: Record<string, string[]>) => void
+    }): LurqForm
+    /** lurq's router of these routes, made in create: draw it with `<Router router={..} />`. */
+    router(routes: Route[]): Navigation
+    /** The navigation of the router the component is under, or null. */
+    navigator(): Navigation | null
+    /** The path of the route the component is under. */
+    routePath(): string
+    /** The route's parameters: `{ id: "3" }` of `/notes/:id` at `/notes/3`. */
+    routeParams(): Record<string, string>
+    /** The address's query: `{ q: "lurq" }` of `?q=lurq`. */
+    routeQuery(): Record<string, string>
     onMounted(f: () => void): void
     onUnmounted(f: () => void): void
     afterLayout(f: () => void): void
   }
+
+  /** A route of `ctx.router`: a path and its component, layouts' children, a guard; or the fallback. */
+  export type Route =
+    | {
+        path: string
+        component: Component<any>
+        children?: Route[]
+        /** `true` lets the route be, `false` holds it, a path goes there instead. */
+        guard?: (route: { path: string; params: Record<string, string> }) => boolean | string | void
+      }
+    | { fallback: true; component: Component<any> }
+
+  /** A value of Rust's JS carries without reading it: a form's field, a form. */
+  export interface Native<Kind extends string> {
+    readonly kind: Kind
+  }
+
+  /** A field's check: why it is not valid, or nothing. */
+  export type FormCheck = (value: any, values: Record<string, any>) => string | null | undefined | void
+
+  /** lurq's form: what `ctx.form` made, given to `<Form form>`. */
+  export interface LurqForm extends Native<"form"> {
+    text(name: string): Native<"text field">
+    number(name: string): Native<"number field">
+    flag(name: string): Native<"flag field">
+    range(name: string): Native<"range field">
+    values(): Record<string, string | number | boolean | [number, number]>
+    errors(): Record<string, string[]>
+    isDirty(): boolean
+    isTouched(): boolean
+    isSubmitting(): boolean
+    setSubmitting(submitting: boolean): void
+    setError(name: string, message: string): void
+    clearErrors(): void
+    validate(): boolean
+    submit(): void
+    reset(): void
+  }
+
+  /** Where a router is, and what moves it. */
+  export interface Navigation {
+    push(path: string): void
+    replace(path: string): void
+    back(): boolean
+    forward(): boolean
+    canBack(): boolean
+    canForward(): boolean
+  }
+
+  /** Draws the route `router` is at. */
+  export const Router: (props: { router: Navigation }) => LurqElement
+  /** Where a layout's child route is drawn. */
+  export const Outlet: (props: {}) => LurqElement
 
   /** A component: `(ctx, props) => render`, or a function that renders at once. */
   export type Component<P = {}> = (ctx: Ctx<P>, props: P) => Child | ((props: P) => Child)
@@ -649,6 +753,8 @@ declare module "lurq" {
     focusColumn?: number
     /** The node's `button_kind`. */
     buttonKind?: "button" | "submit"
+    /** The node's `name`. */
+    name?: string
     /** The node's `text_wrap`. */
     textWrap?: boolean
     /** The node's `text_overflow`. */
@@ -1561,7 +1667,7 @@ declare module "lurq" {
   export const TimeFieldOptional: (props: TimeFieldOptionalProps) => LurqElement
 
   /** lurq::ui's TimePicker, built from its own setters. */
-  export interface TimePickerProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "offset" | "id" | "focusable"> {
+  export interface TimePickerProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "offset" | "name" | "id" | "focusable"> {
     /** What `TimePicker` needs: its `value`. */
     value?: string | Signal<string>
     /** What the field says while it is empty. */
@@ -1616,6 +1722,8 @@ declare module "lurq" {
     triggerLabel?: string
     /** What the panel, a dialog, is called to what reads the tree: "Choose time" in English. */
     panelLabel?: string
+    /** The name the value has in the form it is in: the field's text is what the form holds. */
+    name?: string
     /** Puts the picker in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this picker over what the theme gives it. */
@@ -1628,7 +1736,7 @@ declare module "lurq" {
   export const TimePicker: (props: TimePickerProps) => LurqElement
 
   /** lurq::ui's TimePickerOptional, built from its own setters. */
-  export interface TimePickerOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "offset" | "id" | "focusable"> {
+  export interface TimePickerOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "offset" | "name" | "id" | "focusable"> {
     /** What `TimePickerOptional` needs: its `value`. */
     value?: (string | null) | Signal<string | null>
     /** What the field says while it is empty. */
@@ -1683,6 +1791,8 @@ declare module "lurq" {
     triggerLabel?: string
     /** What the panel, a dialog, is called to what reads the tree: "Choose time" in English. */
     panelLabel?: string
+    /** The name the value has in the form it is in: the field's text is what the form holds. */
+    name?: string
     /** Puts the picker in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this picker over what the theme gives it. */
@@ -1739,7 +1849,7 @@ declare module "lurq" {
   export const YearPickerOptional: (props: YearPickerOptionalProps) => LurqElement
 
   /** lurq::ui's ColorField, built from its own setters. */
-  export interface ColorFieldProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "id" | "focusable"> {
+  export interface ColorFieldProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "name" | "id" | "focusable"> {
     /** What `ColorField` needs: its `value`. */
     value?: string | Signal<string>
     /** What the box says while it holds no color. */
@@ -1796,7 +1906,7 @@ declare module "lurq" {
   export const ColorField: (props: ColorFieldProps) => LurqElement
 
   /** lurq::ui's ColorFieldOptional, built from its own setters. */
-  export interface ColorFieldOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "id" | "focusable"> {
+  export interface ColorFieldOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "name" | "id" | "focusable"> {
     /** What `ColorFieldOptional` needs: its `value`. */
     value?: (string | null) | Signal<string | null>
     /** What the box says while it holds no color. */
@@ -1931,7 +2041,7 @@ declare module "lurq" {
   export const RatingOptional: (props: RatingOptionalProps) => LurqElement
 
   /** lurq::ui's ShortcutRecorder, built from its own setters. */
-  export interface ShortcutRecorderProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "id" | "focusable"> {
+  export interface ShortcutRecorderProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "name" | "id" | "focusable"> {
     /** What `ShortcutRecorder` needs: its `shortcut`. */
     shortcut?: string | Signal<string>
     /** Called with the value a combination pressed and taken sets, or an emptying, after the signal it is bound to is set. Not for a combination that is already its shortcut, nor when the app sets the signal. A second handler is called after the first. */
@@ -1966,6 +2076,8 @@ declare module "lurq" {
     disabled?: boolean
     /** Whether it is as wide as what holds it, in place of the board's 230. */
     fullWidth?: boolean
+    /** The name its shortcut has in the form it is in, written as `Accelerator` writes it: `Ctrl+Shift+P`. */
+    name?: string
     /** Puts it in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of it over what the theme gives it. */
@@ -1978,7 +2090,7 @@ declare module "lurq" {
   export const ShortcutRecorder: (props: ShortcutRecorderProps) => LurqElement
 
   /** lurq::ui's ShortcutRecorderOptional, built from its own setters. */
-  export interface ShortcutRecorderOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "id" | "focusable"> {
+  export interface ShortcutRecorderOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "name" | "id" | "focusable"> {
     /** What `ShortcutRecorderOptional` needs: its `shortcut`. */
     shortcut?: (string | null) | Signal<string | null>
     /** Called with the value a combination pressed and taken sets, or an emptying, after the signal it is bound to is set. Not for a combination that is already its shortcut, nor when the app sets the signal. A second handler is called after the first. */
@@ -2013,6 +2125,8 @@ declare module "lurq" {
     disabled?: boolean
     /** Whether it is as wide as what holds it, in place of the board's 230. */
     fullWidth?: boolean
+    /** The name its shortcut has in the form it is in, written as `Accelerator` writes it: `Ctrl+Shift+P`. */
+    name?: string
     /** Puts it in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of it over what the theme gives it. */
@@ -2115,7 +2229,7 @@ declare module "lurq" {
   export const TreeViewMultiple: (props: TreeViewMultipleProps) => LurqElement
 
   /** lurq::ui's TreeSelect, built from its own setters. */
-  export interface TreeSelectProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "id" | "focusable"> {
+  export interface TreeSelectProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "name" | "id" | "focusable"> {
     /** What `TreeSelect` needs: its `value`. */
     value?: (string | number | boolean | null) | Signal<string | number | boolean | null>
     /** What `TreeSelect` needs: its `items`. */
@@ -2180,6 +2294,8 @@ declare module "lurq" {
     onOpenChange?: (value0: boolean) => any
     /** Called after a person closed the panel by Escape or a press outside it: not by a choice, nor a press of the trigger. */
     onDismiss?: () => any
+    /** The name the select's value has in the form it is in: what the trigger says. */
+    name?: string
     /** Puts the select in a state the theme's recipe names (`TreeSelectState`), or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this select over what the theme gives it. */
@@ -2192,7 +2308,7 @@ declare module "lurq" {
   export const TreeSelect: (props: TreeSelectProps) => LurqElement
 
   /** lurq::ui's TreeSelectOptional, built from its own setters. */
-  export interface TreeSelectOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "id" | "focusable"> {
+  export interface TreeSelectOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "name" | "id" | "focusable"> {
     /** What `TreeSelectOptional` needs: its `value`. */
     value?: (string | number | boolean | null) | Signal<string | number | boolean | null>
     /** What `TreeSelectOptional` needs: its `items`. */
@@ -2257,6 +2373,8 @@ declare module "lurq" {
     onOpenChange?: (value0: boolean) => any
     /** Called after a person closed the panel by Escape or a press outside it: not by a choice, nor a press of the trigger. */
     onDismiss?: () => any
+    /** The name the select's value has in the form it is in: what the trigger says. */
+    name?: string
     /** Puts the select in a state the theme's recipe names (`TreeSelectState`), or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this select over what the theme gives it. */
@@ -2269,7 +2387,7 @@ declare module "lurq" {
   export const TreeSelectOptional: (props: TreeSelectOptionalProps) => LurqElement
 
   /** lurq::ui's TreeSelectMultiple, built from its own setters. */
-  export interface TreeSelectMultipleProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "id" | "focusable"> {
+  export interface TreeSelectMultipleProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "name" | "id" | "focusable"> {
     /** What `TreeSelectMultiple` needs: its `values`. */
     values?: ((string | number | boolean | null) | (string | number | boolean | null)[]) | Signal<(string | number | boolean | null) | (string | number | boolean | null)[]>
     /** What `TreeSelectMultiple` needs: its `items`. */
@@ -2334,6 +2452,8 @@ declare module "lurq" {
     onOpenChange?: (value0: boolean) => any
     /** Called after a person closed the panel by Escape or a press outside it: not by a choice, nor a press of the trigger. */
     onDismiss?: () => any
+    /** The name the select's value has in the form it is in: what the trigger says. */
+    name?: string
     /** Puts the select in a state the theme's recipe names (`TreeSelectState`), or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this select over what the theme gives it. */
@@ -2346,7 +2466,7 @@ declare module "lurq" {
   export const TreeSelectMultiple: (props: TreeSelectMultipleProps) => LurqElement
 
   /** lurq::ui's Cascader, built from its own setters. */
-  export interface CascaderProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "id" | "focusable"> {
+  export interface CascaderProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "name" | "id" | "focusable"> {
     /** What `Cascader` needs: its `value`. */
     value?: (string | number | boolean | null) | Signal<string | number | boolean | null>
     /** What `Cascader` needs: its `items`. */
@@ -2409,6 +2529,8 @@ declare module "lurq" {
     onOpenChange?: (value0: boolean) => any
     /** Called after a person closed the panel by Escape or a press outside it: not by a choice, nor a press of the trigger. */
     onDismiss?: () => any
+    /** The name the cascader's value has in the form it is in: what the trigger says. */
+    name?: string
     /** Puts the cascader in a state the theme's recipe names (`CascaderState`), or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this cascader over what the theme gives it. */
@@ -2421,7 +2543,7 @@ declare module "lurq" {
   export const Cascader: (props: CascaderProps) => LurqElement
 
   /** lurq::ui's CascaderOptional, built from its own setters. */
-  export interface CascaderOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "id" | "focusable"> {
+  export interface CascaderOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "offset" | "name" | "id" | "focusable"> {
     /** What `CascaderOptional` needs: its `value`. */
     value?: (string | number | boolean | null) | Signal<string | number | boolean | null>
     /** What `CascaderOptional` needs: its `items`. */
@@ -2484,6 +2606,8 @@ declare module "lurq" {
     onOpenChange?: (value0: boolean) => any
     /** Called after a person closed the panel by Escape or a press outside it: not by a choice, nor a press of the trigger. */
     onDismiss?: () => any
+    /** The name the cascader's value has in the form it is in: what the trigger says. */
+    name?: string
     /** Puts the cascader in a state the theme's recipe names (`CascaderState`), or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this cascader over what the theme gives it. */
@@ -3091,7 +3215,7 @@ declare module "lurq" {
   export const ToggleGroupMultiple: (props: ToggleGroupMultipleProps) => LurqElement
 
   /** lurq::ui's Combobox, built from its own setters. */
-  export interface ComboboxProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "id" | "focusable"> {
+  export interface ComboboxProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "name" | "id" | "focusable"> {
     /** What `Combobox` needs: its `value`. */
     value?: (string | number | boolean | null) | Signal<string | number | boolean | null>
     /** What `Combobox` needs: its `options`. */
@@ -3138,6 +3262,8 @@ declare module "lurq" {
     query?: string | Signal<string>
     /** Puts the combobox in a state the theme's recipe names, or takes it out. `state(ComboboxState::Open, true)` draws the box as it is while the list is open, with the list closed: for a gallery or a test. */
     state?: [string, boolean]
+    /** The name the combobox's value has in the form it is in: the label of the chosen option. */
+    name?: string
     /** Styles one part of this combobox over what the theme gives it. */
     style?: [string, PartStyleOptions]
     /** The id of the combobox's node: the box the list opens under. Its input has the id with `-input` after it. */
@@ -3148,7 +3274,7 @@ declare module "lurq" {
   export const Combobox: (props: ComboboxProps) => LurqElement
 
   /** lurq::ui's ComboboxOptional, built from its own setters. */
-  export interface ComboboxOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "id" | "focusable"> {
+  export interface ComboboxOptionalProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "name" | "id" | "focusable"> {
     /** What `ComboboxOptional` needs: its `value`. */
     value?: (string | number | boolean | null) | Signal<string | number | boolean | null>
     /** What `ComboboxOptional` needs: its `options`. */
@@ -3195,6 +3321,8 @@ declare module "lurq" {
     query?: string | Signal<string>
     /** Puts the combobox in a state the theme's recipe names, or takes it out. `state(ComboboxState::Open, true)` draws the box as it is while the list is open, with the list closed: for a gallery or a test. */
     state?: [string, boolean]
+    /** The name the combobox's value has in the form it is in: the label of the chosen option. */
+    name?: string
     /** Styles one part of this combobox over what the theme gives it. */
     style?: [string, PartStyleOptions]
     /** The id of the combobox's node: the box the list opens under. Its input has the id with `-input` after it. */
@@ -3205,7 +3333,7 @@ declare module "lurq" {
   export const ComboboxOptional: (props: ComboboxOptionalProps) => LurqElement
 
   /** lurq::ui's MultiSelect, built from its own setters. */
-  export interface MultiSelectProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "id" | "focusable"> {
+  export interface MultiSelectProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "name" | "id" | "focusable"> {
     /** What `MultiSelect` needs: its `value`. */
     value?: ((string | number | boolean | null) | (string | number | boolean | null)[]) | Signal<(string | number | boolean | null) | (string | number | boolean | null)[]>
     /** What `MultiSelect` needs: its `options`. */
@@ -3250,6 +3378,8 @@ declare module "lurq" {
     query?: string | Signal<string>
     /** Puts the multi select in a state the theme's recipe names (`MultiSelectState`), or takes it out. */
     state?: [string, boolean]
+    /** The name the multi select's value has in the form it is in. */
+    name?: string
     /** Styles one part of this multi select over what the theme gives it. */
     style?: [string, PartStyleOptions]
     /** The id of the multi select's node: the box the list opens under. Its input has the id with `-input` after it. */
@@ -3856,7 +3986,7 @@ declare module "lurq" {
   export const AudioQueue: (props: AudioQueueProps) => LurqElement
 
   /** lurq::ui's Avatar, built from its own setters. */
-  export interface AvatarProps extends Omit<Modifiers, "size" | "presence" | "id"> {
+  export interface AvatarProps extends Omit<Modifiers, "name" | "size" | "presence" | "id"> {
     /** What `Avatar` needs: its `name`. */
     name?: string
     /** The letters the face shows, in place of the initials it takes from the name: the app's own way of making them ("Ada Lovelace" as "AL" where the first two words give them, a project's one letter). The name stays what tooling that reads the tree calls the avatar. Empty letters show the icon of a person, as a name with no letters does. */
@@ -5420,7 +5550,7 @@ declare module "lurq" {
   export const HoverCard: (props: HoverCardProps) => LurqElement
 
   /** lurq::ui's Icon, built from its own setters. */
-  export interface IconProps extends Omit<Modifiers, "size" | "id"> {
+  export interface IconProps extends Omit<Modifiers, "name" | "size" | "id"> {
     /** What `Icon` needs: its `name`. */
     name?: string
     /** Whether the icon is the one it is named in either direction: an arrow that points at a side of the screen (a panel docked at the left, a key of the keyboard), and not along a line. It is not unless told. */
@@ -5489,7 +5619,7 @@ declare module "lurq" {
   export const InlineCode: (props: InlineCodeProps) => LurqElement
 
   /** lurq::ui's InputGroup, built from its own setters. */
-  export interface InputGroupProps extends Omit<Modifiers, "size" | "disabled" | "id" | "onInput"> {
+  export interface InputGroupProps extends Omit<Modifiers, "size" | "disabled" | "name" | "id" | "onInput"> {
     /** What `InputGroup` needs: its `input`. */
     input?: InputOptions
     /** What stands before the input, after what stands there already: a text with `.leading("https://")`. */
@@ -5510,6 +5640,8 @@ declare module "lurq" {
     readOnly?: boolean
     /** What the input is called, to what reads the tree. A field gives it its label. */
     label?: string
+    /** The name the input's value has in the form it is in. */
+    name?: string
     /** Whether the group is as wide as what holds it, in place of the design's 280. */
     fullWidth?: boolean
     /** Puts the group in a state the theme's recipe names, or takes it out. */
@@ -5526,7 +5658,7 @@ declare module "lurq" {
   export const InputGroup: (props: InputGroupProps) => LurqElement
 
   /** lurq::ui's InputOtp, built from its own setters. */
-  export interface InputOtpProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
+  export interface InputOtpProps extends Omit<Modifiers, "size" | "disabled" | "name" | "id" | "focusable"> {
     /** What `InputOtp` needs: its `value`. */
     value?: string | Signal<string>
     /** How many characters the code has: a cell for each. At least one. */
@@ -5559,6 +5691,8 @@ declare module "lurq" {
     label?: string
     /** Puts the code in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
+    /** The name the code has in the form it is in: its value is the whole code. */
+    name?: string
     /** Styles one part of this code over what the theme gives it. */
     style?: [string, PartStyleOptions]
     /** The id of the input under the cells: what is typed in and focused. */
@@ -6003,7 +6137,7 @@ declare module "lurq" {
   export const MediaVolume: (props: MediaVolumeProps) => LurqElement
 
   /** lurq::ui's Mentions, built from its own setters. */
-  export interface MentionsProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "id" | "focusable"> {
+  export interface MentionsProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "name" | "id" | "focusable"> {
     /** What `Mentions` needs: its `value`. */
     value?: string | Signal<string>
     /** What `Mentions` needs: its `controller`. */
@@ -6036,6 +6170,8 @@ declare module "lurq" {
     label?: string
     /** Called before an edit is made, with what the field will hold; a handler may refuse it. Choosing an offer is an edit too. */
     onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** The name the field's value has in the form it is in. */
+    name?: string
     /** Puts the field in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this field over what the theme gives it. */
@@ -6297,7 +6433,7 @@ declare module "lurq" {
   export const Navbar: (props: NavbarProps) => LurqElement
 
   /** lurq::ui's NavbarBrand, built from its own setters. */
-  export interface NavbarBrandProps extends Omit<Modifiers, "id" | "focusable"> {
+  export interface NavbarBrandProps extends Omit<Modifiers, "name" | "id" | "focusable"> {
     /** What `NavbarBrand` needs: its `name`. */
     name?: string
     /** An icon of the theme's set as its mark. */
@@ -6453,7 +6589,7 @@ declare module "lurq" {
   export const NotificationCenter: (props: NotificationCenterProps) => LurqElement
 
   /** lurq::ui's NumberInput, built from its own setters. */
-  export interface NumberInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onBlur" | "id" | "focusable"> {
+  export interface NumberInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onBlur" | "name" | "id" | "focusable"> {
     /** What `NumberInput` needs: its `value`. */
     value?: number | Signal<number>
     /** The least value. None where it is not given: Home then moves the caret, and a minus can be typed. */
@@ -6498,6 +6634,8 @@ declare module "lurq" {
     decreaseLabel?: string
     /** Puts the input in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
+    /** The name the input's text has in the form it is in. A form's number (`FormHandle::number`) bound with `NumberInput::new` holds its value. */
+    name?: string
     /** Styles one part of this input over what the theme gives it. */
     style?: [string, PartStyleOptions]
     /** The id of the control: what is typed in and focused. */
@@ -6626,7 +6764,7 @@ declare module "lurq" {
   export const PanelHeader: (props: PanelHeaderProps) => LurqElement
 
   /** lurq::ui's PasswordInput, built from its own setters. */
-  export interface PasswordInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "id" | "focusable"> {
+  export interface PasswordInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "name" | "id" | "focusable"> {
     /** What `PasswordInput` needs: its `value`. */
     value?: string | Signal<string>
     /** What the input says while it is empty. */
@@ -6669,6 +6807,8 @@ declare module "lurq" {
     fullWidth?: boolean
     /** Called before an edit is made, with what the input will hold: a handler may refuse it. */
     onInput?: (value0: { oldValue?: string; newValue?: string }) => any
+    /** The name the password has in the form it is in. */
+    name?: string
     /** Puts the password input in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this password input over what the theme gives it. The box is styled with `input_rules`. */
@@ -6683,7 +6823,7 @@ declare module "lurq" {
   export const PasswordInput: (props: PasswordInputProps) => LurqElement
 
   /** lurq::ui's PathField, built from its own setters. */
-  export interface PathFieldProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "id" | "focusable"> {
+  export interface PathFieldProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "name" | "id" | "focusable"> {
     /** What `PathField` needs: its `value`. */
     value?: string | Signal<string>
     /** What the path is the path of: what the system's dialog chooses when the button of a mounted field opens it, and what the field takes of what is dropped on it (a folder, or a file). Without it the button opens nothing: it tells `on_browse`, and what is dropped is taken whatever it is. */
@@ -6722,6 +6862,8 @@ declare module "lurq" {
     onInput?: (value0: { oldValue?: string; newValue?: string }) => any
     /** Called with the path when Enter is pressed in the field: a path typed, to go to. */
     onSubmit?: (value0: string) => any
+    /** The name the path has in the form it is in. */
+    name?: string
     /** Puts the path field in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this path field over what the theme gives it. */
@@ -6734,7 +6876,7 @@ declare module "lurq" {
   export const PathField: (props: PathFieldProps) => LurqElement
 
   /** lurq::ui's Persona, built from its own setters. */
-  export interface PersonaProps extends Omit<Modifiers, "presence" | "size" | "id"> {
+  export interface PersonaProps extends Omit<Modifiers, "name" | "presence" | "size" | "id"> {
     /** What `Persona` needs: its `name`. */
     name?: string
     /** The line under the name, in the muted color: "Available · Kyiv". */
@@ -7157,7 +7299,7 @@ declare module "lurq" {
   export const Reveal: (props: RevealProps) => LurqElement
 
   /** lurq::ui's RichTextEditor, built from its own setters. */
-  export interface RichTextEditorProps extends Omit<Modifiers, "placeholder" | "disabled" | "id" | "focusable"> {
+  export interface RichTextEditorProps extends Omit<Modifiers, "placeholder" | "disabled" | "name" | "id" | "focusable"> {
     /** What `RichTextEditor` needs: its `value`. */
     value?: string | Signal<string>
     /** Called with the document after each change a person makes: typing, a tool, a key, undo. Not when the app sets the signal. Bound, the signal is set first. A second handler is called after the first. */
@@ -7226,6 +7368,8 @@ declare module "lurq" {
     headingText?: (value0: number) => any
     /** What the footer says of the count of words, told the count: "18 words" by default. */
     countText?: (value0: number) => any
+    /** The name the document has in the form the editor is in: its value there is the document as Markdown. */
+    name?: string
     /** Puts the editor in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this editor over what the theme gives it. */
@@ -7307,7 +7451,7 @@ declare module "lurq" {
   export const ScrollArea: (props: ScrollAreaProps) => LurqElement
 
   /** lurq::ui's SearchField, built from its own setters. */
-  export interface SearchFieldProps extends Omit<Modifiers, "placeholder" | "refElement" | "onInput" | "size" | "disabled" | "id" | "focusable"> {
+  export interface SearchFieldProps extends Omit<Modifiers, "placeholder" | "refElement" | "onInput" | "size" | "disabled" | "name" | "id" | "focusable"> {
     /** What `SearchField` needs: its `value`. */
     value?: string | Signal<string>
     /** What the field says while it is empty. */
@@ -7342,6 +7486,8 @@ declare module "lurq" {
     label?: string
     /** Whether the field is as wide as what holds it, in place of the design's 280. */
     fullWidth?: boolean
+    /** The name the query has in the form it is in. */
+    name?: string
     /** Puts the search field in a state the theme's recipe names, or takes it out. */
     state?: [string, boolean]
     /** Styles one part of this search field over what the theme gives it. */
@@ -8020,7 +8166,7 @@ declare module "lurq" {
   export const TeachingTip: (props: TeachingTipProps) => LurqElement
 
   /** lurq::ui's Textarea, built from its own setters. */
-  export interface TextareaProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "onBlur" | "id" | "focusable"> {
+  export interface TextareaProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "onBlur" | "name" | "id" | "focusable"> {
     /** What `Textarea` needs: its `value`. */
     value?: string | Signal<string>
     /** Wavy lines in the destructive color under ranges of what it holds, bytes of its text: what a spelling checker of the app's marks. */
@@ -8053,6 +8199,8 @@ declare module "lurq" {
     onInput?: (value0: { oldValue?: string; newValue?: string }) => any
     /** Called with what the textarea holds when the focus leaves it: by Tab, by a press elsewhere, or by the app. Where a form checks a value as the person leaves the field. A second handler is called after the first. */
     onBlur?: (value0: string) => any
+    /** The name the textarea's value has in the form it is in. */
+    name?: string
     /** Styles one part of this textarea over what the theme gives it. */
     style?: [string, PartStyleOptions]
     /** The id of the box: what is typed into. */
@@ -8176,7 +8324,7 @@ declare module "lurq" {
   export const Toggletip: (props: ToggletipProps) => LurqElement
 
   /** lurq::ui's TokenInput, built from its own setters. */
-  export interface TokenInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "onBlur" | "id" | "focusable"> {
+  export interface TokenInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "onBlur" | "name" | "id" | "focusable"> {
     /** What `TokenInput` needs: its `value`. */
     value?: string | Signal<string>
     /** The characters that make an item of the draft as Enter does, in place of the comma: of a list (`TokenInput::list`). An item cannot hold one of them; with none, only Enter makes an item. */
@@ -8221,6 +8369,8 @@ declare module "lurq" {
     onInput?: (value0: { oldValue?: string; newValue?: string }) => any
     /** Called when the focus leaves the input, by Tab, by a press elsewhere or by the app, with what is typed in it: the text it holds, or of a list the draft, after `TokenInput::commit_on_blur` made an item of it. Where a form checks what was typed as the person leaves the field; the list is the app's signal. A second handler is called after the first. */
     onBlur?: (value0: string) => any
+    /** The name the input's value has in the form it is in. */
+    name?: string
     /** Styles one part of this input over what the theme gives it. */
     style?: [string, PartStyleOptions]
     /** The id of the control: what is typed in and focused. */
@@ -8498,6 +8648,395 @@ declare module "lurq" {
   }
   export const WindowChrome: (props: WindowChromeProps) => LurqElement
 
+  /** lurq::ui's Grid, built from its own setters. */
+  export interface GridProps extends Omit<Modifiers, "alignItems"> {
+    /** Its `with_children`. */
+    withChildren?: Child | Child[]
+    /** The columns, from the left. An item placed past the last of them adds columns as wide as their content. */
+    columns?: Length | Length[]
+    /** The rows, from the top. The rows the items need past the last of them are as tall as their content. */
+    rows?: Length | Length[]
+    /** The gap between columns and between rows: logical pixels or a `SpacingSize` role. */
+    gap?: Length
+    /** Its `column_gap`. */
+    columnGap?: Length
+    /** Its `row_gap`. */
+    rowGap?: Length
+    /** How an item sits in its cell from top to bottom. `Alignment::Stretch`, the default, makes it as tall as the cell. */
+    alignItems?: "start" | "center" | "end" | "stretch"
+    /** How an item sits in its cell from side to side. `Alignment::Stretch`, the default, makes it as wide as the cell. */
+    justifyItems?: "start" | "center" | "end" | "stretch"
+    children?: Child
+  }
+  export const Grid: (props: GridProps) => LurqElement
+
+  /** lurq::ui's Pager, built from its own setters. */
+  export interface PagerProps extends Omit<Modifiers, "width" | "height" | "id"> {
+    /** What `Pager` needs: its `count`. */
+    count?: number
+    /** What `Pager` needs: its `page`. */
+    page?: (value0: number) => any
+    /** The page it is at, held by the app: the pager shows the page `index` says and goes there when it changes (over a few frames to a page that is built, at once to one further away), and sets it to the page a person brought it to, once it is at rest there. A pager given none starts at its first page and keeps where it is itself. */
+    index?: number | Signal<number>
+    /** Called with the page a person brought the pager to (a finger, a wheel, a key), once it is at rest there and after its `index` was set. Not called for a page the app set itself. Each call adds a handler. */
+    onIndexChange?: (value0: number) => any
+    /** Pages one under another, which is what it does unless told. */
+    vertical?: boolean
+    /** Pages one beside another. */
+    horizontal?: boolean
+    /** How many pages are built on each side of the one shown: 1 unless told, and never none, since the page a finger drags in must be there. More keeps what is further away alive at the cost of what it holds. */
+    beside?: number
+    /** Whether the keys turn it: they do unless told. */
+    keys?: boolean
+    /** How wide it is: all of its room unless told. */
+    width?: Length
+    /** How high it is: all of its room unless told. */
+    height?: Length
+    /** The id of its box. The list the pages scroll in is `{id}-pages`, and a page `{id}-page-{index}`. */
+    id?: string
+  }
+  export const Pager: (props: PagerProps) => LurqElement
+
+  /** lurq::ui's Popup, built from its own setters. */
+  export interface PopupProps extends Omit<Modifiers, "offset" | "hitTest"> {
+    /** What `Popup` needs: its `anchor`. */
+    anchor?: ElementRef
+    /** What `Popup` needs: its `content`. */
+    content?: Child
+    /** Its `open`. */
+    open?: boolean | Signal<boolean>
+    /** Its `open_signal`. */
+    openSignal?: boolean | Signal<boolean>
+    /** Its `open_when`. */
+    openWhen?: boolean
+    /** Its `placement`. */
+    placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
+    /** Its `offset`. */
+    offset?: [number, number]
+    /** Its `match_anchor_width`. */
+    matchAnchorWidth?: boolean
+    /** Keeps the popup inside the box of `element` besides the window: see `Overlay::within`. */
+    within?: ElementRef
+    /** Keeps the popup inside the box of `element` less an inset on each side, top, right, bottom and left: see `Overlay::within_inset`. */
+    withinInset?: [ElementRef, number, number, number, number]
+    /** Places the popup by the box of `element` in place of its anchor's: see `Overlay::placed_by`. */
+    placedBy?: ElementRef
+    /** Keeps the popup clear of the box of `element` on the side it opens on: see `Overlay::clear_of`. */
+    clearOf?: ElementRef
+    /** Its `collision`. */
+    collision?: "none" | "clamp" | "flip" | "flipThenClamp"
+    /** Its `hit_test`. */
+    hitTest?: "auto" | "none" | "contentOnly"
+    /** Its `dismiss_on_outside_click`. */
+    dismissOnOutsideClick?: boolean
+    /** Whether the press that closes the popup also reaches the element under the pointer. Defaults to `OutsidePress::Consume`: the press only closes it. */
+    outsidePress?: "consume" | "passThrough"
+    /** Whether the keyboard focus goes into the popup as it opens and back as it closes, and Tab goes through it right after its anchor: see `Overlay::takes_focus`. Off by default. */
+    takesFocus?: boolean
+    /** Whether Tab goes through the popup right after its anchor while the focus stays where it is as it opens: see `Overlay::tab_after_anchor`. Off by default. */
+    tabAfterAnchor?: boolean
+    /** Whether Tab stays in the popup while the focus is in it, going round from its last element to its first: see `Overlay::traps_tab`. Off by default. */
+    trapsTab?: boolean
+    /** Its `dismiss_on_escape`. */
+    dismissOnEscape?: boolean
+    /** What runs after a press outside the popup or Escape closed it: see `Overlay::on_dismiss`. */
+    onDismiss?: () => any
+    /** A point of the window, in logical pixels, that the popup stands at in place of its anchor, kept inside the window: see `Overlay::at`. A context menu's. */
+    at?: [number, number] | null
+    /** Whether the anchor is this popup's trigger, which a left press opens. While another dropdown is open, a press on a trigger closes it and goes on to the trigger, so one press switches dropdowns. Defaults to `true`; set `false` when a left press on the anchor does something else, as for a context menu or an autocomplete list. */
+    switchOnAnchorPress?: boolean
+    children?: string | number | (string | number)[]
+  }
+  export const Popup: (props: PopupProps) => LurqElement
+
+  /** lurq's Draggable: its child moved by a drag, told its start, its moves and its end. */
+  export interface DraggableProps extends Omit<Modifiers, "onDragStart" | "onDragMove" | "onDragEnd" | "startDragButtons"> {
+    /** Its `on_drag_start`. */
+    onDragStart?: (value0: { x?: number; y?: number; startX?: number; startY?: number; deltaX?: number; deltaY?: number; totalDeltaX?: number; totalDeltaY?: number; outsideWindow?: boolean }) => any
+    /** Its `on_drag_move`. */
+    onDragMove?: (value0: { x?: number; y?: number; startX?: number; startY?: number; deltaX?: number; deltaY?: number; totalDeltaX?: number; totalDeltaY?: number; outsideWindow?: boolean }) => any
+    /** Its `on_drag_end`. */
+    onDragEnd?: (value0: { x?: number; y?: number; startX?: number; startY?: number; deltaX?: number; deltaY?: number; totalDeltaX?: number; totalDeltaY?: number; outsideWindow?: boolean }) => any
+    /** Its `start_drag_buttons`. */
+    startDragButtons?: string | string[]
+    /** Its `drop_miss_behavior`. */
+    dropMissBehavior?: "keepPosition" | "revertToDragStart"
+    /** Its `override_policy`. */
+    overridePolicy?: "keep" | "clear"
+    /** Its `movement`. */
+    movement?: "automatic" | "manual"
+    /** Its `element_ref`. */
+    elementRef?: ElementRef
+    /** Its `follower`. */
+    follower?: ElementRef
+    /** Its `followers`. */
+    followers?: ElementRef | ElementRef[]
+    /** Its `payload`. */
+    payload?: any
+    children?: Child
+  }
+  export const Draggable: (props: DraggableProps) => LurqElement
+
+  /** lurq's DragContainer: the bounds its draggable children are kept in. */
+  export interface DragContainerProps extends Modifiers {
+    /** Its `bounds`. */
+    bounds?: "none" | "selfBounds"
+    children?: Child
+  }
+  export const DragContainer: (props: DragContainerProps) => LurqElement
+
+  /** lurq's ActivityIndicator: a spinner of the platform's look. */
+  export interface ActivityIndicatorProps extends Omit<Modifiers, "size"> {
+    /** Its `size`. */
+    size?: number
+    /** Its `color`. */
+    color?: string
+    /** Its `animating`. */
+    animating?: boolean
+  }
+  export const ActivityIndicator: (props: ActivityIndicatorProps) => LurqElement
+
+  /** lurq's PullToRefresh: its list refreshed by a pull past its top. */
+  export interface PullToRefreshProps extends Modifiers {
+    /** What `PullToRefreshProps` needs: its `refreshing`. */
+    refreshing?: boolean | Signal<boolean>
+    /** What is called when the list asks for a refresh, after `refreshing` is set. */
+    onRefresh?: () => any
+    /** How far under the list's top its content starts: a bar the list goes on under. The spinner stands under it. */
+    top?: number
+    /** Its `style`. */
+    style?: PullToRefreshStyleOptions
+    children?: Child
+  }
+  export const PullToRefresh: (props: PullToRefreshProps) => LurqElement
+
+  /** lurq's SwipeRow: its content swiped aside to show its actions. */
+  export interface SwipeRowProps extends Modifiers {
+    /** The actions shown at the row's trailing edge, the first of them at the edge: the one a swipe all the way does. */
+    trailing?: SwipeActionOptions | SwipeActionOptions[]
+    /** The actions shown at the row's leading edge, the first of them at the edge. */
+    leading?: SwipeActionOptions | SwipeActionOptions[]
+    /** Its `style`. */
+    style?: { actionWidth?: number; titleSize?: number; fullSwipe?: number; throw?: number; duration?: number; haptic?: boolean }
+    /** Which side of the row is open, to read and to set: 0 for neither, -1 for the trailing actions and 1 for the leading ones. A list that lets one row be open at a time closes the others with it. */
+    open?: number | Signal<number>
+    children?: Child
+  }
+  export const SwipeRow: (props: SwipeRowProps) => LurqElement
+
+  /** lurq's ZoomScroll: its content zoomed by a pinch, a wheel or a double tap, and scrolled. */
+  export interface ZoomScrollProps extends Omit<Modifiers, "width" | "height" | "range"> {
+    /** What `ZoomScrollProps` needs: its `width`. */
+    width?: number
+    /** What `ZoomScrollProps` needs: its `height`. */
+    height?: number
+    /** The smallest and the largest scale a pinch goes to: 1 and 4 unless set. A photo larger than the screen has a smallest scale below 1, the one it fits at. */
+    range?: [number, number]
+    /** The scale a double tap goes to from the smallest, as a share of the smallest: 2 unless set. `None` leaves a double tap to the content. */
+    doubleTap?: number | null
+    /** A mouse's wheel brings the content closer and further about the pointer, by `step` at a notch (1.5: half as large again), in place of scrolling it: how a photo or a map is looked at with a mouse. Away from the hand is closer, toward it further. Without it the wheel scrolls the content, as in any list, and zooms with Ctrl held (by 1.5 at a notch). A touchpad's two fingers scroll the content either way; Ctrl and them, or their pinch, zoom by `step` for the travel of a notch. */
+    wheelZoom?: number
+    /** A press held and moved carries the content with it, as a finger does: for a mouse, which scrolls no list by dragging it. */
+    dragPan?: boolean
+    /** Whether the scroll bars show where the content is larger than the view: they do unless told. A viewer that pans by a drag and by the keys, over a picture's black, shows none. */
+    scrollbars?: boolean
+    /** The scale the content is shown at, to read and to set. A scale set from outside (a button, a key) keeps the middle of the view where it is. */
+    zoom?: number | Signal<number>
+    children?: Child
+  }
+  export const ZoomScroll: (props: ZoomScrollProps) => LurqElement
+
+  /** lurq's Markdown: a document of Markdown, drawn. */
+  export interface MarkdownProps extends Omit<Modifiers, "selectable" | "width"> {
+    /** What `MarkdownProps` needs: its `source`. */
+    source?: string
+    /** Puts the document in a state the theme's `RichTextEditor` recipe names, or takes it out. A document is drawn from the parts of that recipe, as an editor that is read only is: one in the same states looks the same. */
+    state?: [string, boolean]
+    /** Styles one part of the `RichTextEditor` recipe for this document, over what the theme gives it (`RichTextEditorPart`): a heading, a list, a quote, a table. */
+    partStyle?: [string, PartStyleOptions]
+    /** Reads `[target]` and `[target|words]` as wiki links: links to `target`, which show their words, or where they have none the title `title` gives the target, else the target itself. A press follows one as it does any link: `on_link_select` and `on_link_activate` are told it, its `destination` the target, and without them a target that is a path of the app (`/slug`) navigates the router. Without this `[target]` is text. */
+    wikiLinks?: (value0: string) => any
+    /** Gives each of the document's code blocks what a `CodeBlock` has, as the block lurq builds is given to `blocks` with its code and its language, and what it returns is drawn: a fold after 8 lines and a bar that says how many lines it has, a state of the theme's recipe, a scroll part of its own. */
+    codeBlocks?: (value0: {  }, value1: { code?: string; language?: string }) => any
+    /** Called when a person checks or unchecks a task (`-  `, `- x`), with the task's index among the document's tasks, from 0, and whether it is checked now. The source is the app's: it writes the change into it. Without it a task's box is read only: it says whether the task is done, takes neither the pointer nor the focus, and is in the checkbox's disabled look. It is also in the checkbox's state `read_only`, which a theme's rules for `Checkbox` can draw apart from a disabled checkbox's, as `recipe.when(Selector::new().state("read_only"), CheckboxPart::Root, |s| s.opacity(1.0))`. */
+    onTaskChange?: (value0: number, value1: boolean) => any
+    /** Its `style`. */
+    style?: { fontFamily?: string; fontSize?: number; lineHeight?: number; weight?: number; style?: "normal" | "italic"; textAlign?: "start" | "left" | "center" | "right" | "justified" | "end"; letterSpacing?: number; color?: string; shadow?: { offsetX?: number; offsetY?: number; blurRadius?: number; color?: string }; underline?: { color?: string; thickness?: number; offset?: number }; strikethrough?: { color?: string; thickness?: number }; case?: "asWritten" | "upper" | "lower" }
+    /** Fills behind ranges of the document's words, such as the matches of a search: one per laid-out line a range covers, each in its own color, under the glyphs and under a selection. Ranges are in bytes of the document's rendered text (`Self::rendered_text`), not of its source; a range may run over several paragraphs. Links, code and lists render as without them. */
+    highlights?: TextHighlightOptions | TextHighlightOptions[]
+    /** Its `selectable`. */
+    selectable?: boolean
+    /** Its `width`. */
+    width?: Length
+    /** Sizes the document to its content instead of filling its container, like CSS `width: fit-content; max-width: 100%`: the document is as wide as its widest block, and never wider than its container, where its text wraps. Off by default: the document and every block in it fill the container's width. */
+    fitContent?: boolean
+    /** Called when a link is followed: clicked with the left button, or Enter while it has keyboard focus. It runs inside the input's dispatch, so `is_synthetic_input` tells a person's press from synthetic input (an MCP client's). It is given the same `MarkdownLink` the presentation hook saw, with its `index`. Without it and without `on_link_activate`, a link to an in-app path (`/`, `#` or `?`) navigates the router, when there is one. */
+    onLinkSelect?: (value0: { destination?: string; title?: string; text?: string }) => any
+    /** Called when a link is activated, with the input that did it: a left click, a middle click, or Enter while the link has keyboard focus. The `MouseEvent` says which: its `button` (`Left` or `Middle`; `Left` for Enter), its modifiers (`shift`, `ctrl`, `alt`, and `meta`: Cmd on macOS, the Windows key on Windows) and `from_keyboard` for Enter. An app follows browser rules with it: a middle click or Ctrl+click (Cmd+click on macOS) opens the link in the background, Ctrl+Shift+click opens it in front. */
+    onLinkActivate?: (value0: { destination?: string; title?: string; text?: string }, value1: MouseEvent) => any
+    /** Called when a person asks for a link beside what is open, in place of following it, as `ListItem::on_open_aside` is: a middle click, or a click with Ctrl held (Cmd on macOS) and Ctrl+Enter while the link has the focus. An app with tabs opens the link in a new one. It is given the link and the press, whose `shift` asks for a tab that is switched to. Such a press is its alone: `on_link_select` is not called and the router is not navigated. `on_link_activate`, where it is set too, is told of the press first, as of every one. */
+    onLinkOpenAside?: (value0: { destination?: string; title?: string; text?: string }, value1: MouseEvent) => any
+    /** Decides how each link is shown: as a link with its own looks, trailing runs and tooltip, or as text (`MarkdownLinkPresentation`). It is called once per link and render with the exact link the document follows, so what a link shows always comes from the destination it opens. Without it, every link is a link in the theme's looks. */
+    linkPresentation?: (value0: { destination?: string; title?: string; text?: string }) => any
+    /** Lets the app draw a list block itself: called for every list of the document, it returns the element to draw instead, or `None` to draw the list as usual. Decide from `MarkdownList::items` before drawing anything with the list's `inlines` or `blocks`, since drawing numbers the links it draws. */
+    listView?: (value0: { ordered?: boolean; start?: number; count?: number }) => any
+  }
+  export const Markdown: (props: MarkdownProps) => LurqElement
+
+  /** lurq's Form: the fields of the form it is given, submitted by Enter and its submit button. */
+  export interface FormProps extends Modifiers {
+    /** What `FormProps` needs: its `form`. */
+    form?: Native<"form">
+    /** Its `on_submit_data`. */
+    onSubmitData?: (value0: ([string, string]) | ([string, string])[]) => any
+    children?: Child
+  }
+  export const Form: (props: FormProps) => LurqElement
+
+  /** lurq's FormTextInput: a text field of a form, its label, hint and error. */
+  export interface FormTextInputProps extends Omit<Modifiers, "placeholder" | "height"> {
+    /** What `FormTextInputProps` needs: its `control`. */
+    control?: Native<"text field">
+    /** Its `label`. */
+    label?: string
+    /** Its `hint`. */
+    hint?: string
+    /** Its `placeholder`. */
+    placeholder?: string
+    /** Its `height`. */
+    height?: Length
+    /** Its `multiline`. */
+    multiline?: boolean
+  }
+  export const FormTextInput: (props: FormTextInputProps) => LurqElement
+
+  /** lurq's FormCheckboxInput: a flag field of a form. */
+  export interface FormCheckboxInputProps extends Modifiers {
+    /** What `FormCheckboxInputProps` needs: its `control`. */
+    control?: Native<"flag field">
+    /** Its `label`. */
+    label?: string
+    /** Its `hint`. */
+    hint?: string
+  }
+  export const FormCheckboxInput: (props: FormCheckboxInputProps) => LurqElement
+
+  /** lurq's FormSliderInput: a number field of a form, by a slider. */
+  export interface FormSliderInputProps extends Omit<Modifiers, "range"> {
+    /** What `FormSliderInputProps` needs: its `control`. */
+    control?: Native<"number field">
+    /** Its `label`. */
+    label?: string
+    /** Its `hint`. */
+    hint?: string
+    /** Its `range`. */
+    range?: [number, number]
+  }
+  export const FormSliderInput: (props: FormSliderInputProps) => LurqElement
+
+  /** lurq's FormRangeSliderInput: a range field of a form, by a slider of two thumbs. */
+  export interface FormRangeSliderInputProps extends Omit<Modifiers, "range"> {
+    /** What `FormRangeSliderInputProps` needs: its `control`. */
+    control?: Native<"range field">
+    /** Its `label`. */
+    label?: string
+    /** Its `hint`. */
+    hint?: string
+    /** Its `range`. */
+    range?: [number, number]
+  }
+  export const FormRangeSliderInput: (props: FormRangeSliderInputProps) => LurqElement
+
+  /** lurq's FormPrimaryButton: a form's button, its submit where it says so. */
+  export interface FormPrimaryButtonProps extends Omit<Modifiers, "onClick"> {
+    /** What `FormPrimaryButtonProps` needs: its `label`. */
+    label?: string
+    /** Its `submit`. */
+    submit?: boolean
+    /** Its `button`. */
+    button?: boolean
+    /** Its `on_click`. */
+    onClick?: (value0: MouseEvent) => any
+  }
+  export const FormPrimaryButton: (props: FormPrimaryButtonProps) => LurqElement
+
+  /** lurq's FormSecondaryButton: a form's other button. */
+  export interface FormSecondaryButtonProps extends Omit<Modifiers, "onClick"> {
+    /** What `FormSecondaryButtonProps` needs: its `label`. */
+    label?: string
+    /** Its `submit`. */
+    submit?: boolean
+    /** Its `button`. */
+    button?: boolean
+    /** Its `on_click`. */
+    onClick?: (value0: MouseEvent) => any
+  }
+  export const FormSecondaryButton: (props: FormSecondaryButtonProps) => LurqElement
+
+  /** lurq's FormField: the label, hint and error of a text field around its own control. */
+  export interface FormFieldProps extends Modifiers {
+    /** What `FormFieldProps` needs: its `control`. */
+    control?: Native<"text field">
+    /** Its `label`. */
+    label?: string
+    /** Its `hint`. */
+    hint?: string
+    /** Its `maybe_label`. */
+    maybeLabel?: string | null
+    /** Its `maybe_hint`. */
+    maybeHint?: string | null
+    children?: Child
+  }
+  export const FormField: (props: FormFieldProps) => LurqElement
+
+  /** lurq's FormField of a number field around its own control. */
+  export interface FormNumberFieldProps extends Modifiers {
+    /** What `FormFieldProps` needs: its `control`. */
+    control?: Native<"number field">
+    /** Its `label`. */
+    label?: string
+    /** Its `hint`. */
+    hint?: string
+    /** Its `maybe_label`. */
+    maybeLabel?: string | null
+    /** Its `maybe_hint`. */
+    maybeHint?: string | null
+    children?: Child
+  }
+  export const FormNumberField: (props: FormNumberFieldProps) => LurqElement
+
+  /** lurq's FormField of a flag field around its own control. */
+  export interface FormFlagFieldProps extends Modifiers {
+    /** What `FormFieldProps` needs: its `control`. */
+    control?: Native<"flag field">
+    /** Its `label`. */
+    label?: string
+    /** Its `hint`. */
+    hint?: string
+    /** Its `maybe_label`. */
+    maybeLabel?: string | null
+    /** Its `maybe_hint`. */
+    maybeHint?: string | null
+    children?: Child
+  }
+  export const FormFlagField: (props: FormFlagFieldProps) => LurqElement
+
+  /** lurq's FormField of a range field around its own control. */
+  export interface FormRangeFieldProps extends Modifiers {
+    /** What `FormFieldProps` needs: its `control`. */
+    control?: Native<"range field">
+    /** Its `label`. */
+    label?: string
+    /** Its `hint`. */
+    hint?: string
+    /** Its `maybe_label`. */
+    maybeLabel?: string | null
+    /** Its `maybe_hint`. */
+    maybeHint?: string | null
+    children?: Child
+  }
+  export const FormRangeField: (props: FormRangeFieldProps) => LurqElement
+
   export interface AccordionItemOptions {
     /** What `AccordionItem` needs: its `value`. */
     value?: string | number | boolean | null
@@ -8691,6 +9230,8 @@ declare module "lurq" {
     tooltipWhenCut?: boolean
     /** Refers to the label's text once it is laid out: whether the last layout cut it (`ElementRef::text_cut`), for a tooltip of the app's own (`Tooltip::when_cut(&label)`, with a hint while it is whole). `tooltip_when_cut` reads it too where it is given. It is the text the default label draws: a theme's renderer of the label builds its own. */
     labelRef?: ElementRef
+    /** Whether the button is the one that submits the form it is in. */
+    submit?: boolean
   }
   export interface CalendarEventOptions {
     /** What `CalendarEvent` needs: its `value`. */
@@ -9011,6 +9552,8 @@ declare module "lurq" {
     onSubmit?: (value0: string) => any
     /** Called with what the input holds when the focus leaves it: by Tab, by a press elsewhere, or by the app. Where a form checks a value as the person leaves the field, not at each key and not only on Enter. A second handler is called after the first. */
     onBlur?: (value0: string) => any
+    /** The name the input's value has in the form it is in. */
+    name?: string
     /** Styles one part of this input over what the theme gives it. */
     style?: [string, PartStyleOptions]
     /** The id of the control: what is typed in and focused. */
@@ -9500,6 +10043,8 @@ declare module "lurq" {
     /** The id of its row's element under the grid's id. */
     id?: string
   }
+  export interface PullToRefreshStyleOptions {
+  }
   export interface RadioCardOptions {
     /** What `RadioCard` needs: its `title`. */
     title?: string
@@ -9637,6 +10182,8 @@ declare module "lurq" {
     onSelect?: () => any
     /** Called when a person asks for it beside what is open, in place of going to it: a press of the middle button on it, or a press with Ctrl held (Cmd on macOS). An app with tabs opens it in a new one. Such a press does not choose the item: `on_select` is not called, its path is not gone to, its nested items stay as they are and the sidebar over the page stays open. It is given the press, whose `shift` asks for a tab that is switched to, as `ListItem::on_open_aside` is. A second handler is called after the first. */
     onOpenAside?: (event: MouseEvent) => void
+    /** The path of the app's router it goes to when it is chosen. It is a link to tooling. */
+    href?: string
     /** A nested item, after those it holds already. */
     child?: SidebarItemOptions
     /** Nested items, in order, after those it holds already. */
@@ -9761,6 +10308,18 @@ declare module "lurq" {
     disabled?: boolean
     /** The id of the swatch's node. */
     id?: string
+  }
+  export interface SwipeActionOptions {
+    /** What `SwipeAction` needs: its `title`. */
+    title?: string
+    /** What `SwipeAction` needs: its `on_press`. */
+    onPress?: () => any
+    /** Its `background`. */
+    background?: string
+    /** Its `color`. */
+    color?: string
+    /** Its `icon`. */
+    icon?: Child
   }
   export interface TabOptions {
     /** What `Tab` needs: its `value`. */

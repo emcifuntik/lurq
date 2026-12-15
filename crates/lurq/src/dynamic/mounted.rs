@@ -122,6 +122,8 @@ pub(super) fn intrinsics() -> Vec<Intrinsic> {
     <crate::components::MarkdownProps as DynApply>::dynamic_props(),
     markdown,
   ));
+  #[cfg(feature = "form")]
+  all.extend(forms::intrinsics());
   all
 }
 
@@ -138,5 +140,151 @@ pub(super) fn coverage() -> Vec<(&'static str, Vec<&'static str>)> {
   ];
   #[cfg(feature = "markdown")]
   all.push(("Markdown", crate::components::MarkdownProps::dynamic_left_out()));
+  #[cfg(feature = "form")]
+  all.extend(forms::coverage());
   all
+}
+
+/// lurq's forms: `<Form form>` and the inputs of its fields, each given the field `ctx.form` made.
+#[cfg(feature = "form")]
+mod forms {
+  use super::{Children, DynApply, DynError, DynProps, Intrinsic, one};
+  use crate::{
+    components::{
+      Form, FormCheckboxInput, FormCheckboxInputProps, FormControlField, FormFieldProps, FormPrimaryButton,
+      FormPrimaryButtonProps, FormProps, FormRangeSliderInput, FormRangeSliderInputProps, FormSecondaryButton,
+      FormSecondaryButtonProps, FormSliderInput, FormSliderInputProps, FormTextInput, FormTextInputProps,
+    },
+    node::Element,
+  };
+
+  fn form(props: &mut DynProps, children: Vec<Element>) -> Result<Element, DynError> {
+    let made = FormProps::dynamic_make(props)?;
+    Ok(Form::element(made, one(children).unwrap_or_default()))
+  }
+
+  macro_rules! input {
+    ($build:ident, $props:ty, $component:ty) => {
+      fn $build(props: &mut DynProps, _: Vec<Element>) -> Result<Element, DynError> {
+        Ok(Element::component::<$component>(<$props>::dynamic_make(props)?))
+      }
+    };
+  }
+
+  input!(text_input, FormTextInputProps, FormTextInput);
+  input!(checkbox_input, FormCheckboxInputProps, FormCheckboxInput);
+  input!(slider_input, FormSliderInputProps, FormSliderInput);
+  input!(range_slider_input, FormRangeSliderInputProps, FormRangeSliderInput);
+  input!(primary_button, FormPrimaryButtonProps, FormPrimaryButton);
+  input!(secondary_button, FormSecondaryButtonProps, FormSecondaryButton);
+
+  macro_rules! field {
+    ($build:ident, $ty:ty) => {
+      fn $build(props: &mut DynProps, children: Vec<Element>) -> Result<Element, DynError> {
+        let made = <FormFieldProps<$ty>>::dynamic_make(props)?;
+        Ok(Element::component_with::<FormControlField<$ty>>(made, children))
+      }
+    };
+  }
+
+  field!(text_field, String);
+  field!(number_field, f64);
+  field!(flag_field, bool);
+  field!(range_field, (f64, f64));
+
+  pub(super) fn intrinsics() -> Vec<Intrinsic> {
+    let make = |name, doc, children, props, build| Intrinsic::generated(name, doc, children, props, build);
+    vec![
+      make(
+        "Form",
+        "lurq's Form: the fields of the form it is given, submitted by Enter and its submit button.",
+        Children::Elements,
+        <FormProps as DynApply>::dynamic_props(),
+        form,
+      ),
+      make(
+        "FormTextInput",
+        "lurq's FormTextInput: a text field of a form, its label, hint and error.",
+        Children::None,
+        <FormTextInputProps as DynApply>::dynamic_props(),
+        text_input,
+      ),
+      make(
+        "FormCheckboxInput",
+        "lurq's FormCheckboxInput: a flag field of a form.",
+        Children::None,
+        <FormCheckboxInputProps as DynApply>::dynamic_props(),
+        checkbox_input,
+      ),
+      make(
+        "FormSliderInput",
+        "lurq's FormSliderInput: a number field of a form, by a slider.",
+        Children::None,
+        <FormSliderInputProps as DynApply>::dynamic_props(),
+        slider_input,
+      ),
+      make(
+        "FormRangeSliderInput",
+        "lurq's FormRangeSliderInput: a range field of a form, by a slider of two thumbs.",
+        Children::None,
+        <FormRangeSliderInputProps as DynApply>::dynamic_props(),
+        range_slider_input,
+      ),
+      make(
+        "FormPrimaryButton",
+        "lurq's FormPrimaryButton: a form's button, its submit where it says so.",
+        Children::None,
+        <FormPrimaryButtonProps as DynApply>::dynamic_props(),
+        primary_button,
+      ),
+      make(
+        "FormSecondaryButton",
+        "lurq's FormSecondaryButton: a form's other button.",
+        Children::None,
+        <FormSecondaryButtonProps as DynApply>::dynamic_props(),
+        secondary_button,
+      ),
+      make(
+        "FormField",
+        "lurq's FormField: the label, hint and error of a text field around its own control.",
+        Children::Elements,
+        <FormFieldProps<String> as DynApply>::dynamic_props(),
+        text_field,
+      ),
+      make(
+        "FormNumberField",
+        "lurq's FormField of a number field around its own control.",
+        Children::Elements,
+        <FormFieldProps<f64> as DynApply>::dynamic_props(),
+        number_field,
+      ),
+      make(
+        "FormFlagField",
+        "lurq's FormField of a flag field around its own control.",
+        Children::Elements,
+        <FormFieldProps<bool> as DynApply>::dynamic_props(),
+        flag_field,
+      ),
+      make(
+        "FormRangeField",
+        "lurq's FormField of a range field around its own control.",
+        Children::Elements,
+        <FormFieldProps<(f64, f64)> as DynApply>::dynamic_props(),
+        range_field,
+      ),
+    ]
+  }
+
+  pub(super) fn coverage() -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
+      ("Form", FormProps::dynamic_left_out()),
+      ("FormTextInput", FormTextInputProps::dynamic_left_out()),
+      ("FormCheckboxInput", FormCheckboxInputProps::dynamic_left_out()),
+      ("FormSliderInput", FormSliderInputProps::dynamic_left_out()),
+      ("FormRangeSliderInput", FormRangeSliderInputProps::dynamic_left_out()),
+      ("FormPrimaryButton", FormPrimaryButtonProps::dynamic_left_out()),
+      ("FormSecondaryButton", FormSecondaryButtonProps::dynamic_left_out()),
+      ("FormField", <FormFieldProps<String>>::dynamic_left_out()),
+    ]
+  }
 }

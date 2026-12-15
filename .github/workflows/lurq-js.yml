@@ -51,11 +51,11 @@ jobs:
           key: lurq-js-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
 
       - name: lurq's dynamic API
-        run: cargo test -p lurq --features dynamic,media,canvas,markdown --test dynamic_tests
+        run: cargo test -p lurq --features dynamic,media,canvas,markdown,form --test dynamic_tests
 
       - name: lurq_js, with every feature
         # The typings test fails where crates/lurq_js/types is not what lurq writes.
-        run: cargo test -p lurq_js -p lurq_js_macros --features lurq_js/fetch,lurq_js/tokio,lurq_js/media,lurq_js/svg,lurq_js/markdown
+        run: cargo test -p lurq_js -p lurq_js_macros --features lurq_js/fetch,lurq_js/tokio,lurq_js/media,lurq_js/svg,lurq_js/markdown,lurq_js/storage
 
       - name: Clippy
         run: cargo clippy -p lurq_js -p lurq_js_macros --features lurq_js/fetch,lurq_js/tokio --tests --examples

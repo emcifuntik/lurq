@@ -482,14 +482,16 @@ static INTRINSICS: &[Intrinsic] = &[
 /// lurq's own building blocks, generated as the design system's components are.
 fn building_blocks() -> Vec<Intrinsic> {
   use crate::components::{Grid, Pager, Popup};
-  [
+  let mut all: Vec<Intrinsic> = [
     Grid::dynamic_intrinsic(),
     Pager::dynamic_intrinsic(),
     Popup::dynamic_intrinsic(),
   ]
   .into_iter()
   .flatten()
-  .collect()
+  .collect();
+  all.extend(super::mounted::intrinsics());
+  all
 }
 
 /// What of lurq's building blocks is left out of what a binding builds, setter by setter: for the coverage test.

@@ -115,6 +115,8 @@
       onClickOutside: (element, f) => native.onClickOutside(element, f),
       // lurq's router: routes of JS components, made in create; where the component is, read in a render.
       router: state("router", (routes) => native.router(routes)),
+      // lurq's form: its fields for the inputs (`form.text("name")`), given to `<Form form>`.
+      form: state("form", (options) => native.form(options ?? {})),
       navigator: () => native.navigator(),
       routePath: () => native.routePath(),
       routeParams: () => native.routeParams(),

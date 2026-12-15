@@ -121,6 +121,7 @@ fn ts(ty: DynType, named: &mut Named) -> String {
       }
     }
     DynType::Data => "any".into(),
+    DynType::Native(kind) => format!("Native<{kind:?}>"),
     DynType::Event(kind) => match kind {
       EventKind::Mouse => "MouseEvent".into(),
       EventKind::Key => "KeyEvent".into(),

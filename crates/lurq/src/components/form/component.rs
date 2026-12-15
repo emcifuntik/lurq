@@ -38,6 +38,7 @@ impl PartialEq for FormProps {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl FormProps {
   pub fn new(form: FormHandle) -> Self {
     Self {
@@ -52,6 +53,7 @@ impl FormProps {
     self
   }
 
+  #[dynamic(skip = "it runs a future action of Rust's; a binding submits by on_submit_data, its own async work after")]
   pub fn submit_action<T>(mut self, action: FutureAction<FormValues, T, FormErrors>) -> Self
   where
     T: SignalValue + Clone + PartialEq + Send + Sync + 'static,
