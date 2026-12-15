@@ -109,7 +109,7 @@ fn an_error_in_bytecode_is_shown_at_the_lines_of_the_tsx() {
 #[test]
 fn a_module_that_does_not_compile_fails_the_build_with_where() {
   let dir = folder("broken", &[("screen.tsx", "export function Screen( {")]);
-  let why = lurq_js::build::bundle(&dir).err().expect("it does not compile");
+  let why = lurq_js::build::bundle(&dir).expect_err("it does not compile");
   let _ = std::fs::remove_dir_all(&dir);
   assert!(why.contains("screen.tsx"), "{why}");
 }

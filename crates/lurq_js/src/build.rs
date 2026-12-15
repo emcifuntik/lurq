@@ -2,10 +2,8 @@
 //! §3.7). In the app's `build.rs`, with `lurq_js` a build dependency:
 //!
 //! ```no_run
-//! // build.rs
-//! fn main() {
-//!   lurq_js::build::modules("ui").expect("the modules compile");
-//! }
+//! // in build.rs's main
+//! lurq_js::build::modules("ui").expect("the modules compile");
 //! ```
 //!
 //! and in the app, `Runtime::bundle(lurq_js::include_modules!())`. Every module of the folder is compiled to QuickJS
