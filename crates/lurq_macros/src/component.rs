@@ -111,6 +111,13 @@ fn param_of(ty: &Type) -> Option<Param> {
               by_ref: false,
             });
           }
+          // Any value: a binding's data (a drag's payload).
+          ("Any", _) => {
+            return Some(Param::Value {
+              ty: syn::parse_quote!(crate::dynamic::DynData),
+              by_ref: false,
+            });
+          }
           ("Display" | "ToString", _) => {
             return Some(Param::Value {
               ty: syn::parse_quote!(::std::sync::Arc<str>),

@@ -45,6 +45,7 @@ from_arg! {
   f64 => DynType::Number, |arg| arg.number();
   i32 => DynType::Number, |arg| arg.whole().map(|value| value as i32);
   u8 => DynType::Number, |arg| arg.whole().map(|value| value.clamp(0, 255) as u8);
+  i8 => DynType::Number, |arg| arg.whole().map(|value| value.clamp(-128, 127) as i8);
   u32 => DynType::Number, |arg| arg.whole().map(|value| value.max(0) as u32);
   u64 => DynType::Number, |arg| arg.whole().map(|value| value.max(0) as u64);
   usize => DynType::Number, |arg| arg.whole().map(|value| value.max(0) as usize);
@@ -1109,6 +1110,19 @@ impl FromDyn for crate::app::ctx::OpenState {
     match arg.flag_value()? {
       super::Bound::Value(open) => Ok(crate::app::ctx::OpenState::Static(open)),
       super::Bound::Signal(open) => Ok(crate::app::ctx::OpenState::Signal(open)),
+    }
+  }
+}
+
+/// An element ref a binding holds, given where a handle that moves the element is taken.
+impl FromDyn for crate::core::ElementRefMut {
+  const TY: DynType = DynType::Ref;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let error = arg.error("an element ref");
+    match arg.into_value() {
+      DynValue::Ref(element) => Ok(crate::core::ElementRefMut::sharing(&element)),
+      _ => Err(error),
     }
   }
 }

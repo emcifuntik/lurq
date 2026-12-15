@@ -496,7 +496,10 @@ fn building_blocks() -> Vec<Intrinsic> {
 #[doc(hidden)]
 pub fn building_block_coverage() -> Vec<(&'static str, bool, Vec<&'static str>, Vec<(&'static str, &'static str)>)> {
   use crate::components::{Grid, Pager, Popup};
-  vec![
+  let mounted = super::mounted::coverage()
+    .into_iter()
+    .map(|(name, left)| (name, true, left, Vec::new()));
+  let mut all = vec![
     (
       "Grid",
       Grid::dynamic_intrinsic().is_some(),
@@ -515,5 +518,7 @@ pub fn building_block_coverage() -> Vec<(&'static str, bool, Vec<&'static str>, 
       Popup::dynamic_left_out(),
       Popup::dynamic_skipped(),
     ),
-  ]
+  ];
+  all.extend(mounted);
+  all
 }

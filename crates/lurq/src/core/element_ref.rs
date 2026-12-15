@@ -859,6 +859,16 @@ impl ElementRefMut {
   }
 }
 
+impl ElementRefMut {
+  /// The handle of the element `element` knows: what a binding, whose refs are `ElementRef`s, gives where an
+  /// `ElementRefMut` is taken (a draggable's own element, its followers).
+  pub(crate) fn sharing(element: &ElementRef) -> Self {
+    Self {
+      inner: element.inner.clone(),
+    }
+  }
+}
+
 impl From<ElementRefMut> for ElementRef {
   fn from(value: ElementRefMut) -> Self {
     value.as_ref()

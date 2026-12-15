@@ -51,6 +51,7 @@ to_dyn! {
   f32 => DynType::Number, |value| DynValue::Number(f64::from(*value));
   usize => DynType::Number, |value| DynValue::Number(*value as f64);
   u8 => DynType::Number, |value| DynValue::Number(f64::from(*value));
+  i8 => DynType::Number, |value| DynValue::Number(f64::from(*value));
   u32 => DynType::Number, |value| DynValue::Number(f64::from(*value));
   u64 => DynType::Number, |value| DynValue::Number(*value as f64);
   i32 => DynType::Number, |value| DynValue::Number(f64::from(*value));
@@ -400,6 +401,30 @@ impl ToDyn for super::DynData {
   }
 }
 
+/// A list of Markdown a list view is given: whether it is numbered, the number it starts at and how many items it
+/// has.
+#[cfg(feature = "markdown")]
+impl ToDyn for crate::components::MarkdownList<'_> {
+  const TY: DynType = DynType::Struct(&[
+    ("ordered", DynType::Bool),
+    ("start", DynType::Number),
+    ("count", DynType::Number),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("ordered", DynValue::Bool(self.ordered())),
+      (
+        "start",
+        self
+          .start()
+          .map_or(DynValue::Null, |start| DynValue::Number(start as f64)),
+      ),
+      ("count", DynValue::Number(self.items().len() as f64)),
+    ])
+  }
+}
+
 /// Rich text as its Markdown, as it is read.
 #[cfg(feature = "markdown")]
 impl ToDyn for crate::components::RichText {
@@ -434,6 +459,15 @@ impl ToDyn for crate::app::Accelerator {
 
   fn to_dyn(&self) -> DynValue {
     DynValue::string(self.to_string())
+  }
+}
+
+/// Milliseconds, as a duration is read.
+impl ToDyn for std::time::Duration {
+  const TY: DynType = DynType::Number;
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::Number(self.as_secs_f64() * 1000.0)
   }
 }
 
