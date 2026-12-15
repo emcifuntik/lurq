@@ -620,7 +620,7 @@ works.
    `unload` with everything a module left freed, plugins in their own runtimes with grants, memory and time limits
    and `on_plugin_error` (§4.6). An example: a Rust app with a toolbar extension point and two plugins, one of them
    looping forever and being stopped.
-7. **Generated coverage.** The dynamic table generated from the builder macro for every modifier and every `ui`
+7. **Generated coverage** (done on 2026-12-15, §17). The dynamic table generated from the builder macro for every modifier and every `ui`
    component; `lurq.d.ts` generated and checked by `tsc --noEmit` on the examples in CI.
 8. **Development comfort.** Hot reload, DevTools names, build-time bytecode for release, a docs page
    (`docs/src/content/docs/javascript.md`).
@@ -994,4 +994,52 @@ plugin always in a runtime of its own). `crates/lurq_js/tests/registry.rs` has 1
 
 - **A trusted module's timers.** A timer or a frame JS sets while a module `load` ran is that module's, and so is one
   set by such a timer's callback (it runs as the module); unloading the module drops them with what it registered.
+
+## 17. Stage 7: generated coverage and lurq.d.ts
+
+Built on `feat/js`, 2026-12-15. Ivan, 2026-12-15: Node.js and `tsc` in CI ("Так, додавай").
+
+- **The modifiers, generated.** `#[lurq_macros::dynamic_table]` on lurq's `NodeUpdate` writes the table a binding sets
+  modifiers by and the match that applies them, from the trait's own methods: about 230 modifiers, where 51 were
+  written by hand. A parameter is read by its type: `T` and `impl Into<T>` by `lurq::dynamic::FromDyn`, an `impl
+  IntoXxxHandler` by `dynamic::handlers` (the event as a map, its answer what the event allows), more than one as a
+  list. What is the engine's own (a child, a grid's cell, a table's columns, a scroll state) is
+  `#[dynamic(skip = "why")]`; `corner_radius` and `class` keep what bindings already gave them
+  (`#[dynamic(apply = .., ty = ..)]`).
+- **The design system's components, generated.** `#[lurq_macros::dynamic_component]` on each of the 148 components'
+  impl generates the element built by name: its props from `new`'s parameters and its setters, its children from
+  `children` / `child` or the text `new` takes. `#[dynamic_builder]` reads a value of a builder from a map of its
+  setters (a part's style, a menu's item, a chart's series); `#[derive(DynEnum)]` an enum by its variants' names, both
+  ways. Whether a type has a conversion is found out where the code is compiled (`dynamic::probe`, method lookup that
+  prefers `Probe<T>` where `T: FromDyn` to `&Probe<T>`): a setter whose types have none is left out until one is
+  written, and comes in by itself then. `ui::dynamic_coverage()` says what is left out; a test fails where a setter
+  is neither read nor skipped with its reason. Every setter is read but 15 skipped (a scroll state, a fetcher, a
+  tokenizer: handles and closures of Rust's), and `BackToTop`, which follows a scroll state. The controls written by
+  hand (`Button`, `Input`, `Field`, `Checkbox`, `Switch`, `Slider`, `Select`, `Card`) and the media (`Picture`,
+  `VideoPlayer`, `AudioPlayer`) keep theirs.
+- **What it took of lurq's dynamic API.** `FromDyn` for the values of lurq and its ui (lengths of the theme, icons,
+  placements, gradients, shadows, transforms, transitions, animations, glass, text styles, dates, sources, pairs,
+  ranges, lists of any of them); `ToDyn` for what components tell callbacks (enums, colors, text input, media,
+  files, marquees, signatures); a signal of any type, shared where the binding has one of it, mirrored both ways
+  where a number's stands for an `f32`'s or an index's (`Signal::downgrade`, one mirror for each signal), or made
+  from a value; `DynType`'s `Args`, `Struct`, `Element`, `Props`, `List`, `Signal`, and `EventKind::Fields` /
+  `Values`. A builder whose `new` takes one text takes the text alone (`steps={["Home", "Docs"]}`).
+- **In lurq_js.** A value is read by the type its prop takes: an element JSX describes, a map with each key by its
+  own type, a list by its item's; a callback of more than one value gets them as arguments, and what a JS function
+  answers goes back.
+- **`lurq.d.ts`** (`lurq_js::typings`, `write_typings`): every element as a function of its props, its own and then
+  the modifiers (`Omit` of the ones it shadows), in camelCase with their docs; the values built from props as named
+  interfaces; the runtime's API (`ctx`, signals, `component`, the registry, `ErrorBoundary`, `Dynamic`); and the
+  files imported as modules. `jsx-runtime.d.ts`: the JSX namespace, its `LibraryManagedAttributes` checking a
+  component's props by its second parameter where the first is `ctx`, typed or not. Checked in at
+  `crates/lurq_js/types` (LF, `.gitattributes`); a test fails where they are not what lurq writes, with every
+  feature. A component an app gives is a JSX component in `app.d.ts`.
+- **tsc in CI.** `crates/lurq_js/package.json` pins TypeScript 7.0.2; `npm run check-types` runs `tsc --noEmit` on
+  each example's `tsconfig.json`. `.github/workflows/lurq-js.yml`: the crate's tests with every feature, lurq's
+  dynamic tests, clippy and a build without default features on Windows; tsc on Ubuntu. It found the examples' types
+  wrong in four places, fixed.
+
+Found while building it: a setter of the same name as a parameter of `new` gave a prop twice (`new` wins); a
+constructor under `#[cfg]` is not one an element is built by; the typings differ by feature (a video's source is
+`media`'s), so the checked-in ones are written with every feature, as CI runs them.
 

@@ -9,6 +9,16 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-15
+
+### JavaScript: Node.js and tsc in CI
+
+- **Question.** Stage 7 checks the typings of `"lurq"` with `tsc --noEmit` on the examples: that makes Node.js and
+  TypeScript tools of the repository's CI.
+- **Decision (Ivan: "Так, додавай").** They are: `crates/lurq_js/package.json` pins TypeScript, and
+  `.github/workflows/lurq-js.yml` runs `npm ci` and `npm run check-types`.
+- **State.** Built on `feat/js`: [js-bindings.md](js-bindings.md) §17.
+
 ## 2026-12-14
 
 ### JavaScript: pictures, video and sound
