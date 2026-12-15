@@ -125,11 +125,28 @@ pub enum TextInputOverflowAnchor {
   End,
 }
 
+/// What a text that does not fit its room on its one line does: cut where its room ends, or end in an ellipsis
+/// where it gives way. With an ellipsis it is cut at its end, keeping its start (`module/customer-billing-…`), at its
+/// start, keeping its end (`…-billing-portal-v2-2`), or in its middle, keeping both (`module/cust…portal-v2-2`): a
+/// path whose last folder tells it apart, a numbered name, a file name with its extension read whole at their ends.
+/// The start and the end are those of the text's order: on the right and the left of a text that runs right to left.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextOverflow {
   #[default]
   Clip,
+  /// Cut at its end, in an ellipsis.
   Elipsis,
+  /// Cut at its start: an ellipsis, then as much of its end as fits.
+  ElipsisStart,
+  /// Cut in its middle: as much of its start and its end as fit, about as much of each, an ellipsis between them.
+  ElipsisMiddle,
+}
+
+impl TextOverflow {
+  /// Whether a text that does not fit ends in an ellipsis, at its end, its start or its middle: it keeps to one line.
+  pub fn is_ellipsis(self) -> bool {
+    self != Self::Clip
+  }
 }
 
 /// An image a node waits for from the decoded-image cache.

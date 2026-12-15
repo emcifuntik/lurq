@@ -89,7 +89,7 @@ impl LayoutEngine {
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::layout::Size;
+  use crate::{layout::Size, node::node_kind::TextOverflow};
 
   const TEXT: &str = "The quick brown fox jumps over the lazy dog while seven wizards quietly boxed";
 
@@ -147,7 +147,7 @@ mod tests {
     let mut after_a_word = 0;
     for step in 0..600 {
       let width = 10.0 + step as f32 * 0.5;
-      let Some(shown) = engine.ellipsize_text(&mut glyph_engine, text, &style, width) else {
+      let Some(shown) = engine.ellipsize_text(&mut glyph_engine, text, &style, width, TextOverflow::Elipsis) else {
         continue;
       };
       let Some(kept) = shown.strip_suffix(ELLIPSIS) else {
@@ -165,6 +165,62 @@ mod tests {
     }
     assert!(cut > 0, "the widths cut the text");
     assert!(after_a_word > 0, "some cuts fall right after a word");
+  }
+
+  // Issue #371: a cut at the start keeps the text's end, and one in the middle its start and its end, about as much
+  // of each, with no white space beside the ellipsis; each fits its room, and keeps more as the room grows.
+  #[test]
+  fn a_cut_at_the_start_or_in_the_middle_keeps_the_end() {
+    let engine = LayoutEngine::new();
+    let mut glyph_engine = GlyphEngine::new();
+    let style = TextStyle::default();
+    let text = "module/customer-billing-portal-v2-2";
+    for cut in [TextOverflow::ElipsisStart, TextOverflow::ElipsisMiddle] {
+      let mut kept_before = 0;
+      let mut cuts = 0;
+      for step in 0..400 {
+        let width = 10.0 + step as f32 * 0.5;
+        let Some(shown) = engine.ellipsize_text(&mut glyph_engine, text, &style, width, cut) else {
+          continue;
+        };
+        if shown.is_empty() {
+          continue;
+        }
+        cuts += 1;
+        assert!(
+          engine.text_width(&mut glyph_engine, &shown, &style) <= width,
+          "{cut:?}: {shown:?} at {width}"
+        );
+        let (head, tail) = shown.split_once(ELLIPSIS).expect("an ellipsis");
+        assert!(text.starts_with(head) && text.ends_with(tail), "{cut:?}: {shown:?}");
+        assert_eq!((head, tail), (head.trim_end(), tail.trim_start()));
+        match cut {
+          TextOverflow::ElipsisStart => assert!(head.is_empty(), "{shown:?}"),
+          _ => assert!(
+            head.chars().count().abs_diff(tail.chars().count()) <= 1 || tail.is_empty(),
+            "{shown:?}"
+          ),
+        }
+        let kept = head.len() + tail.len();
+        assert!(
+          kept >= kept_before,
+          "{cut:?}: keeps more as the room grows: {shown:?} at {width}"
+        );
+        kept_before = kept;
+      }
+      assert!(cuts > 0, "{cut:?}: the widths cut the text");
+    }
+    let middle = engine
+      .ellipsize_text(&mut glyph_engine, text, &style, 120.0, TextOverflow::ElipsisMiddle)
+      .unwrap();
+    assert!(middle.starts_with("modu") && middle.ends_with("v2-2"), "{middle:?}");
+    let start = engine
+      .ellipsize_text(&mut glyph_engine, text, &style, 120.0, TextOverflow::ElipsisStart)
+      .unwrap();
+    assert!(
+      start.starts_with(ELLIPSIS) && start.ends_with("portal-v2-2"),
+      "{start:?}"
+    );
   }
 
   #[test]

@@ -855,7 +855,7 @@ declare module "lurq" {
     /** The node's `text_wrap`. */
     textWrap?: boolean
     /** The node's `text_overflow`. */
-    textOverflow?: "clip" | "ellipsis"
+    textOverflow?: "clip" | "ellipsis" | "ellipsisStart" | "ellipsisMiddle"
     /** The node's `selectable`. */
     selectable?: boolean
     /** The node's `text_transform_mode`. */
@@ -3487,7 +3487,7 @@ declare module "lurq" {
   export const MultiSelect: (props: MultiSelectProps) => LurqElement
 
   /** lurq::ui's Listbox, built from its own setters. */
-  export interface ListboxProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+  export interface ListboxProps extends Omit<Modifiers, "disabled" | "scrollbar" | "id" | "focusable"> {
     /** What `Listbox` needs: its `value`. */
     value?: (string | number | boolean | null) | Signal<string | number | boolean | null>
     /** What `Listbox` needs: its `options`. */
@@ -3512,6 +3512,8 @@ declare module "lurq" {
     state?: [string, boolean]
     /** Styles one part of this listbox over what the theme gives it: `style(ListboxPart::Root, |s| s.max_height(240.0))` for one whose options scroll. */
     style?: [string, PartStyleOptions]
+    /** The bar of the options that scroll, in place of the theme's (`Theme::scrollbar`): the scrollbar of the `Content` part, which is what scrolls. With `ScrollBarPlacement::Reserved` the bar has a lane of its own at the end of what scrolls, and the options end before it: a count or a mark at an option's end is never under its thumb (issue #376). A theme's recipe says it the same way, on `Content`. */
+    scrollbar?: { width?: number; minThumbLength?: number; trackColor?: string; thumbColor?: string; thumbHoveredColor?: string; thumbPressedColor?: string; thumbInset?: number; thumbRadius?: number; trackRadius?: number; padding?: number; visible?: "auto" | "always" | "never" | "onHover" | "whileScrolling"; fadeDelay?: number; fadeDuration?: number }
     /** The id of the root. Each option's element has the id of the root followed by `-` and its place, from 0. */
     id?: string
     /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
@@ -3520,7 +3522,7 @@ declare module "lurq" {
   export const Listbox: (props: ListboxProps) => LurqElement
 
   /** lurq::ui's ListboxOptional, built from its own setters. */
-  export interface ListboxOptionalProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+  export interface ListboxOptionalProps extends Omit<Modifiers, "disabled" | "scrollbar" | "id" | "focusable"> {
     /** What `ListboxOptional` needs: its `value`. */
     value?: (string | number | boolean | null) | Signal<string | number | boolean | null>
     /** What `ListboxOptional` needs: its `options`. */
@@ -3545,6 +3547,8 @@ declare module "lurq" {
     state?: [string, boolean]
     /** Styles one part of this listbox over what the theme gives it: `style(ListboxPart::Root, |s| s.max_height(240.0))` for one whose options scroll. */
     style?: [string, PartStyleOptions]
+    /** The bar of the options that scroll, in place of the theme's (`Theme::scrollbar`): the scrollbar of the `Content` part, which is what scrolls. With `ScrollBarPlacement::Reserved` the bar has a lane of its own at the end of what scrolls, and the options end before it: a count or a mark at an option's end is never under its thumb (issue #376). A theme's recipe says it the same way, on `Content`. */
+    scrollbar?: { width?: number; minThumbLength?: number; trackColor?: string; thumbColor?: string; thumbHoveredColor?: string; thumbPressedColor?: string; thumbInset?: number; thumbRadius?: number; trackRadius?: number; padding?: number; visible?: "auto" | "always" | "never" | "onHover" | "whileScrolling"; fadeDelay?: number; fadeDuration?: number }
     /** The id of the root. Each option's element has the id of the root followed by `-` and its place, from 0. */
     id?: string
     /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
@@ -3553,7 +3557,7 @@ declare module "lurq" {
   export const ListboxOptional: (props: ListboxOptionalProps) => LurqElement
 
   /** lurq::ui's ListboxMultiple, built from its own setters. */
-  export interface ListboxMultipleProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+  export interface ListboxMultipleProps extends Omit<Modifiers, "disabled" | "scrollbar" | "id" | "focusable"> {
     /** What `ListboxMultiple` needs: its `values`. */
     values?: ((string | number | boolean | null) | (string | number | boolean | null)[]) | Signal<(string | number | boolean | null) | (string | number | boolean | null)[]>
     /** What `ListboxMultiple` needs: its `options`. */
@@ -3578,6 +3582,8 @@ declare module "lurq" {
     state?: [string, boolean]
     /** Styles one part of this listbox over what the theme gives it: `style(ListboxPart::Root, |s| s.max_height(240.0))` for one whose options scroll. */
     style?: [string, PartStyleOptions]
+    /** The bar of the options that scroll, in place of the theme's (`Theme::scrollbar`): the scrollbar of the `Content` part, which is what scrolls. With `ScrollBarPlacement::Reserved` the bar has a lane of its own at the end of what scrolls, and the options end before it: a count or a mark at an option's end is never under its thumb (issue #376). A theme's recipe says it the same way, on `Content`. */
+    scrollbar?: { width?: number; minThumbLength?: number; trackColor?: string; thumbColor?: string; thumbHoveredColor?: string; thumbPressedColor?: string; thumbInset?: number; thumbRadius?: number; trackRadius?: number; padding?: number; visible?: "auto" | "always" | "never" | "onHover" | "whileScrolling"; fadeDelay?: number; fadeDuration?: number }
     /** The id of the root. Each option's element has the id of the root followed by `-` and its place, from 0. */
     id?: string
     /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
@@ -6085,6 +6091,8 @@ declare module "lurq" {
     tag?: Child
     /** Whether the whole title is said in a tooltip while it is cut with an ellipsis, as `Tooltip::when_cut` says: shown after the theme's delay, and only while the last layout cut the title. Off unless told. */
     titleTooltipWhenCut?: boolean
+    /** Refers to the title's text once it is laid out: whether the last layout cut it (`ElementRef::text_cut`), for a tooltip of the app's own (`Tooltip::when_cut(&title)`). The tooltip of `title_tooltip_when_cut` reads it too where it is given. It is the text the default content draws: a theme's renderer builds its own. */
+    titleRef?: ElementRef
     /** What the row needs explained, in a few words: the mark of an `InfoLabel` after the title and its tags, an "i" in a circle, with the words in a tooltip above it wherever the row is rendered. A press of the mark is not the row's. An empty text is no mark. */
     info?: string
     /** An element of the app's on a line of its own under the title's line and over the description, after those given before: the value a setting names, such as a program's path, with the description that says more under it. Its presses are its own, not the row's. Its part is `subtitle`, `x-subtitle`. */
@@ -6392,6 +6400,10 @@ declare module "lurq" {
   export interface MenuItemProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
     /** What `MenuItem` needs: its `label`. */
     label?: string
+    /** Whether the item says its label whole in a tooltip while the menu cuts it with an ellipsis (issue #377). On by default: a menu is at most 360 wide, and a long label, a path or a long step of a breadcrumb, cannot be read whole otherwise. An item of the app's own `content` draws no label, and has none. */
+    tooltipWhenCut?: boolean
+    /** Refers to the label's text once it is laid out: whether the last layout cut it (`ElementRef::text_cut`), for a tooltip of the app's own (`Tooltip::when_cut(&label)`). The item's own tooltip while it is cut (`tooltip_when_cut`) reads it too. It is the text the default label draws: a theme's renderer of the label builds its own. */
+    labelRef?: ElementRef
     /** Whether choosing the item leaves its menu open: its handlers are called, and the menu, the focus in it and, in a menu that keeps the focus in the app's field, the active item stay where they are. An option of a filter that chooses several, `checked` or not as the app says. `false` by default. An item that opens a submenu or a page does that, and asking for it aside still closes the menu. */
     keepsOpen?: boolean
     /** An icon before the label, by its name in the theme's set (`icons`). */
@@ -9774,6 +9786,8 @@ declare module "lurq" {
     tag?: Child
     /** Whether the whole title is said in a tooltip while it is cut with an ellipsis, as `Tooltip::when_cut` says: shown after the theme's delay, and only while the last layout cut the title. Off unless told. */
     titleTooltipWhenCut?: boolean
+    /** Refers to the title's text once it is laid out: whether the last layout cut it (`ElementRef::text_cut`), for a tooltip of the app's own (`Tooltip::when_cut(&title)`). The tooltip of `title_tooltip_when_cut` reads it too where it is given. It is the text the default content draws: a theme's renderer builds its own. */
+    titleRef?: ElementRef
     /** What the row needs explained, in a few words: the mark of an `InfoLabel` after the title and its tags, an "i" in a circle, with the words in a tooltip above it wherever the row is rendered. A press of the mark is not the row's. An empty text is no mark. */
     info?: string
     /** An element of the app's on a line of its own under the title's line and over the description, after those given before: the value a setting names, such as a program's path, with the description that says more under it. Its presses are its own, not the row's. Its part is `subtitle`, `x-subtitle`. */
@@ -9848,6 +9862,10 @@ declare module "lurq" {
   export interface MenuItemOptions {
     /** What `MenuItem` needs: its `label`. */
     label?: string
+    /** Whether the item says its label whole in a tooltip while the menu cuts it with an ellipsis (issue #377). On by default: a menu is at most 360 wide, and a long label, a path or a long step of a breadcrumb, cannot be read whole otherwise. An item of the app's own `content` draws no label, and has none. */
+    tooltipWhenCut?: boolean
+    /** Refers to the label's text once it is laid out: whether the last layout cut it (`ElementRef::text_cut`), for a tooltip of the app's own (`Tooltip::when_cut(&label)`). The item's own tooltip while it is cut (`tooltip_when_cut`) reads it too. It is the text the default label draws: a theme's renderer of the label builds its own. */
+    labelRef?: ElementRef
     /** Whether choosing the item leaves its menu open: its handlers are called, and the menu, the focus in it and, in a menu that keeps the focus in the app's field, the active item stay where they are. An option of a filter that chooses several, `checked` or not as the app says. `false` by default. An item that opens a submenu or a page does that, and asking for it aside still closes the menu. */
     keepsOpen?: boolean
     /** An icon before the label, by its name in the theme's set (`icons`). */
@@ -10292,6 +10310,12 @@ declare module "lurq" {
     disabled?: boolean
     /** Whether the open list leaves the option out: what is typed in the list's search row (`Select::search`) does not match it. It is an option still: the field shows its label while it is chosen, and it keeps its place among the others, so the highlight and what is chosen stay on the options they were on. The arrow keys, Home, End and the letters typed pass over it, and a group none of whose options is shown has no label in the list. */
     hidden?: boolean
+    /** Whether the option is drawn faded beside the others, as one that cannot be chosen is, while a press and the keys still choose it: a value that is there to be picked but is secondary, an archived item in a filter, an item from an older source (issue #373). It is said to be so to nothing that reads the tree: it is an option as any other. A disabled option is drawn as disabled whether faded or not. */
+    faded?: boolean
+    /** Where the label gives way with an ellipsis where its row has no room for it: at its end, the default, at its start or in its middle (issue #371), in the open list and in the closed field while it is chosen. A `TextOverflow::Clip` is taken as the end. */
+    labelOverflow?: "clip" | "ellipsis" | "ellipsisStart" | "ellipsisMiddle"
+    /** Where the second line (`detail`) gives way with an ellipsis: at its end, the default, at its start or in its middle. A `TextOverflow::Clip` is taken as the end. */
+    detailOverflow?: "clip" | "ellipsis" | "ellipsisStart" | "ellipsisMiddle"
   }
   export interface SelectOptions {
     /** What `Select` needs: its `value`. */

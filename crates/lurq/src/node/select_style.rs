@@ -297,6 +297,9 @@ pub struct SelectStyleParts {
   pub(crate) option_highlighted: Option<SelectPartStyle>,
   pub(crate) option_selected_highlighted: Option<SelectPartStyle>,
   pub(crate) option_disabled: Option<SelectPartStyle>,
+  /// Merged over an option drawn faded while it can be chosen (`SelectOption::faded`); the disabled look where
+  /// none is given.
+  pub(crate) option_faded: Option<SelectPartStyle>,
   pub(crate) option_detail: SelectPartStyle,
   pub(crate) option_hint: SelectPartStyle,
   pub(crate) group_label: SelectPartStyle,
@@ -417,6 +420,8 @@ pub(crate) struct SelectOptionState {
   pub(crate) highlighted: bool,
   pub(crate) selected: bool,
   pub(crate) disabled: bool,
+  /// Drawn faded, and chosen as any other (`SelectOption::faded`).
+  pub(crate) faded: bool,
 }
 
 /// The roles of 0.62's select, which the legacy theme gives and a theme with no recipe for the engine's select
@@ -547,6 +552,7 @@ impl Default for SelectStyle {
         legacy::SELECTED_HOVERED,
       ))),
       option_disabled: Some(SelectPartStyle::new().opacity(0.45)),
+      option_faded: None,
       option_detail: SelectPartStyle::new()
         .typography(TypographyStyle::Caption)
         .text_color(muted(Detail)),
@@ -600,6 +606,7 @@ impl SelectStyle {
       option_highlighted: None,
       option_selected_highlighted: None,
       option_disabled: None,
+      option_faded: None,
       option_detail: SelectPartStyle::default(),
       option_hint: SelectPartStyle::default(),
       group_label: SelectPartStyle::default(),
@@ -722,6 +729,14 @@ impl SelectStyle {
   /// pointer hover or the keyboard highlight.
   pub fn option_disabled(mut self, style: SelectPartStyle) -> Self {
     self.option_disabled = Some(style);
+    self
+  }
+
+  /// Merged over an option drawn faded while it can still be chosen (`SelectOption::faded`), after its hover, its
+  /// highlight and its selection: it takes the pointer and the keys as any other. Where none is given it looks as
+  /// a disabled option does ([`option_disabled`](Self::option_disabled)).
+  pub fn option_faded(mut self, style: SelectPartStyle) -> Self {
+    self.option_faded = Some(style);
     self
   }
 
@@ -938,6 +953,7 @@ impl SelectStyle {
       highlighted,
       selected,
       disabled,
+      faded,
     } = state;
     let (hovered, highlighted) = (hovered && !disabled, highlighted && !disabled);
     let (highlight, selected_highlight) = match &self.option_highlighted {
@@ -950,6 +966,10 @@ impl SelectStyle {
       (highlighted, highlight),
       (selected && hovered, self.option_selected_hovered.as_ref()),
       (selected && highlighted, selected_highlight),
+      (
+        faded && !disabled,
+        self.option_faded.as_ref().or(self.option_disabled.as_ref()),
+      ),
       (disabled, self.option_disabled.as_ref()),
     ];
     let mut style = self.option.clone();

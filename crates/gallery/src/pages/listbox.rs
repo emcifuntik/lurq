@@ -1,14 +1,18 @@
 //! The page of the listbox: its playground, the board's renderers, many chosen, a choice that waits for Space, a
 //! long list the page keys move through, thousands of options in a virtual list, options that say a cut label
-//! whole in a tooltip, and the states of an option.
+//! whole in a tooltip, paths cut at their start or in their middle, faded options that are still chosen, a bar in a
+//! lane of its own, and the states of an option.
 
 use std::sync::Arc;
 
 use lurq::{
   app::{component::Component, ctx::Ctx, theme::Density},
-  components::{Column, Row, SelectOption},
+  components::{Column, Row, SelectOption, TextOverflow},
   core::Signal,
-  layout::Alignment,
+  layout::{
+    Alignment,
+    scrollbar::{ScrollBarPlacement, ScrollBarStyle},
+  },
   node::Element,
   ui::{Interaction, Listbox, ListboxPart},
 };
@@ -77,6 +81,9 @@ pub struct ListboxPage {
   waiting: Signal<Id>,
   zone: Signal<usize>,
   path: Signal<usize>,
+  cut_path: Signal<usize>,
+  plan: Signal<Id>,
+  laned: Signal<u32>,
 }
 
 /// The files of the list whose long labels say themselves whole.
@@ -350,6 +357,9 @@ impl Component for ListboxPage {
       waiting: ctx.signal("dx12"),
       zone: ctx.signal(13),
       path: ctx.signal(0),
+      cut_path: ctx.signal(1),
+      plan: ctx.signal("q4"),
+      laned: ctx.signal(0),
     }
   }
 
@@ -407,6 +417,50 @@ impl Component for ListboxPage {
     .style(ListboxPart::Root, |s| s.width(220.0))
     .id("listbox-paths");
 
+    // Paths whose ends tell them apart: the label cut in its middle, the folder under it at its start.
+    let cut_paths = Listbox::new(
+      self.cut_path.clone(),
+      PATHS.iter().enumerate().map(|(index, path)| {
+        let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
+        SelectOption::new(index, *path)
+          .label_overflow(TextOverflow::ElipsisMiddle)
+          .detail(format!("H:/projects/lurq/{folder}"))
+          .detail_overflow(TextOverflow::ElipsisStart)
+          .tooltip(file)
+          .tooltip_when_cut(true)
+      }),
+    )
+    .label("File")
+    .style(ListboxPart::Root, |s| s.width(220.0))
+    .id("listbox-cut-paths");
+
+    // Plans, the archived ones faded and still chosen.
+    let plans = Listbox::new(
+      self.plan.clone(),
+      [
+        SelectOption::new("q4", "Q4 roadmap"),
+        SelectOption::new("q1", "Q1 roadmap"),
+        SelectOption::new("q3", "Q3 roadmap (archived)").faded(true),
+        SelectOption::new("q2", "Q2 roadmap (archived)").faded(true),
+        SelectOption::new("draft", "Draft").disabled(true),
+      ],
+    )
+    .label("Plan")
+    .id("listbox-faded");
+
+    // Rows that end in a count, the bar in a lane of its own: the counts are never under its thumb.
+    let laned = Listbox::new(
+      self.laned.clone(),
+      (0..30u32).map(|row| SelectOption::new(row, format!("Inbox {row}")).hint(format!("{}", row * 7 % 100))),
+    )
+    .label("Folders")
+    .scrollbar(ScrollBarStyle {
+      placement: ScrollBarPlacement::Reserved,
+      ..ScrollBarStyle::default()
+    })
+    .style(ListboxPart::Root, |s| s.max_height(200.0))
+    .id("listbox-lane");
+
     let state = |forced: Option<Interaction>, disabled: bool| {
       Listbox::new(
         Signal::new("wgpu"),
@@ -453,8 +507,16 @@ impl Component for ListboxPage {
         "impl IntoIterator<Item = impl Into<SelectOption<T>>>",
         "",
         "What a select takes: `(value, label)`, a `Choice`, or a `SelectOption` with `group`, `detail`, `hint`, \
-         `leading`, `trailing`, `disabled`, and `tooltip`, shown beside the option on every hover, or with \
-         `tooltip_when_cut(true)` only while the listbox cuts the option's label.",
+         `leading`, `trailing`, `disabled`, `faded` (drawn as disabled, still chosen), `label_overflow` and \
+         `detail_overflow` (where its lines are cut), and `tooltip`, shown beside the option on every hover, or with \
+         `tooltip_when_cut(true)` only while the listbox cuts the option's label or its detail.",
+      ),
+      (
+        "scrollbar",
+        "ScrollBarStyle",
+        "the theme's",
+        "The bar of the options that scroll, the scrollbar of the Content part. ScrollBarPlacement::Reserved gives \
+         it a lane of its own, and the options end before it.",
       ),
       (
         "follow_focus",
@@ -637,6 +699,61 @@ impl Component for ListboxPage {
               "    }),",
               ")",
               ".label(\"File\")",
+            ],
+          ),
+        ),
+        Section::new(
+          "Cut at the start or in the middle",
+          "A path is told apart by its end. `label_overflow(TextOverflow::ElipsisMiddle)` keeps the start and the end \
+           of the label, and `detail_overflow(TextOverflow::ElipsisStart)` the end of the folder under it. A \
+           tooltip that waits for a cut shows while either line is cut.",
+          self.frame.demo(
+            7,
+            cut_paths,
+            "SelectOption::label_overflow(TextOverflow::ElipsisMiddle)",
+            &[
+              "SelectOption::new(index, path)",
+              "    .label_overflow(TextOverflow::ElipsisMiddle)",
+              "    .detail(folder)",
+              "    .detail_overflow(TextOverflow::ElipsisStart)",
+              "    .tooltip(file)",
+              "    .tooltip_when_cut(true)",
+            ],
+          ),
+        ),
+        Section::new(
+          "Faded and still chosen",
+          "`faded(true)` draws an option as a disabled one is drawn while a press and the keys still choose it: the \
+           archived plans read as secondary beside the live ones. The draft is disabled, and the keys pass it by.",
+          self.frame.demo(
+            8,
+            plans,
+            "SelectOption::faded(true)",
+            &[
+              "Listbox::new(plan, [",
+              "    SelectOption::new(\"q4\", \"Q4 roadmap\"),",
+              "    SelectOption::new(\"q3\", \"Q3 roadmap (archived)\").faded(true),",
+              "    SelectOption::new(\"draft\", \"Draft\").disabled(true),",
+              "])",
+            ],
+          ),
+        ),
+        Section::new(
+          "A lane for the bar",
+          "The theme's bar lies over what scrolls. `scrollbar(..)` gives a listbox its own, and \
+           `ScrollBarPlacement::Reserved` a lane at the end of the options, which end before it: the counts at their \
+           ends are never under the thumb.",
+          self.frame.demo(
+            9,
+            laned,
+            "Listbox::scrollbar(ScrollBarStyle { placement: Reserved, .. })",
+            &[
+              "Listbox::new(folder, folders)",
+              "    .scrollbar(ScrollBarStyle {",
+              "        placement: ScrollBarPlacement::Reserved,",
+              "        ..ScrollBarStyle::default()",
+              "    })",
+              "    .style(ListboxPart::Root, |s| s.max_height(200.0))",
             ],
           ),
         ),

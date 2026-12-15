@@ -1135,3 +1135,161 @@ fn an_options_tooltip_when_cut_shows_over_a_cut_label_and_not_over_a_whole_one()
   stage.pass_after(Duration::from_millis(600));
   assert!(says(&stage, "The cascade pass"), "a cut label is said in its tooltip");
 }
+
+// Issue #372: an option's tooltip said only while it is cut counts its second line too: a short label over a long
+// path says the path while the path is cut, and nothing over a second line that fits.
+#[test]
+fn an_options_tooltip_when_cut_counts_a_cut_second_line() {
+  use std::time::Duration;
+
+  const SAYS: &str = "The path of the shadow pass, said whole";
+  const FITS_SAYS: &str = "The short path, said whole";
+  let value = Signal::new("whole".to_owned());
+  let held = value.clone();
+  let mut stage = Stage::new(move |_| {
+    let options = [
+      SelectOption::new("whole".to_owned(), "whole")
+        .detail("src/main.rs")
+        .tooltip(FITS_SAYS)
+        .tooltip_when_cut(true),
+      SelectOption::new("long".to_owned(), "shadow")
+        .detail(SHADOW)
+        .tooltip(SAYS)
+        .tooltip_when_cut(true),
+    ];
+    window()
+      .padding_left(8.0)
+      .padding_top(8.0)
+      .child(
+        Select::new(held.clone(), options)
+          .style(SelectPart::Trigger, |s| s.width(200.0))
+          .id("select"),
+      )
+      .into()
+  });
+  stage.click("select");
+  let says = |stage: &Stage, start: &str| {
+    stage
+      .quads()
+      .iter()
+      .any(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.starts_with(start)))
+  };
+  assert!(
+    stage
+      .cut_text_quad(SHADOW)
+      .is_some_and(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text.ends_with('…'))),
+    "the long path is cut"
+  );
+
+  let short = text_starting(&stage, "src/main.rs", 0);
+  point_at(&mut stage, short);
+  stage.pass_after(Duration::from_millis(600));
+  stage.pass_after(Duration::from_millis(600));
+  assert!(
+    !says(&stage, FITS_SAYS),
+    "a whole label over a whole second line says nothing more"
+  );
+
+  let long = long_option(&stage, 0);
+  point_at(&mut stage, long);
+  stage.pass_after(Duration::from_millis(600));
+  stage.pass_after(Duration::from_millis(600));
+  assert!(says(&stage, SAYS), "a cut second line is said in its tooltip");
+}
+
+// Issue #373: an option drawn faded is dimmed as a disabled one is, and a press still chooses it.
+#[test]
+fn a_faded_option_is_dimmed_as_a_disabled_one_and_still_chosen() {
+  let value = Signal::new(String::new());
+  let bound = value.clone();
+  let mut stage = Stage::new(move |_| {
+    window()
+      .padding(8.0)
+      .child(
+        Select::new(
+          bound.clone(),
+          [
+            SelectOption::new("kyiv".to_owned(), "Kyiv"),
+            SelectOption::new("lisbon".to_owned(), "Lisbon (archived)").faded(true),
+          ],
+        )
+        .placeholder("Select a time zone")
+        .id("select"),
+      )
+      .into()
+  });
+  let item = |state: SelectState| {
+    stage
+      .app
+      .theme()
+      .resolve::<Select>(&Case::new().state(state, true), None)
+      .part(SelectPart::Item)
+      .rest()
+      .opacity
+  };
+  assert_eq!(item(SelectState::Faded), Some(Opacity::Value(0.45)));
+  assert_eq!(
+    item(SelectState::Faded),
+    item(SelectState::Disabled),
+    "as a disabled one"
+  );
+  stage.click("select");
+  let lisbon = middle_of(&stage, "Lisbon (archived)");
+  press_at(&mut stage, lisbon);
+  assert_eq!(value.get(), "lisbon", "a faded option is chosen");
+}
+
+// Issue #371: an option's label and its second line give way where the option says: the label in the middle, in the
+// open list and in the closed field, the second line at its start.
+#[test]
+fn an_options_lines_give_way_at_their_start_or_in_their_middle() {
+  use lurq::components::TextOverflow;
+
+  const NAME: &str = "module/customer-billing-portal-v2-2";
+  let value = Signal::new("v2".to_owned());
+  let held = value.clone();
+  let mut stage = Stage::new(move |_| {
+    let options = [
+      SelectOption::new("v2".to_owned(), NAME)
+        .detail(SHADOW)
+        .label_overflow(TextOverflow::ElipsisMiddle)
+        .detail_overflow(TextOverflow::ElipsisStart),
+      SelectOption::new("main".to_owned(), "main"),
+    ];
+    window()
+      .padding_left(8.0)
+      .padding_top(8.0)
+      .child(
+        Select::new(held.clone(), options)
+          .style(SelectPart::Trigger, |s| s.width(160.0))
+          .id("select"),
+      )
+      .into()
+  });
+  let middles = |stage: &Stage| {
+    stage
+      .quads()
+      .into_iter()
+      .filter(|quad| {
+        matches!(&quad.content, QuadContent::Text { text, .. }
+          if text.split_once('…').is_some_and(|(head, tail)| !head.is_empty() && NAME.starts_with(head) && !tail.is_empty() && NAME.ends_with(tail)))
+      })
+      .count()
+  };
+  assert_eq!(
+    middles(&stage),
+    1,
+    "the closed field cuts the chosen label in its middle"
+  );
+  stage.click("select");
+  assert_eq!(middles(&stage), 2, "and so does the open list");
+  let detail = stage
+    .quads()
+    .into_iter()
+    .find_map(|quad| match quad.content {
+      QuadContent::Text { text, .. } if text.starts_with('…') => Some(text),
+      _ => None,
+    })
+    .expect("the second line is cut at its start");
+  assert!(SHADOW.ends_with(&detail['…'.len_utf8()..]), "{detail:?}");
+}
