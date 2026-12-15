@@ -103,6 +103,8 @@ mod plugin;
 mod props;
 mod registry;
 mod reload;
+#[cfg(feature = "router")]
+mod router;
 mod runtime;
 mod scheduler;
 mod signals;

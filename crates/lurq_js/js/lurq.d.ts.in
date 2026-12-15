@@ -115,10 +115,46 @@
     onClickOutside(element: ElementRef, f: (event: MouseEvent) => void): void
     /** A signal of a value kept on the disk under `key` (as JSON), `initial` where none is kept yet. */
     persistent<T>(key: string, initial: T): Signal<T>
+    /** lurq's router of these routes, made in create: draw it with `<Router router={..} />`. */
+    router(routes: Route[]): Navigation
+    /** The navigation of the router the component is under, or null. */
+    navigator(): Navigation | null
+    /** The path of the route the component is under. */
+    routePath(): string
+    /** The route's parameters: `{ id: "3" }` of `/notes/:id` at `/notes/3`. */
+    routeParams(): Record<string, string>
+    /** The address's query: `{ q: "lurq" }` of `?q=lurq`. */
+    routeQuery(): Record<string, string>
     onMounted(f: () => void): void
     onUnmounted(f: () => void): void
     afterLayout(f: () => void): void
   }
+
+  /** A route of `ctx.router`: a path and its component, layouts' children, a guard; or the fallback. */
+  export type Route =
+    | {
+        path: string
+        component: Component<any>
+        children?: Route[]
+        /** `true` lets the route be, `false` holds it, a path goes there instead. */
+        guard?: (route: { path: string; params: Record<string, string> }) => boolean | string | void
+      }
+    | { fallback: true; component: Component<any> }
+
+  /** Where a router is, and what moves it. */
+  export interface Navigation {
+    push(path: string): void
+    replace(path: string): void
+    back(): boolean
+    forward(): boolean
+    canBack(): boolean
+    canForward(): boolean
+  }
+
+  /** Draws the route `router` is at. */
+  export const Router: (props: { router: Navigation }) => LurqElement
+  /** Where a layout's child route is drawn. */
+  export const Outlet: (props: {}) => LurqElement
 
   /** A component: `(ctx, props) => render`, or a function that renders at once. */
   export type Component<P = {}> = (ctx: Ctx<P>, props: P) => Child | ((props: P) => Child)

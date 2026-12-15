@@ -112,3 +112,7 @@ export const registry = {
     return registryNatives.list(String(point)).map(asComponent)
   },
 }
+
+// lurq's router: where `ctx.router` draws the route it is at, and where a layout's child route goes.
+export const Router = "Router"
+export const Outlet = "Outlet"

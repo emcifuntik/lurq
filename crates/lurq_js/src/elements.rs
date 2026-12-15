@@ -75,6 +75,21 @@ fn collect<'js>(engine: &Engine, ctx: &Ctx<'js>, child: &Value<'js>, into: &mut 
     into.push(dynamic_element(engine, &props, key).map_err(|why| format!("<Dynamic>: {why}"))?);
     return Ok(());
   }
+  // lurq's router: what `ctx.router` made, drawn where it is placed, and the place a layout's child route goes.
+  #[cfg(feature = "router")]
+  if name == "Router" {
+    let router: Value = props.get("router").map_err(|error| error.to_string())?;
+    let handle = crate::router::router_of(&router).ok_or("<Router>: router is what ctx.router made")?;
+    into.push(Element::component::<lurq::components::Router>(
+      lurq::components::RouterProps { handle },
+    ));
+    return Ok(());
+  }
+  #[cfg(feature = "router")]
+  if name == "Outlet" {
+    into.push(Element::component::<lurq::components::Outlet>(()));
+    return Ok(());
+  }
   let gift = engine
     .gifts
     .get(&name)

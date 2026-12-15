@@ -766,6 +766,65 @@ fn app_natives<'js>(ctx: &Ctx<'js>, natives: &Object<'js>) -> rquickjs::Result<(
     ),
   )?;
 
+  #[cfg(feature = "router")]
+  natives.set(
+    "router",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, list: rquickjs::Array<'js>| -> rquickjs::Result<Value<'js>> {
+        let mut next = 0;
+        let routes = crate::router::routes(&js, &list, lurq::router::Routes::new(), &mut next)?;
+        let router = with_creating(&js, "router", |ctx| Ok(ctx.router(routes)))?;
+        crate::router::to_js(&js, crate::router::Held::Router(router))
+      },
+    ),
+  )?;
+
+  #[cfg(feature = "router")]
+  natives.set(
+    "navigator",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Value<'js>> {
+      match with_ctx(&js, "navigator", |ctx| Ok(ctx.navigator()))? {
+        Some(navigator) => crate::router::to_js(&js, crate::router::Held::Navigator(navigator)),
+        None => Ok(Value::new_null(js.clone())),
+      }
+    }),
+  )?;
+
+  #[cfg(feature = "router")]
+  natives.set(
+    "routePath",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<String> {
+      with_ctx(&js, "routePath", |ctx| Ok(ctx.route_path()))
+    }),
+  )?;
+
+  #[cfg(feature = "router")]
+  natives.set(
+    "routeParams",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Object<'js>> {
+      let params = with_ctx(&js, "routeParams", |ctx| Ok(ctx.route_params()))?;
+      let object = Object::new(js.clone())?;
+      for (name, value) in params.entries() {
+        object.set(name, value)?;
+      }
+      Ok(object)
+    }),
+  )?;
+
+  #[cfg(feature = "router")]
+  natives.set(
+    "routeQuery",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Object<'js>> {
+      let query = with_ctx(&js, "routeQuery", |ctx| Ok(ctx.route_query()))?;
+      let object = Object::new(js.clone())?;
+      for (name, value) in query.entries() {
+        object.set(name, value)?;
+      }
+      Ok(object)
+    }),
+  )?;
+
   natives.set(
     "window",
     Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Object<'js>> {

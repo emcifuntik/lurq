@@ -113,6 +113,12 @@
       historyBack: () => native.historyBack(),
       // Called with the press of the pointer outside `element`: asked in each render, as Rust's.
       onClickOutside: (element, f) => native.onClickOutside(element, f),
+      // lurq's router: routes of JS components, made in create; where the component is, read in a render.
+      router: state("router", (routes) => native.router(routes)),
+      navigator: () => native.navigator(),
+      routePath: () => native.routePath(),
+      routeParams: () => native.routeParams(),
+      routeQuery: () => native.routeQuery(),
       // A signal of a value kept on the disk under `key` as JSON: `initial` where nothing is kept yet.
       persistent: state("persistent", (key, initial) => {
         if (typeof native.persistent !== "function") throw new Error("ctx.persistent needs lurq_js's feature storage")
