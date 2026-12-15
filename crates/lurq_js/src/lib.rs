@@ -103,6 +103,8 @@ mod native;
 mod owner;
 mod plugin;
 mod props;
+#[cfg(feature = "query")]
+mod queries;
 mod registry;
 mod reload;
 #[cfg(feature = "router")]

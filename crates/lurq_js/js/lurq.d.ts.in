@@ -115,6 +115,20 @@
     onClickOutside(element: ElementRef, f: (event: MouseEvent) => void): void
     /** A signal of a value kept on the disk under `key` (as JSON), `initial` where none is kept yet. */
     persistent<T>(key: string, initial: T): Signal<T>
+    /**
+     * Data `fetch` gives for `args`, cached under `name` and its arguments and shared by every component that asks:
+     * asked in a render, which renders again when it settles or is fetched again.
+     */
+    query<T>(name: string, args: unknown, fetch: (...args: any[]) => Promise<T> | T): {
+      data: T | undefined
+      error: string | null
+      loading: boolean
+      fetching: boolean
+      refresh(): void
+      invalidate(): void
+    }
+    /** The app's cache of queries: what fetches a query again by its name (and its arguments). */
+    queries(): { invalidate(name: string, args?: unknown): void }
     /** lurq's form, made in create: its defaults, each field's check, what is told its values or its errors. */
     form(options: {
       defaults?: Record<string, string | number | boolean | [number, number]>

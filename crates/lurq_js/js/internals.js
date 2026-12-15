@@ -115,6 +115,15 @@
       onClickOutside: (element, f) => native.onClickOutside(element, f),
       // lurq's router: routes of JS components, made in create; where the component is, read in a render.
       router: state("router", (routes) => native.router(routes)),
+      // lurq's queries: data a function fetches, cached by its name and arguments and shared, asked in a render.
+      query: (name, args, fetch) => {
+        const list = args === undefined ? [] : Array.isArray(args) ? args : [args]
+        return native.query(name, JSON.stringify(list), fetch)
+      },
+      queries: () => {
+        const client = native.queries()
+        return { invalidate: (name, args) => client.invalidate(name, args === undefined ? undefined : JSON.stringify(Array.isArray(args) ? args : [args])) }
+      },
       // lurq's form: its fields for the inputs (`form.text("name")`), given to `<Form form>`.
       form: state("form", (options) => native.form(options ?? {})),
       navigator: () => native.navigator(),
@@ -276,8 +285,13 @@
     return id
   }
 
+  // Settles a query's promise into Rust's: `then` with what it gives, `fail` with what it throws.
+  const settleQuery = (value, then, fail) => {
+    Promise.resolve(value).then(then, fail)
+  }
+
   // Whether a value is an element JSX described (`jsx-runtime.js` marks them).
   const isElement = (value) => typeof value === "object" && value !== null && value[Symbol.for("lurq.element")] === true
 
-  return { makeEvent, shallowEqual, instantiate, identity, isElement }
+  return { makeEvent, shallowEqual, instantiate, identity, isElement, settleQuery }
 }

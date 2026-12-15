@@ -94,6 +94,18 @@ impl JsRuntimeHandle {
     std::thread::current().id() == self.0.ui
   }
 
+  /// Does `command` on the UI thread at its next turn, wherever it is asked from (a query's future).
+  #[cfg_attr(not(feature = "query"), allow(dead_code))]
+  pub(crate) fn run_on_ui(&self, command: impl FnOnce() + Send + 'static) {
+    self
+      .0
+      .queue
+      .lock()
+      .unwrap_or_else(|poisoned| poisoned.into_inner())
+      .push(Box::new(command));
+    arm(&self.0.wake, std::time::Duration::ZERO);
+  }
+
   /// Does `command` on the UI thread: at once there, at its next turn from another.
   fn run(&self, command: impl FnOnce() + Send + 'static) {
     if self.on_ui() {

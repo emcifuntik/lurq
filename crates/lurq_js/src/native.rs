@@ -766,6 +766,60 @@ fn app_natives<'js>(ctx: &Ctx<'js>, natives: &Object<'js>) -> rquickjs::Result<(
     ),
   )?;
 
+  // A query of the app's cache, asked in a render: what it holds now, and what fetches it again.
+  #[cfg(feature = "query")]
+  natives.set(
+    "query",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, name: String, args: String, fetch: Function<'js>| -> rquickjs::Result<Object<'js>> {
+        let name: Arc<str> = name.into();
+        let engine = runtime::running().ok_or_else(|| Exception::throw_message(&js, "no engine runs"))?;
+        crate::queries::register(name.clone(), engine.handles.save(fetch.into_value()));
+        let query = lurq::query::Query::<crate::queries::JsQuery>::new(crate::queries::JsQueryArgs {
+          name,
+          args: args.into(),
+        });
+        let handle = with_ctx(&js, "query", |ctx| Ok(ctx.query(query)))?;
+        let object = Object::new(js.clone())?;
+        let data = match handle.data() {
+          Some(data) => crate::convert::from_dyn(&js, data.value())?,
+          None => Value::new_undefined(js.clone()),
+        };
+        object.set("data", data)?;
+        object.set("error", handle.error().map(|error| error.to_string()))?;
+        object.set("loading", handle.loading())?;
+        object.set("fetching", handle.fetching())?;
+        let held = handle.clone();
+        object.set("refresh", Function::new(js.clone(), move || held.refresh()))?;
+        let held = handle;
+        object.set("invalidate", Function::new(js.clone(), move || held.invalidate()))?;
+        Ok(object)
+      },
+    ),
+  )?;
+
+  // The app's cache of queries, held: what invalidates a query by its name, after create (a mutation's success).
+  #[cfg(feature = "query")]
+  natives.set(
+    "queries",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Object<'js>> {
+      let client = with_ctx(&js, "queries", |ctx| Ok(ctx.query_client()))?;
+      let object = Object::new(js.clone())?;
+      object.set(
+        "invalidate",
+        Function::new(js.clone(), move |name: String, args: Value<'_>| {
+          let name: Arc<str> = name.into();
+          let args: Option<Arc<str>> = args.as_string().and_then(|args| args.to_string().ok()).map(Into::into);
+          client.invalidate(lurq::query::QueryWhere::<crate::queries::JsQuery>::new(move |query| {
+            query.name == name && args.as_ref().is_none_or(|args| query.args == *args)
+          }));
+        }),
+      )?;
+      Ok(object)
+    }),
+  )?;
+
   #[cfg(feature = "form")]
   natives.set(
     "form",

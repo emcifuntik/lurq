@@ -234,6 +234,11 @@ impl Component for JsHost {
   type Props = JsProps;
 
   fn create(ctx: &mut LurqCtx) -> Self {
+    // The app's cache of queries, where it gives none: what `ctx.query` keeps its data in.
+    #[cfg(feature = "query")]
+    if ctx.use_context::<lurq::query::QueryClient>().is_none() {
+      ctx.provide(lurq::query::QueryClient::new());
+    }
     let tag = match &ctx.props::<JsProps>().source {
       Source::Module { export, .. } => export.clone(),
       Source::Function(_) => Arc::from("JsHost"),
