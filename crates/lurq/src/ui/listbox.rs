@@ -81,6 +81,9 @@ pub enum ListboxState {
   Chosen,
   /// Of an option: it cannot be chosen.
   OptionDisabled,
+  /// Of an option: it is drawn faded while it can be chosen ([`SelectOption::faded`]): its label as a disabled
+  /// option's is, and it takes the pointer and the keys as any other.
+  OptionFaded,
   /// Of an option: it has a detail under its label, and is as high as its two lines need.
   Detail,
   /// Its options have a checkbox before their labels in place of the check at their ends
@@ -99,6 +102,7 @@ pub enum ListboxState {
 names!(ListboxState {
   Chosen => "chosen",
   OptionDisabled => "option_disabled",
+  OptionFaded => "option_faded",
   Detail => "detail",
   Checkboxes => "checkboxes",
   Disabled => "disabled",
@@ -402,6 +406,29 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
     self
   }
 
+  /// The bar of the options that scroll, in place of the theme's ([`Theme::scrollbar`]): the scrollbar of the
+  /// [`Content`](ListboxPart::Content) part, which is what scrolls. With [`ScrollBarPlacement::Reserved`] the bar has
+  /// a lane of its own at the end of what scrolls, and the options end before it: a count or a mark at an option's
+  /// end is never under its thumb (issue #376). A theme's recipe says it the same way, on `Content`.
+  ///
+  /// ```
+  /// use lurq::{
+  ///   components::SelectOption,
+  ///   core::Signal,
+  ///   layout::scrollbar::{ScrollBarPlacement, ScrollBarStyle},
+  ///   ui::Listbox,
+  /// };
+  ///
+  /// let listbox = Listbox::new(Signal::new(0), (0..40).map(|row| SelectOption::new(row, format!("Row {row}"))))
+  ///   .scrollbar(ScrollBarStyle { placement: ScrollBarPlacement::Reserved, ..ScrollBarStyle::default() });
+  /// ```
+  ///
+  /// [`Theme::scrollbar`]: crate::app::theme::Theme::scrollbar
+  /// [`ScrollBarPlacement::Reserved`]: crate::layout::scrollbar::ScrollBarPlacement::Reserved
+  pub fn scrollbar(self, scrollbar: crate::layout::scrollbar::ScrollBarStyle) -> Self {
+    self.style(ListboxPart::Content, |s| s.scrollbar(scrollbar))
+  }
+
   /// Lays rules over the theme's recipe for this listbox.
   pub fn rules(mut self, rules: &Recipe) -> Self {
     self.rules = self.rules.extend(rules);
@@ -467,17 +494,24 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
     let root = theme
       .resolve::<Self>(&base, Some(&self.rules))
       .owned_by(self.id.as_ref());
-    let resolve = |chosen: bool, disabled: bool, detail: bool| {
+    let resolve = |chosen: bool, disabled: bool, detail: bool, faded: bool| {
       let case = base
         .clone()
         .state(ListboxState::Chosen, chosen)
         .state(ListboxState::OptionDisabled, disabled)
-        .state(ListboxState::Detail, detail);
+        .state(ListboxState::Detail, detail)
+        .state(ListboxState::OptionFaded, faded);
       theme.resolve::<Self>(&case, Some(&self.rules)).owned_like(&root)
     };
-    // An option is in one of eight cases: each is resolved once, however many options there are.
-    let cases = [false, true]
-      .map(|chosen| [false, true].map(|disabled| [false, true].map(|detail| resolve(chosen, disabled, detail))));
+    // An option is in one of eight cases, sixteen where some are faded: each is resolved once, however many options
+    // there are.
+    let cases_of = |faded: bool| {
+      [false, true].map(|chosen| {
+        [false, true].map(|disabled| [false, true].map(|detail| resolve(chosen, disabled, detail, faded)))
+      })
+    };
+    let cases = cases_of(false);
+    let faded_cases = self.options.iter().any(SelectOption::is_faded).then(|| cases_of(true));
 
     let many = self.many;
     let ids: Vec<T> = self.options.iter().map(|option| option.value().clone()).collect();
@@ -529,6 +563,10 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
         let disabled = !enabled[index];
         // An option has an id of its own, which its parts are named after.
         let id: Option<Arc<str>> = self.id.as_ref().map(|id| Arc::from(format!("{id}-{index}")));
+        let cases = match &faded_cases {
+          Some(faded) if option.is_faded() => faded,
+          _ => &cases,
+        };
         let recipe = cases[usize::from(is_chosen)][usize::from(option.is_disabled())]
           [usize::from(option.detail_text().is_some())]
         .item(id.as_ref(), ListboxPart::Option);
@@ -551,9 +589,10 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
           label: Arc::from(option.label()),
           label_type: option.text_patch(),
           tooltip: option.tooltip_text().cloned(),
-          // Its label is referred to where its tooltip waits for it to be cut.
-          cut: (option.tooltip_text().is_some() && option.tooltip_only_when_cut()).then(ElementRef::new),
+          // Its label and its detail are referred to where its tooltip waits for one of them to be cut.
+          cut: (option.tooltip_text().is_some() && option.tooltip_only_when_cut()).then(Default::default),
           group: option.starts_group().map(Arc::from),
+          overflows: option.overflows(),
           detail: option.detail_text().cloned(),
           hint: option.hint_text().cloned(),
           leading,
@@ -670,10 +709,19 @@ impl ListboxView {
 
   /// The box in the style of its root, with `content` in what scrolls in it: a listbox to what reads the tree.
   pub fn root(&self, content: Column) -> Column {
-    let scroll = ScrollVertical::new(content)
+    let mut scroll = ScrollVertical::new(content)
       .width(Dimension::Pct(100.0))
       .flex_full(0.0, 1.0, None);
+    if let Some(bar) = self.scrollbar() {
+      scroll = scroll.scrollbar(bar);
+    }
     self.frame().child(scroll)
+  }
+
+  /// The bar of what scrolls, where the recipe gives one in place of the theme's: the scrollbar of the
+  /// [`Content`](ListboxPart::Content) part ([`Listbox::scrollbar`]).
+  pub fn scrollbar(&self) -> Option<crate::layout::scrollbar::ScrollBarStyle> {
+    self.part(ListboxPart::Content).rest().scrollbar
   }
 
   /// The box in the style of its root, with nothing in it yet: a listbox to what reads the tree. What
@@ -767,9 +815,11 @@ pub struct ListboxOption {
   label_type: Option<super::TextPatch>,
   /// What the option says in a tooltip beside it, where it has one ([`SelectOption::tooltip`]).
   tooltip: Option<Arc<str>>,
-  /// Its label as it is drawn, where its tooltip shows only while the label is cut
+  /// Where its label and its detail give way with an ellipsis ([`SelectOption::label_overflow`]).
+  overflows: (TextOverflow, TextOverflow),
+  /// Its label and its detail as they are drawn, where its tooltip shows only while one of them is cut
   /// ([`SelectOption::tooltip_when_cut`]): what says whether the last layout cut it.
-  cut: Option<ElementRef>,
+  cut: Option<(ElementRef, ElementRef)>,
   forced: Option<Interaction>,
   pick: Option<Arc<dyn Fn(Pick) + Send + Sync>>,
   select_all: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -868,8 +918,8 @@ impl ListboxOption {
     let mut line = label
       .text_over(&self.label, self.label_type.as_ref())
       .nowrap()
-      .text_overflow(TextOverflow::Elipsis);
-    if let Some(cut) = &self.cut {
+      .text_overflow(self.overflows.0);
+    if let Some((cut, _)) = &self.cut {
       line = line.ref_element(cut.clone());
     }
     let mut text = Column::new().flex(1.0).min_width(Dimension::Px(0.0)).child(
@@ -886,7 +936,13 @@ impl ListboxOption {
           .width(fill)
           .min_width(Dimension::Px(0.0))
           .part(&part)
-          .child(part.text(detail).nowrap().text_overflow(TextOverflow::Elipsis)),
+          .child({
+            let line = part.text(detail).nowrap().text_overflow(self.overflows.1);
+            match &self.cut {
+              Some((_, cut)) => line.ref_element(cut.clone()),
+              None => line,
+            }
+          }),
       );
     }
     text
@@ -957,13 +1013,14 @@ impl ListboxOption {
     let tooltip =
       super::Tooltip::new(&text).placement(crate::app::ctx::Placement::Right.toward_end(super::current_direction()));
     match &self.cut {
-      // Only while its label is cut, as an option of a select's list told the same. It describes the option to what
-      // reads the tree either way, where it says more than the label and the option has no detail that does.
-      Some(cut) => {
+      // Only while its label or its detail is cut, as an option of a select's list told the same. It describes the
+      // option to what reads the tree either way, where it says more than the label and the option has no detail
+      // that does.
+      Some((label, detail)) => {
         if self.detail.is_none() && *text != *self.label {
           option = option.describe("a11y_description", text.clone());
         }
-        tooltip.when_cut(cut).declared(option)
+        tooltip.when_cut(label).when_cut(detail).declared(option)
       }
       None => tooltip.declared(option),
     }
@@ -1056,6 +1113,8 @@ impl<T: Send + Sync + 'static, V: ?Sized + 'static> Themed for Listbox<T, V> {
       })
       .state(Chosen, Label, |s| s.weight(FontWeight::Medium))
       .state(OptionDisabled, Label, |s| s.foreground(MutedForeground).opacity(0.6))
+      // A faded option reads as a disabled one, and is chosen as any other.
+      .state(ListboxState::OptionFaded, Label, |s| s.foreground(MutedForeground).opacity(0.6))
       // With checkboxes, the checkbox says what is chosen: no highlight and no heavier label.
       .when(Selector::new().state(Chosen).state(ListboxState::Checkboxes), Option, |s| {
         s.background(Color::new(0, 0, 0, 0))
@@ -1253,8 +1312,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Componen
       gap: view.part(ListboxPart::Content).rest().gap.unwrap_or_default(),
     };
     let shown = self.shown.clone();
-    let list = VirtualizedList::new_shared(ctx, items)
-      .with_scroll_state(self.rows.scroll.clone())
+    let mut list = VirtualizedList::new_shared(ctx, items).with_scroll_state(self.rows.scroll.clone());
+    if let Some(bar) = view.scrollbar() {
+      list = list.scrollbar(bar);
+    }
+    let list = list
       .reveal_key(self.rows.reveal_key.get().or(entry))
       .reveal_request(self.rows.reveal_request.get())
       .estimate_height(move |item: &OptionItem| step + item.taller + if item.grouped { group } else { 0.0 })

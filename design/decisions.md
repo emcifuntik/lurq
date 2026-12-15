@@ -28,7 +28,40 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Not taken.** Every static family of the system at every weight: many more faces for cosmic-text to match each new
   style against, for fonts that are no fallback. With the fallback families alone the database of the Windows
   machine it was built on went from 169 faces to 301, filled in about 4 ms of a debug build.
-- **State.** In work on `fix/issue-382` (PR #384).
+- **State.** Built (PR #384).
+
+### Cut texts, their tooltips, a faded option and a listbox's bar (issues #371–#381)
+
+- **Question.** Nine issues, all of 2026-12-13 and 12-14: a text cut only at its end (#371); a select's option whose
+  tooltip-when-cut read only its label (#372); no way to draw an option faded and keep it choosable (#373); a cut
+  label's tooltip that went for good when its holder rendered, its `ElementRef` made at each build (#374); a
+  listbox's overlay bar over its options' ends (#376); a menu item's cut label with no tooltip and no ref (#377); a
+  mounted tooltip said to lose its element's last pixel column (#379); an empty shrinking child that stopped the
+  later shrink orders (#380); a cut end-aligned text a letter short of its room (#381).
+- **Decision (Ivan asked for the fixes, 2026-12-15; Claude chose the forms).**
+  - **#371.** Two more `TextOverflow` variants, `ElipsisStart` and `ElipsisMiddle`, spelled as the `Elipsis` they
+    stand beside; a middle cut keeps about as many letters of the start as of the end, the odd one at the start. An
+    option's label and second line take one each (`SelectOption::label_overflow`, `detail_overflow`), as the issue
+    asks of the parts that draw one.
+  - **#372.** `Tooltip::when_cut` given again names one more text, and the tooltip shows while any is cut; the
+    option's `tooltip_when_cut` counts its second line, in a select's list and in a listbox. Not a setting of its
+    own: a tooltip that waits for "the label being cut" means the option's words, whichever line cuts them.
+  - **#373.** `SelectOption::faded(true)`, drawn as a disabled option is unless a recipe says otherwise
+    (`SelectState::Faded`, `ListboxState::OptionFaded`, the engine's `SelectStyle::option_faded`). Nothing is told to
+    tooling: it is an option as any other.
+  - **#374.** Fixed in the tooltip, for every holder at once: until a new ref is laid out, the tooltip reads the
+    one of the build before. `ListItem::title_ref`, which the issue's comment asks for, beside it.
+  - **#376.** A listbox's own bar, `Listbox::scrollbar`, as the scrollbar of its `Content` part, which a recipe can
+    say. The lane is `ScrollBarPlacement::Reserved`, which the engine has: no second way of keeping a lane.
+  - **#377.** A tooltip while the label is cut, on by default, at the item's end so that it covers no other item;
+    `MenuItem::tooltip_when_cut(false)` and `MenuItem::label_ref`. The focus shows it as it shows any tooltip.
+  - **#380.** A child with nothing to share by (a size of 0) takes no part of an order's overflow and does not
+    count as having taken it.
+  - **#381.** As CSS: a text cut on its one line keeps the room it was cut to, whatever its alignment.
+  - **#379.** Not reproduced at master `d485a59f`: a capture of both renderers at 150% on a hidden surface
+    (`examples/tooltip_edge_capture_check.rs`), with the ink of the last glyph in the box's last pixel, draws the
+    same pixels with the tooltip mounted and without.
+- **State.** Built (PR #383); #379 left open.
 
 ### JavaScript: everything of lurq from JS
 

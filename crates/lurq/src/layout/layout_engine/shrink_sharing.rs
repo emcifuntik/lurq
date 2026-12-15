@@ -40,13 +40,17 @@ pub(super) fn share_within_order(
     &mut remaining_shrink,
     outcomes,
   );
+  // A child with nothing to share by (a size of 0) has nothing to give: it neither takes the overflow nor keeps it
+  // from the later orders (issue #380).
   let active: Vec<usize> = (0..shrinking.len())
     .filter(|&slot| !frozen[slot])
     .map(|slot| shrinking[slot])
+    .filter(|&index| weight(items[index]) > 0.0)
     .collect();
   if active.is_empty() {
     return remaining_overflow;
   }
+  let remaining_shrink = weight_sum(items, &active);
   let shares: Vec<f32> = active
     .iter()
     .map(|&index| remaining_overflow * (weight(items[index]) / remaining_shrink))

@@ -402,6 +402,20 @@ lurq::components::Text::new("Connected to production cluster")
   .text_overflow(TextOverflow::Elipsis)
 ```
 
+`TextOverflow::Elipsis` cuts the text at its end. Where the end is what tells texts apart, cut it elsewhere:
+`TextOverflow::ElipsisStart` keeps its end (`…-billing-portal-v2-2`), and `TextOverflow::ElipsisMiddle` keeps its start and
+its end, about as much of each (`module/cust…portal-v2-2`): a path whose last folder matters, a numbered name, a file
+with its extension. A cut text keeps the room it was cut to, as `text-overflow: ellipsis` does on the web, so its
+alignment places what is drawn in that room: an end-aligned cut text ends at the room's end.
+
+```rust
+lurq::components::Text::new("module/customer-billing-portal-v2-2")
+  .nowrap()
+  .flex_shrink(1.0)
+  .min_width(0.0)
+  .text_overflow(TextOverflow::ElipsisMiddle)
+```
+
 ### Transformed Text
 
 Text uses `TextTransformMode::Bitmap` by default. In this mode the glyphs are rasterized normally, then transformed during rendering. This keeps glyph placement in float screen space and is the right default for animated transforms because it does not create a new glyph atlas entry for every angle.

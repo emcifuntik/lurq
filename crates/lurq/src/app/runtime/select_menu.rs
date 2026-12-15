@@ -380,6 +380,7 @@ fn option_row(
     highlighted: state.highlighted() == Some(index),
     selected: state.is_selected(index),
     disabled: state.is_disabled(index),
+    faded: state.is_faded(index),
   };
   let mut part = style.resolved_option(option);
   apply_select_menu_edge_radius(&mut part, &style.menu, edges);
@@ -416,10 +417,11 @@ fn option_row(
   };
   let slots = [leading, trailing];
   let mut text = part.label_node(label, state.option_type(index).as_ref());
-  // The label of an option whose tooltip shows only while it is cut is referred to: as the list lays it out, not as
-  // a row measured for its natural width, which is whole.
-  if !probe && let Some(label) = state.tip_label(index) {
-    text = text.ref_element(label);
+  // The label and the second line of an option whose tooltip shows only while one of them is cut are referred to:
+  // as the list lays them out, not as a row measured for its natural width, which is whole.
+  let tip_lines = state.tip_lines(index).filter(|_| !probe);
+  if let Some(lines) = &tip_lines {
+    text = text.ref_element(lines.label.clone());
   }
   // The suffix follows the label and stays whole, in its own style over the row's.
   let suffix = more.as_ref().and_then(|more| more.suffix.as_ref()).map(|suffix| {
@@ -431,7 +433,9 @@ fn option_row(
     label: text,
     suffix,
     detail: state.detail(index),
+    detail_ref: tip_lines.map(|lines| lines.detail),
     detail_type: more.and_then(|more| more.detail_type),
+    overflows: state.overflows(index),
   };
   let content = option_content(&part, style, lines, slots, !probe, measure);
   let multiple = state.multiple();
@@ -503,6 +507,10 @@ struct OptionLines {
   /// The option's suffix, in its style: it follows the label and keeps its width.
   suffix: Option<Node>,
   detail: Option<Arc<str>>,
+  /// What refers to the detail line, where the option's tooltip shows only while a line of it is cut.
+  detail_ref: Option<crate::core::ElementRef>,
+  /// Where the label and the detail line give way with an ellipsis.
+  overflows: (TextOverflow, TextOverflow),
   /// The type of the option's own its detail line is drawn in, over that of every detail line.
   detail_type: Option<crate::node::select_style::OptionType>,
 }
@@ -527,27 +535,30 @@ fn option_content(
 ) -> Node {
   let grow = |node: Node| if grows { node.flex(1.0) } else { node };
   let full = |node: Node| if grows { node.width(Dimension::Pct(100.0)) } else { node };
-  let line = |node: Node| {
-    node
-      .text_wrap(false)
-      .text_overflow(TextOverflow::Elipsis)
-      .min_width(0.0)
-  };
+  let line = |node: Node, overflow: TextOverflow| node.text_wrap(false).text_overflow(overflow).min_width(0.0);
+  let (label_overflow, detail_overflow) = lines.overflows;
   let layout = &style.layout;
   // The label gives way before its suffix, which follows it: the room the two leave is after them.
   let label = match lines.suffix {
     Some(suffix) => Node::row(
       layout.suffix_gap,
       Alignment::Center,
-      vec![line(lines.label).flex_shrink(1.0), suffix],
+      vec![line(lines.label, label_overflow).flex_shrink(1.0), suffix],
     )
     .min_width(0.0),
-    None => line(lines.label),
+    None => line(lines.label, label_overflow),
   };
   let detail = lines.detail.map(|detail| {
     let mut detail_part = part.clone();
     detail_part.merge_from(&style.option_detail);
-    line(detail_part.label_node(&detail, lines.detail_type.as_ref()))
+    let node = line(
+      detail_part.label_node(&detail, lines.detail_type.as_ref()),
+      detail_overflow,
+    );
+    match lines.detail_ref {
+      Some(detail_ref) => node.ref_element(detail_ref),
+      None => node,
+    }
   });
   let adorned = leading.is_some() || trailing.is_some();
   let gap = style.option_adornment_gap;
