@@ -42,7 +42,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   - **#379.** Not reproduced at master `d485a59f`: a capture of both renderers at 150% on a hidden surface
     (`examples/tooltip_edge_capture_check.rs`), with the ink of the last glyph in the box's last pixel, draws the
     same pixels with the tooltip mounted and without.
-- **State.** In work on `fix/issues-371-381`.
+- **State.** In work on `fix/issues-371-381` (PR #383); #379 left open.
 
 ## 2026-12-08
 
