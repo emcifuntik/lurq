@@ -395,7 +395,6 @@ impl CodeBlock {
   ///   .style("comment", CodeStyle::new().foreground(Color::from_hex("#a8a29e")).italic());
   /// let block = CodeBlock::new("fn main() {} // the start").language("rust").code_scheme(ember);
   /// ```
-  #[dynamic(skip = "the code's colors are the theme's, set in Rust")]
   pub fn code_scheme(mut self, scheme: CodeScheme) -> Self {
     self.scheme = Some(Arc::new(scheme));
     self

@@ -332,7 +332,8 @@ type Layer = Arc<Mutex<Box<dyn FnMut(&VideoPlayback) -> Element + Send>>>;
 /// What a player is doing, as a layer of the app's own is built from it ([`VideoPlayer::child_with`]): where
 /// it is and how long, whether it plays, and the ways to move it. It is what the player's own bar would show,
 /// so a seek line and a time of the app's are in step with the picture, with a source or without one.
-#[derive(Clone)]
+#[derive(Clone, lurq_macros::DynStruct)]
+#[dyn_struct(to)]
 pub struct VideoPlayback {
   /// Whether it plays.
   pub playing: bool,
@@ -833,7 +834,6 @@ impl VideoPlayer {
   /// ```
   ///
   /// It lies over the layers given with [`child`](Self::child), in the order it was added among its like.
-  #[dynamic(skip = "a layer Rust draws from the playback")]
   pub fn child_with<E: Into<Element>>(mut self, mut layer: impl FnMut(&VideoPlayback) -> E + Send + 'static) -> Self {
     let build: Box<dyn FnMut(&VideoPlayback) -> Element + Send> = Box::new(move |playback| layer(playback).into());
     self.layers.push(Arc::new(Mutex::new(build)));

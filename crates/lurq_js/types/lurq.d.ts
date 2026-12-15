@@ -4551,6 +4551,8 @@ declare module "lurq" {
     language?: string
     /** Styles the tokens named `name` (`"keyword"`, `"string.escape"`, `"function.macro"`) over the theme's code colors: a part of that name in the block's recipe. A token with no style of its own name takes its less particular name's (`keyword.control.rust`, `keyword.control`, `keyword`). */
     tokenStyle?: [string, PartStyleOptions]
+    /** Draws its tokens in the colors of `scheme` in place of the theme's: a block that looks apart from the rest of the app's code, as a terminal's. `token_style` styles a name over it. */
+    codeScheme?: {  }
     /** What the bar shows in place of the language: a file's name. On one line, ending in an ellipsis where the bar has no room. */
     title?: string
     /** What the bar shows after its title, before the copy button: what the app says of the code, as how many lines it has ("22 lines"). On one line; the title gives way first where the bar has no room. */

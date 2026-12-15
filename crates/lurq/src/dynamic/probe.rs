@@ -462,6 +462,35 @@ impl ToDyn for crate::app::Accelerator {
   }
 }
 
+/// A function of Rust's a binding calls: the value it is called with read as `T`.
+impl<T: FromDyn + 'static> ToDyn for std::sync::Arc<dyn Fn(T) + Send + Sync> {
+  const TY: DynType = DynType::Handler(super::EventKind::Values(&[T::TY]));
+
+  fn to_dyn(&self) -> DynValue {
+    let f = self.clone();
+    DynValue::Callback(super::DynCallback::new(move |value| {
+      match T::from_dyn(Arg::new("value", value)) {
+        Ok(value) => f(value),
+        Err(why) => super::told_wrong(&why),
+      }
+      DynValue::Null
+    }))
+  }
+}
+
+/// A function of Rust's a binding calls with nothing.
+impl ToDyn for std::sync::Arc<dyn Fn() + Send + Sync> {
+  const TY: DynType = DynType::Handler(super::EventKind::Void);
+
+  fn to_dyn(&self) -> DynValue {
+    let f = self.clone();
+    DynValue::Callback(super::DynCallback::new(move |_| {
+      f();
+      DynValue::Null
+    }))
+  }
+}
+
 /// A role's name, as it is written.
 impl ToDyn for crate::app::theme::RoleName {
   const TY: DynType = DynType::String;

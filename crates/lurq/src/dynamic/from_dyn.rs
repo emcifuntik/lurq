@@ -1159,6 +1159,44 @@ native_from_dyn! {
   crate::components::Control<(f64, f64)> => "range field";
 }
 
+/// The colors of code: a map of each token's role (`keyword`, `comment`) to a color, or to a map of `color`,
+/// `weight` and `italic`.
+impl FromDyn for crate::app::theme::CodeScheme {
+  const TY: DynType = DynType::Struct(&[]);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    use crate::app::theme::{CodeScheme, CodeStyle};
+    let error = arg.error("a map of each role to a color or to { color, weight, italic }");
+    let DynValue::Map(entries) = arg.into_value() else {
+      return Err(error);
+    };
+    let mut scheme = CodeScheme::new();
+    for (role, value) in entries {
+      let style = match value {
+        DynValue::Map(_) => {
+          let mut fields = Fields::of(Arg::new(role.to_string(), value), "a role's style")?;
+          let style = CodeStyle {
+            color: fields.take::<crate::node::text_color::TextColor>("color")?,
+            weight: fields.take::<crate::layout::text_style::FontWeight>("weight")?,
+            italic: fields.take::<bool>("italic")?,
+          };
+          fields.done()?;
+          style
+        }
+        color => CodeStyle {
+          color: Some(crate::node::text_color::TextColor::from_dyn(Arg::new(
+            role.to_string(),
+            color,
+          ))?),
+          ..CodeStyle::default()
+        },
+      };
+      scheme = scheme.style(&*role, style);
+    }
+    Ok(scheme)
+  }
+}
+
 /// Rich text as its Markdown.
 #[cfg(feature = "markdown")]
 impl FromDyn for crate::components::RichText {

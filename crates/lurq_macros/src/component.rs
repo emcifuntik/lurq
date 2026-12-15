@@ -183,7 +183,7 @@ fn param_of(ty: &Type) -> Option<Param> {
           {
             return Some(Param::With(arguments.inputs[0].clone()));
           }
-          ("Fn", PathArguments::Parenthesized(arguments)) => {
+          ("Fn" | "FnMut", PathArguments::Parenthesized(arguments)) => {
             return Some(Param::Callback {
               args: arguments.inputs.iter().cloned().collect(),
               ret: match &arguments.output {
