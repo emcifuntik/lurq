@@ -230,7 +230,7 @@ pub enum CollisionStrategy {
 /// as the other half of a split button, are not triggers. An overlay that is
 /// only declared while open has no trigger while it is closed: declare it
 /// always and drive it with its open signal.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, lurq_macros::DynEnum)]
 pub enum OutsidePress {
   /// The press only closes the popup, like a native menu: the element under
   /// the pointer receives no press, release or click, and focus does not move.

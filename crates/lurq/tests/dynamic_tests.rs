@@ -531,3 +531,21 @@ fn every_element_of_the_design_system_is_built_by_name() {
     elements.len()
   );
 }
+
+#[test]
+fn lurqs_building_blocks_are_built_by_name_from_their_own_setters() {
+  let mut report = String::new();
+  for (name, built, left, _) in dynamic::building_block_coverage() {
+    if !built || !left.is_empty() {
+      report.push_str(&format!(
+        "{name}{}: {}\n",
+        if built { "" } else { " (not built)" },
+        left.join(", ")
+      ));
+    }
+  }
+  assert!(
+    report.is_empty(),
+    "lurq's building blocks left out of what a binding builds:\n{report}"
+  );
+}

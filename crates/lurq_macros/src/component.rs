@@ -278,16 +278,22 @@ fn read(param: &Param, arg: &syn::Ident, value: &syn::Ident, prop: &str) -> (Tok
     ),
     Param::Callback { args, ret } => {
       let names: Vec<syn::Ident> = (0..args.len()).map(|index| format_ident!("given{index}")).collect();
-      let tells: Vec<TokenStream> = args
+      // A `&mut Ctx` the function is given is lurq's, for a page built in a component of its own: a binding's
+      // function builds its elements without it.
+      let is_ctx = |ty: &Type| {
+        matches!(ty, Type::Reference(reference) if reference.mutability.is_some()
+          && matches!(&*reference.elem, Type::Path(path) if path.path.segments.last().is_some_and(|last| last.ident == "Ctx")))
+      };
+      let told_args: Vec<(&Type, &syn::Ident)> = args.iter().zip(&names).filter(|(ty, _)| !is_ctx(ty)).collect();
+      let tells: Vec<TokenStream> = told_args
         .iter()
-        .map(|ty| quote!((&crate::dynamic::probe::Probe::<#ty>::new()).tells()))
+        .map(|(ty, _)| quote!((&crate::dynamic::probe::Probe::<#ty>::new()).tells()))
         .collect();
-      let told: Vec<TokenStream> = args
+      let told: Vec<TokenStream> = told_args
         .iter()
-        .zip(&names)
         .map(|(ty, name)| quote!((&crate::dynamic::probe::Probe::<#ty>::new()).tell(&#name)))
         .collect();
-      let value_told = match args.len() {
+      let value_told = match told_args.len() {
         0 => quote!(crate::dynamic::DynValue::Null),
         1 => quote!(#(#told)*),
         _ => quote!(crate::dynamic::DynValue::Array(::std::vec![#(#told),*])),

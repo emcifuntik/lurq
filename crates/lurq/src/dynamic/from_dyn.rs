@@ -1081,6 +1081,38 @@ impl FromDyn for Result<(), String> {
   }
 }
 
+/// A grid's track: a number of pixels, `"auto"`, or a share of what is left, `"2fr"`.
+impl FromDyn for crate::layout::grid::GridTrack {
+  const TY: DynType = DynType::Length;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    use crate::layout::grid::GridTrack;
+    let error = arg.error("a number of pixels, \"auto\" or a share such as \"2fr\"");
+    match arg.into_value() {
+      DynValue::Number(pixels) => Ok(GridTrack::Px(pixels as f32)),
+      DynValue::String(text) if &*text == "auto" => Ok(GridTrack::Auto),
+      DynValue::String(text) => text
+        .strip_suffix("fr")
+        .and_then(|share| share.trim().parse::<f32>().ok())
+        .map(GridTrack::Fr)
+        .ok_or(error),
+      _ => Err(error),
+    }
+  }
+}
+
+/// Whether an overlay is open: a boolean the app holds, or a signal of one it sets.
+impl FromDyn for crate::app::ctx::OpenState {
+  const TY: DynType = DynType::Value(super::ValueKind::Flag);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    match arg.flag_value()? {
+      super::Bound::Value(open) => Ok(crate::app::ctx::OpenState::Static(open)),
+      super::Bound::Signal(open) => Ok(crate::app::ctx::OpenState::Signal(open)),
+    }
+  }
+}
+
 /// Rich text as its Markdown.
 #[cfg(feature = "markdown")]
 impl FromDyn for crate::components::RichText {

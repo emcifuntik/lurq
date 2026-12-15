@@ -70,7 +70,7 @@ pub fn intrinsics() -> &'static [Intrinsic] {
   static ALL: std::sync::OnceLock<Vec<Intrinsic>> = std::sync::OnceLock::new();
   ALL.get_or_init(|| {
     let mut all: Vec<Intrinsic> = INTRINSICS.to_vec();
-    for generated in crate::ui::dynamic_intrinsics() {
+    for generated in crate::ui::dynamic_intrinsics().into_iter().chain(building_blocks()) {
       if !all.iter().any(|written| written.name == generated.name) {
         all.push(generated);
       }
@@ -478,3 +478,42 @@ static INTRINSICS: &[Intrinsic] = &[
     build: media::audio_player,
   },
 ];
+
+/// lurq's own building blocks, generated as the design system's components are.
+fn building_blocks() -> Vec<Intrinsic> {
+  use crate::components::{Grid, Pager, Popup};
+  [
+    Grid::dynamic_intrinsic(),
+    Pager::dynamic_intrinsic(),
+    Popup::dynamic_intrinsic(),
+  ]
+  .into_iter()
+  .flatten()
+  .collect()
+}
+
+/// What of lurq's building blocks is left out of what a binding builds, setter by setter: for the coverage test.
+#[doc(hidden)]
+pub fn building_block_coverage() -> Vec<(&'static str, bool, Vec<&'static str>, Vec<(&'static str, &'static str)>)> {
+  use crate::components::{Grid, Pager, Popup};
+  vec![
+    (
+      "Grid",
+      Grid::dynamic_intrinsic().is_some(),
+      Grid::dynamic_left_out(),
+      Grid::dynamic_skipped(),
+    ),
+    (
+      "Pager",
+      Pager::dynamic_intrinsic().is_some(),
+      Pager::dynamic_left_out(),
+      Pager::dynamic_skipped(),
+    ),
+    (
+      "Popup",
+      Popup::dynamic_intrinsic().is_some(),
+      Popup::dynamic_left_out(),
+      Popup::dynamic_skipped(),
+    ),
+  ]
+}

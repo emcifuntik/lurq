@@ -27,7 +27,7 @@ pub use clock::{arm, thread_frame, thread_timeout, timer_now};
 #[doc(hidden)]
 pub(crate) use from_dyn::Fields;
 pub use from_dyn::{FromDyn, mirror};
-pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
+pub use intrinsics::{Children, Intrinsic, build, building_block_coverage, intrinsic, intrinsics};
 pub use key::{DynKey, OrderedNumber};
 pub use modifiers::modifiers;
 pub use probe::ToDyn;
