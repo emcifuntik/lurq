@@ -493,6 +493,8 @@ fn building_blocks() -> Vec<Intrinsic> {
   .flatten()
   .collect();
   all.extend(super::mounted::intrinsics());
+  #[cfg(feature = "canvas")]
+  all.push(super::canvas::intrinsic());
   all
 }
 

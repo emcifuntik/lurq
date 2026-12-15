@@ -348,6 +348,15 @@ pub(crate) fn from_dyn<'js>(ctx: &Ctx<'js>, value: DynValue) -> rquickjs::Result
     DynValue::Signal(DynSignal::Number(signal)) => crate::signals::to_js(ctx, SignalKind::Number(signal))?,
     DynValue::Signal(DynSignal::Text(signal)) => crate::signals::to_js(ctx, SignalKind::Text(signal))?,
     DynValue::Signal(DynSignal::Flag(signal)) => crate::signals::to_js(ctx, SignalKind::Flag(signal))?,
+    // A canvas's 2D context is drawn through: an object of its methods, as a browser's.
+    #[cfg(feature = "svg")]
+    DynValue::Native(native) if native.get::<lurq::canvas::Context2D>().is_some() => {
+      let context = native
+        .get::<lurq::canvas::Context2D>()
+        .cloned()
+        .expect("asked just now");
+      crate::canvas::context_to_js(ctx, context)?
+    }
     DynValue::Native(native) => crate::opaque::native_to_js(ctx, native)?,
     // What a signal of data holds now: JS's own signals are of its values.
     DynValue::Signal(DynSignal::Value(signal)) => from_dyn(ctx, signal.get_untracked().value())?,

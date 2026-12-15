@@ -287,3 +287,41 @@ fn a_virtualized_list_mounts_the_rows_in_view() {
     shown.len()
   );
 }
+
+#[cfg(feature = "svg")]
+#[test]
+fn a_canvas_is_drawn_by_its_paint_function() {
+  let (_app, tree, lines) = show(
+    r##"
+      import { Canvas } from "lurq"
+      export function Screen() {
+        return (
+          <Canvas
+            width={120}
+            height={80}
+            paint={(c) => {
+              c.fillStyle = "#ff6600"
+              c.fillRect(0, 0, 60, 40)
+              c.beginPath()
+              c.arc(90, 40, 20, 0, Math.PI * 2)
+              c.lineWidth = 3
+              c.strokeStyle = "#222"
+              c.stroke()
+              c.font = "bold 14px sans-serif"
+              const { width, height } = c.size()
+              console.log(`painted ${width}x${height} ${c.fillStyle} ${c.font} ${c.measureText("lurq").width > 0}`)
+            }}
+          />
+        )
+      }
+    "##,
+  );
+  no_error_box(&texts(&tree));
+  let lines = lines.lock().unwrap();
+  assert!(
+    lines
+      .iter()
+      .any(|line| line == "painted 120x80 #ff6600 bold 14px sans-serif true"),
+    "{lines:?}"
+  );
+}

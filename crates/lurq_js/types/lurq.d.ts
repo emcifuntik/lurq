@@ -171,6 +171,63 @@ declare module "lurq" {
     readonly kind: Kind
   }
 
+  /** A canvas's 2D context, drawn through as a browser's: what `<Canvas paint>` is given. */
+  export interface CanvasContext {
+    size(): { width: number; height: number }
+    save(): void
+    restore(): void
+    reset(): void
+    clear(): void
+    fillStyle: string
+    strokeStyle: string
+    globalAlpha: number
+    globalCompositeOperation: string
+    lineWidth: number
+    lineCap: "butt" | "round" | "square"
+    lineJoin: "miter" | "round" | "bevel"
+    miterLimit: number
+    setLineDash(dash: number[]): void
+    getLineDash(): number[]
+    lineDashOffset: number
+    /** A CSS font: `"bold 14px Inter"`. */
+    font: string
+    textAlign: "left" | "center" | "right" | "start" | "end"
+    textBaseline: "alphabetic" | "top" | "hanging" | "middle" | "bottom" | "ideographic"
+    setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void
+    resetTransform(): void
+    transform(a: number, b: number, c: number, d: number, e: number, f: number): void
+    translate(x: number, y: number): void
+    scale(x: number, y: number): void
+    rotate(radians: number): void
+    beginPath(): void
+    closePath(): void
+    moveTo(x: number, y: number): void
+    lineTo(x: number, y: number): void
+    quadraticCurveTo(cx: number, cy: number, x: number, y: number): void
+    bezierCurveTo(ax: number, ay: number, bx: number, by: number, x: number, y: number): void
+    rect(x: number, y: number, w: number, h: number): void
+    roundRect(x: number, y: number, w: number, h: number, r: number): void
+    arc(x: number, y: number, r: number, start: number, end: number, counterclockwise?: boolean): void
+    ellipse(x: number, y: number, rx: number, ry: number, rotation: number, start: number, end: number, counterclockwise?: boolean): void
+    arcTo(x1: number, y1: number, x2: number, y2: number, r: number): void
+    fillRect(x: number, y: number, w: number, h: number): void
+    strokeRect(x: number, y: number, w: number, h: number): void
+    clearRect(x: number, y: number, w: number, h: number): void
+    fill(rule?: "nonzero" | "evenodd"): void
+    stroke(): void
+    clip(rule?: "nonzero" | "evenodd"): void
+    isPointInPath(x: number, y: number, rule?: "nonzero" | "evenodd"): boolean
+    isPointInStroke(x: number, y: number): boolean
+    fillText(text: string, x: number, y: number): void
+    measureText(text: string): {
+      width: number
+      actualBoundingBoxAscent: number
+      actualBoundingBoxDescent: number
+      actualBoundingBoxLeft: number
+      actualBoundingBoxRight: number
+    }
+  }
+
   /** A field's check: why it is not valid, or nothing. */
   export type FormCheck = (value: any, values: Record<string, any>) => string | null | undefined | void
 
@@ -202,6 +259,16 @@ declare module "lurq" {
     canBack(): boolean
     canForward(): boolean
   }
+
+  /** A list of which only the rows in view (and a few beside) are mounted, each `item` given `{ item, index }`. */
+  export function VirtualizedList<T>(props: {
+    items: T[]
+    item: Component<{ item: T; index: number }>
+    keyOf?: (item: T, index: number) => string | number
+    width?: Length
+    height?: Length
+    overscan?: number
+  }): LurqElement
 
   /** Draws the route `router` is at. */
   export const Router: (props: { router: Navigation }) => LurqElement
@@ -8800,6 +8867,13 @@ declare module "lurq" {
   }
   export const Popup: (props: PopupProps) => LurqElement
 
+  /** lurq::ui's Svg, built from its own setters. */
+  export interface SvgProps extends Modifiers {
+    /** What `Svg` needs: its `svg`. */
+    svg?: string
+  }
+  export const Svg: (props: SvgProps) => LurqElement
+
   /** lurq's Draggable: its child moved by a drag, told its start, its moves and its end. */
   export interface DraggableProps extends Omit<Modifiers, "onDragStart" | "onDragMove" | "onDragEnd" | "startDragButtons"> {
     /** Its `on_drag_start`. */
@@ -9091,6 +9165,17 @@ declare module "lurq" {
     children?: Child
   }
   export const FormRangeField: (props: FormRangeFieldProps) => LurqElement
+
+  /** lurq's Canvas: a surface its paint function draws on, through a 2D context. */
+  export interface CanvasProps extends Modifiers {
+    /** Draws the canvas: given its 2D context, as a browser's canvas has one. */
+    paint?: (value0: CanvasContext) => any
+    /** What says the drawing changed: the canvas is painted again when it does. Without it, at each render. */
+    paintKey?: number
+    /** Drawn by the CPU, not the GPU. */
+    software?: boolean
+  }
+  export const Canvas: (props: CanvasProps) => LurqElement
 
   export interface AccordionItemOptions {
     /** What `AccordionItem` needs: its `value`. */

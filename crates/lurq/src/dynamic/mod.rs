@@ -9,6 +9,8 @@
 //!
 //! Names are lurq's own, in snake case (`corner_radius`, `on_click`); a binding renames as its language writes them.
 
+#[cfg(feature = "canvas")]
+mod canvas;
 mod clock;
 mod controls;
 mod events;

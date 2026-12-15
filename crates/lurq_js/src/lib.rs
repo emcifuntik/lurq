@@ -82,6 +82,8 @@ mod bridge;
 #[cfg(feature = "compiler")]
 pub mod build;
 mod bundle;
+#[cfg(feature = "svg")]
+mod canvas;
 #[cfg(feature = "compiler")]
 mod compile;
 mod component;
