@@ -10,6 +10,7 @@ Breaking:
 
 Changed:
 
+- **A letter its family lacks falls back to the platform's family at any weight** ([#382](https://github.com/ivanzaida/lurq/issues/382)). The platform's fallback families are given every weight from 100 to 900 they lack, each their nearest face: Cyrillic in a Latin-only font at `FontWeight::Medium` is drawn in Segoe UI on Windows, which has no Medium face, where it was drawn in whatever font came next, a monospace font of the app's among them.
 - **An arrow moves a text input's caret the way its paragraph runs.** In a paragraph that starts with a right-to-left letter (Hebrew, Arabic), in an app of any direction, ArrowLeft goes to the next character and ArrowRight to the one before, and Ctrl (Alt on macOS) with them by a word: the caret goes where the arrow points. Before, ArrowLeft went to the character before in the text's order, which is to the right on the screen there.
 - **An empty row of an input has its caret where its text would start**: in the middle of a centered input, at the right of one aligned there. It was at the left whatever the alignment.
 

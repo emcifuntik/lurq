@@ -385,6 +385,8 @@ app.install_fonts(
 
 The resolved weight is cached per family and cleared whenever fonts are loaded. A family with no loaded faces is matched against the generic sans-serif family, where its text falls back.
 
+A letter the family has no glyph for (Cyrillic in a font of Latin letters) is drawn in the platform's fallback family for its script, or in its common one (Segoe UI on Windows), at the weight asked for: where that family has no face of the weight, its nearest by the same matching. So Cyrillic at `FontWeight::Medium` in a Latin-only font is Segoe UI's regular face on Windows, as at `Normal`, and not a font of the app's that happens to have the letters.
+
 ### Letter Spacing
 
 `TextStyle::letter_spacing` adds space after every glyph, in logical pixels; negative values tighten text. The default is `0.0`. As with CSS `letter-spacing`, spaces are spaced too and the last glyph of a line keeps its trailing spacing, so `"abcd"` with `-1.0` measures 4px narrower. Spacing scales with the display scale factor like `font_size`, and measurement, wrapping, painting, carets, hit testing, and selection all use the spaced advances.

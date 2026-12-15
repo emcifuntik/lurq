@@ -44,7 +44,7 @@ pub(crate) fn match_face_weight(db: &Database, family: &str, weight: FontWeight,
 }
 
 /// The ends of a face's `wght` axis, for a variable face that has one.
-fn weight_axis(db: &Database, id: ID) -> Option<(f32, f32)> {
+pub(super) fn weight_axis(db: &Database, id: ID) -> Option<(f32, f32)> {
   db.with_face_data(id, |data, index| {
     let face = FontRef::from_index(data, index).ok()?;
     let axis = face.axes().iter().find(|axis| axis.tag() == Tag::new(b"wght"))?;

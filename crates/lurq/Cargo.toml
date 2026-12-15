@@ -151,6 +151,9 @@ mcp = [
 bytemuck = { version = "1", features = ["derive"], optional = true }
 # `shape-run-cache` keeps the glyphs of shaped words: a word shaped in one text is not shaped again in the next.
 cosmic-text = { version = "0.19", features = ["shape-run-cache"] }
+# The scripts cosmic-text asks a fallback font for: `glyph_engine::fallback_weights` reads the families of each, and
+# `glyph_engine::ios_fallback` names them on iOS.
+unicode-script = "0.5"
 parking_lot.workspace = true
 paste = "1"
 png = { version = "0.18", optional = true }
@@ -329,8 +332,6 @@ libc = { version = "0.2", optional = true }
 objc2 = "0.6"
 # The reply of the system's check of who the person is; see `app::biometry`.
 block2 = "0.6"
-# The scripts cosmic-text asks a fallback font for; see `glyph_engine::ios_fallback`.
-unicode-script = "0.5"
 # What `lurq::media` gives the system's player of a sound and is given back by it.
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSObject", "NSData", "NSError", "NSURL", "NSArray", "NSEnumerator", "NSDictionary", "NSValue"] }
 
