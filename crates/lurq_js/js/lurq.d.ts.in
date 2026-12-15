@@ -110,6 +110,8 @@
     share(share: { url: string; title?: string; text?: string }): void
     /** A scroll state, made in create: given to `<ScrollArea scrollState>`, followed by `<BackToTop scroll>`. */
     scrollState(): Native<"scroll state">
+    /** A text input's controller, made in create: given to `<TokenInput controller>`. */
+    textInputController(): Native<"text input controller">
     scrollIntoView(element: ElementRef): void
     scrollToTop(): void
     historyBack(): void
@@ -267,6 +269,9 @@
     height?: Length
     overscan?: number
   }): LurqElement
+
+  /** `component` kept mounted while it is not `active`: its state stays, and it comes back as it was. */
+  export function Offstage<P>(props: { component: Component<P>; props?: P; active?: boolean }): LurqElement
 
   /** Draws the route `router` is at. */
   export const Router: (props: { router: Navigation }) => LurqElement

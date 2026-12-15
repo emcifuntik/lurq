@@ -102,6 +102,7 @@ mod handles;
 mod modules;
 mod named;
 mod native;
+mod offstage;
 mod opaque;
 mod owner;
 mod plugin;

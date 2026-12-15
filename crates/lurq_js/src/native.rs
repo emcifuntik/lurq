@@ -893,6 +893,14 @@ fn app_natives<'js>(ctx: &Ctx<'js>, natives: &Object<'js>) -> rquickjs::Result<(
     }),
   )?;
 
+  // A text input's controller: what a token input or a text input is given, to select, insert and read the caret.
+  natives.set(
+    "textInputController",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Value<'js>> {
+      crate::opaque::native_to_js(&js, lurq::dynamic::text_input_controller())
+    }),
+  )?;
+
   // A scroll state of the component's own: what a scroll area is given, and a back-to-top button follows.
   natives.set(
     "scrollState",

@@ -325,3 +325,40 @@ fn a_canvas_is_drawn_by_its_paint_function() {
     "{lines:?}"
   );
 }
+
+#[test]
+fn an_offstage_component_keeps_its_state_while_hidden() {
+  let (mut app, mut tree, _) = show(
+    r#"
+      import { Button, Column, Offstage, Text } from "lurq"
+      function Counter(ctx) {
+        const count = ctx.signal(0)
+        return () => <Button id="more" onClick={() => count.update((n) => n + 1)}>{`count ${count.get()}`}</Button>
+      }
+      export function Screen(ctx) {
+        const shown = ctx.signal(true)
+        return () => (
+          <Column>
+            <Button id="toggle" onClick={() => shown.update((on) => !on)}>toggle</Button>
+            <Offstage component={Counter} active={shown.get()} />
+          </Column>
+        )
+      }
+    "#,
+  );
+  click(&mut app, &mut tree, "more");
+  click(&mut app, &mut tree, "more");
+  assert!(texts(&tree).contains(&"count 2".to_owned()), "{:?}", texts(&tree));
+  click(&mut app, &mut tree, "toggle");
+  assert!(
+    !texts(&tree).contains(&"count 2".to_owned()),
+    "hidden: {:?}",
+    texts(&tree)
+  );
+  click(&mut app, &mut tree, "toggle");
+  assert!(
+    texts(&tree).contains(&"count 2".to_owned()),
+    "back as it was: {:?}",
+    texts(&tree)
+  );
+}

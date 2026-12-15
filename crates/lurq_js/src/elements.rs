@@ -76,6 +76,10 @@ fn collect<'js>(engine: &Engine, ctx: &Ctx<'js>, child: &Value<'js>, into: &mut 
     return Ok(());
   }
   // lurq's router: what `ctx.router` made, drawn where it is placed, and the place a layout's child route goes.
+  if name == "Offstage" {
+    into.push(crate::offstage::element(engine, &props).map_err(|why| format!("<Offstage>: {why}"))?);
+    return Ok(());
+  }
   if name == "VirtualizedList" {
     into.push(crate::virtual_list::element(engine, &props).map_err(|why| format!("<VirtualizedList>: {why}"))?);
     return Ok(());

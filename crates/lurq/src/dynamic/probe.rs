@@ -462,6 +462,24 @@ impl ToDyn for crate::app::Accelerator {
   }
 }
 
+/// A role's name, as it is written.
+impl ToDyn for crate::app::theme::RoleName {
+  const TY: DynType = DynType::String;
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::string(self.as_str())
+  }
+}
+
+/// `[start, end]`, as a range is read.
+impl ToDyn for std::ops::Range<usize> {
+  const TY: DynType = DynType::Args(&[DynType::Number, DynType::Number]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::Array(vec![self.start.to_dyn(), self.end.to_dyn()])
+  }
+}
+
 /// Milliseconds, as a duration is read.
 impl ToDyn for std::time::Duration {
   const TY: DynType = DynType::Number;

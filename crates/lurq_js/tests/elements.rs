@@ -267,6 +267,7 @@ fn the_lurq_module_exports_every_intrinsic() {
     "Dynamic",
     "ErrorBoundary",
     "Fragment",
+    "Offstage",
     "Outlet",
     "Router",
     "VirtualizedList",

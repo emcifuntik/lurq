@@ -48,6 +48,12 @@ pub fn scroll_state() -> NativeValue {
   NativeValue::new("scroll state", crate::layout::layout_kind::ScrollState::new())
 }
 
+/// A text input's controller a binding holds (`ctx.textInputController()`): what selects, inserts and reads where the
+/// caret is, given to a token input or a text input.
+pub fn text_input_controller() -> NativeValue {
+  NativeValue::new("text input controller", crate::components::TextInputController::new())
+}
+
 /// Tells a value a binding gave that does not fit where nothing can answer back: a log's warning.
 #[doc(hidden)]
 pub fn told_wrong(why: &DynError) {

@@ -407,7 +407,6 @@ impl TokenInput {
 
   /// How the token of each item of a list is dressed: called with the item and its token, for a variant by what
   /// the item is, or a token without a cross.
-  #[dynamic(skip = "a function over Rust's tokens")]
   pub fn dress_token(mut self, dress: impl Fn(&str, Token) -> Token + Send + Sync + 'static) -> Self {
     if let Some(list) = &mut self.list {
       list.dress = Some(Arc::new(dress));
@@ -541,7 +540,6 @@ impl TokenInput {
 
   /// The controller the app keeps for this input, which reads its selection and puts text at it: a token
   /// chosen from a picker of the app's.
-  #[dynamic(skip = "a text input's controller Rust holds")]
   pub fn controller(mut self, controller: TextInputController) -> Self {
     self.controller = Some(controller);
     self
@@ -1174,5 +1172,29 @@ impl Themed for TokenInput {
         s.padding_x(12.0).height(text_box::FLUID_HEIGHT)
       })
       .when(rows, Control, |s| s.height(Length::Auto))
+  }
+}
+
+/// A token as its builder takes it: its range, its variant, whether it is removable and atomic.
+#[cfg(feature = "dynamic")]
+impl crate::dynamic::ToDyn for Token {
+  const TY: crate::dynamic::DynType = crate::dynamic::DynType::Struct(&[
+    (
+      "range",
+      crate::dynamic::DynType::Args(&[crate::dynamic::DynType::Number, crate::dynamic::DynType::Number]),
+    ),
+    ("variant", crate::dynamic::DynType::String),
+    ("removable", crate::dynamic::DynType::Bool),
+    ("atomic", crate::dynamic::DynType::Bool),
+  ]);
+
+  fn to_dyn(&self) -> crate::dynamic::DynValue {
+    use crate::dynamic::{DynValue, ToDyn};
+    DynValue::map([
+      ("range", self.range.to_dyn()),
+      ("variant", self.variant.to_dyn()),
+      ("removable", DynValue::Bool(self.removable)),
+      ("atomic", DynValue::Bool(self.atomic)),
+    ])
   }
 }

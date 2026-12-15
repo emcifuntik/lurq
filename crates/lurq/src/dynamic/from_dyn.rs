@@ -1146,6 +1146,7 @@ macro_rules! native_from_dyn {
 
 native_from_dyn! {
   crate::layout::layout_kind::ScrollState => "scroll state";
+  crate::components::TextInputController => "text input controller";
 }
 
 #[cfg(feature = "form")]

@@ -112,6 +112,7 @@
       scrollToTop: () => native.scrollToTop(),
       // A scroll state, made in create: given to a scroll area or a sheet, followed by a back-to-top button.
       scrollState: state("scrollState", () => native.scrollState()),
+      textInputController: state("textInputController", () => native.textInputController()),
       historyBack: () => native.historyBack(),
       // Called with the press of the pointer outside `element`: asked in each render, as Rust's.
       onClickOutside: (element, f) => native.onClickOutside(element, f),

@@ -423,7 +423,6 @@ impl CommandPalette {
 
   /// Which commands are shown while something is typed, in place of the palette's own filter
   /// ([`matches_every_word`]): a fuzzy match, or every command for an app that fetches its own ([`Self::on_query`]).
-  #[dynamic(skip = "a filter over the palette's Rust items: its own matching is used")]
   pub fn filter(mut self, filter: impl Fn(&CommandItem, &str) -> bool + Send + Sync + 'static) -> Self {
     self.filter = Some(Arc::new(filter));
     self
@@ -1274,5 +1273,37 @@ impl Themed for CommandPalette {
           .font_size(12.0)
           .foreground(MutedForeground)
       })
+  }
+}
+
+/// A command as a filter is given it: its words, its detail, its shortcut, its keywords, whether it is disabled.
+#[cfg(feature = "dynamic")]
+impl crate::dynamic::ToDyn for CommandItem {
+  const TY: crate::dynamic::DynType = crate::dynamic::DynType::Struct(&[
+    ("label", crate::dynamic::DynType::String),
+    ("detail", crate::dynamic::DynType::String),
+    ("shortcut", crate::dynamic::DynType::String),
+    (
+      "keywords",
+      crate::dynamic::DynType::List(&crate::dynamic::DynType::String),
+    ),
+    ("disabled", crate::dynamic::DynType::Bool),
+    ("id", crate::dynamic::DynType::String),
+  ]);
+
+  fn to_dyn(&self) -> crate::dynamic::DynValue {
+    use crate::dynamic::DynValue;
+    let text = |text: &Option<std::sync::Arc<str>>| text.clone().map_or(DynValue::Null, DynValue::String);
+    DynValue::map([
+      ("label", DynValue::String(self.label.clone())),
+      ("detail", text(&self.detail)),
+      ("shortcut", text(&self.shortcut)),
+      (
+        "keywords",
+        DynValue::Array(self.keywords.iter().cloned().map(DynValue::String).collect()),
+      ),
+      ("disabled", DynValue::Bool(self.disabled)),
+      ("id", text(&self.id)),
+    ])
   }
 }

@@ -119,3 +119,6 @@ export const Outlet = "Outlet"
 
 // lurq's virtualized list: only the rows in view mounted, each `item` given `{ item, index }`.
 export const VirtualizedList = "VirtualizedList"
+
+// A JS component kept mounted while it is not shown: its state stays, and it comes back as it was.
+export const Offstage = "Offstage"
