@@ -83,11 +83,6 @@ pub fn current_navigator() -> Option<Navigator> {
   RENDERING_UNDER.with(|under| under.borrow().last().cloned().flatten())
 }
 
-/// Whether a component is being rendered: what an element declared as a component needs to be mounted by.
-pub(crate) fn in_render() -> bool {
-  RENDERING_UNDER.with(|under| !under.borrow().is_empty())
-}
-
 /// A component's render starts under `navigator`.
 pub(crate) fn enter_render(navigator: Option<Navigator>) {
   RENDERING_UNDER.with(|under| under.borrow_mut().push(navigator));

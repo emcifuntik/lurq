@@ -1668,10 +1668,8 @@ impl MenuItem {
     );
     // The whole label in a tooltip while it is cut: of a label that is drawn, in an item a component renders, which
     // mounts the tooltip. An item built outside a render (the runtime's bar of editing commands) has none.
-    let says_cut = self.tooltip_when_cut
-      && self.content.is_none()
-      && !self.label.trim().is_empty()
-      && crate::router::navigator::in_render();
+    let says_cut =
+      self.tooltip_when_cut && self.content.is_none() && !self.label.trim().is_empty() && crate::app::ctx::in_render();
     let label_ref = self.label_ref.or_else(|| says_cut.then(ElementRef::new));
     let cut = label_ref
       .clone()

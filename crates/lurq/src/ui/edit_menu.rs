@@ -42,10 +42,12 @@ fn edit_menu(window: &Window, request: &EditMenuRequest, anchor: ElementRef) -> 
   let items = request.commands.iter().map(|&command| {
     let window = window.clone();
     // A bar of short words the runtime hangs over the app: no tooltip of a cut label.
-    MenuItem::new(&command_word(&locale, command)).tooltip_when_cut(false).on_select(move || {
-      window.set_edit_menu(None);
-      window.request_edit(command);
-    })
+    MenuItem::new(&command_word(&locale, command))
+      .tooltip_when_cut(false)
+      .on_select(move || {
+        window.set_edit_menu(None);
+        window.request_edit(command);
+      })
   });
   let mut panel = ContextMenu::new(Signal::new(true), Element::new())
     .bar(true)
