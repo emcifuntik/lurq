@@ -11,6 +11,25 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-15
 
+### The platform's fallback families at every weight (issue #382)
+
+- **Question.** cosmic-text takes a face of a script's or the common fallback family only at the exact weight asked
+  for, or from a variable face that covers it. Segoe UI has no 500, so Cyrillic in a Latin-only family at Medium
+  passed it by and was drawn in the first face of all the others, a monospace font of the app's. The issue offers two
+  fixes: resolve the fallback family's weight to its nearest face, or put a variable family ahead in the common list.
+- **Decision (Ivan asked for the fix, 2026-12-15; Claude chose the form).** The first: every family the platform's
+  fallback lists name (the common one and those of every script and of the locales Han is named by) that has no
+  variable face is given each weight from 100 to 900 it lacks, as an entry of the font database at that weight over
+  the face CSS font matching picks for it. Done once as the glyph engine loads the platform's fonts.
+- **Why.** cosmic-text cannot be told the weight of a fallback run; an entry at the weight it asks for is what makes
+  its own filter find the family, and draws the face lurq's own weight matching (`face_weight.rs`) would pick for
+  the family asked for. A variable family first in the list helps only where one is installed (Segoe UI Variable is
+  Windows 11's, not 10's) and only the common list.
+- **Not taken.** Every static family of the system at every weight: many more faces for cosmic-text to match each new
+  style against, for fonts that are no fallback. With the fallback families alone the database of the Windows
+  machine it was built on went from 169 faces to 301, filled in about 4 ms of a debug build.
+- **State.** Built (PR #384).
+
 ### Cut texts, their tooltips, a faded option and a listbox's bar (issues #371–#381)
 
 - **Question.** Nine issues, all of 2026-12-13 and 12-14: a text cut only at its end (#371); a select's option whose
@@ -42,7 +61,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   - **#379.** Not reproduced at master `d485a59f`: a capture of both renderers at 150% on a hidden surface
     (`examples/tooltip_edge_capture_check.rs`), with the ink of the last glyph in the box's last pixel, draws the
     same pixels with the tooltip mounted and without.
-- **State.** In work on `fix/issues-371-381` (PR #383); #379 left open.
+- **State.** Built (PR #383); #379 left open.
 
 ### JavaScript: everything of lurq from JS
 
