@@ -98,6 +98,35 @@
         })
       }),
       watch: state("watch", (signal, f) => native.watch(signal, f)),
+      // What the app is now, read in create or in a render: a render that reads it renders again when it changes.
+      t: (key, args) => native.t(key, args),
+      breakpoint: () => native.breakpoint(),
+      reducedMotion: () => native.reducedMotion(),
+      safeArea: () => native.safeArea(),
+      appearance: () => native.appearance(),
+      paletteColor: (role) => native.paletteColor(role),
+      window: () => native.window(),
+      openUrl: (url) => native.openUrl(url),
+      share: ({ url, title, text }) => native.share(url, title, text),
+      scrollIntoView: (element) => native.scrollIntoView(element),
+      scrollToTop: () => native.scrollToTop(),
+      historyBack: () => native.historyBack(),
+      // Called with the press of the pointer outside `element`: asked in each render, as Rust's.
+      onClickOutside: (element, f) => native.onClickOutside(element, f),
+      // A signal of a value kept on the disk under `key` as JSON: `initial` where nothing is kept yet.
+      persistent: state("persistent", (key, initial) => {
+        if (typeof native.persistent !== "function") throw new Error("ctx.persistent needs lurq_js's feature storage")
+        const kept = native.persistent(key)
+        let start = initial
+        if (kept.value !== null && kept.value !== undefined) {
+          try {
+            start = JSON.parse(kept.value)
+          } catch (_) {}
+        }
+        const signal = native.signal(start, typeof start === "object" && start !== null)
+        native.watch(signal, (value) => kept.save(JSON.stringify(value)))
+        return signal
+      }),
       createRef: state("createRef", (current) => ({ current })),
       elementRef: state("elementRef", () => native.elementRef()),
       provide: state("provide", (context, value) => native.provide(context, value)),

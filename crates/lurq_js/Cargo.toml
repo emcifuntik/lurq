@@ -24,6 +24,8 @@ fetch = ["dep:ureq", "lurq/http"]
 image = ["lurq/image"]
 # SVG pictures (`<Picture src="logo.svg">`).
 svg = ["lurq/canvas"]
+# Values kept on the disk between runs: `ctx.persistent(key, initial)` (lurq's `persistent_storage`).
+storage = ["lurq/persistent_storage"]
 # Markdown and rich text: `<Markdown>`, `<RichTextEditor>` (lurq's feature `markdown`).
 markdown = ["lurq/markdown"]
 # Videos and sounds played (`<VideoPlayer>`, `<Video>`, `<AudioPlayer>`); see lurq's feature `media`.

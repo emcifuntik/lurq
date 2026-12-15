@@ -15,6 +15,43 @@ use crate::{
 
 thread_local! {
   static CREATING: Cell<*mut LurqCtx> = const { Cell::new(null_mut()) };
+  /// The lurq `Ctx` of the component rendering, while its JS render runs: what the methods that read the app's
+  /// state as it is now (`ctx.t`, `ctx.breakpoint`, `ctx.routePath`) reach.
+  static RENDERING: Cell<*mut LurqCtx> = const { Cell::new(null_mut()) };
+}
+
+/// Runs `f` (a JS component's render) with `ctx` as the lurq `Ctx` the reading methods reach.
+pub(crate) fn rendering<R>(ctx: &mut LurqCtx, f: impl FnOnce() -> R) -> R {
+  struct Restore(*mut LurqCtx);
+  impl Drop for Restore {
+    fn drop(&mut self) {
+      RENDERING.with(|rendering| rendering.set(self.0));
+    }
+  }
+  let _restore = Restore(RENDERING.with(|rendering| rendering.replace(ctx as *mut LurqCtx)));
+  f()
+}
+
+/// The lurq `Ctx` of the component being created or rendered: a JS error elsewhere (a handler, a timer).
+fn with_ctx<'js, R>(
+  js: &Ctx<'js>,
+  method: &str,
+  f: impl FnOnce(&mut LurqCtx) -> rquickjs::Result<R>,
+) -> rquickjs::Result<R> {
+  let creating = CREATING.with(Cell::get);
+  let current = if creating.is_null() {
+    RENDERING.with(Cell::get)
+  } else {
+    creating
+  };
+  if current.is_null() {
+    return Err(Exception::throw_message(
+      js,
+      &format!("ctx.{method} is called in create or in a render"),
+    ));
+  }
+  // Safety: as `with_creating`: set only while `creating` or `rendering` runs, from the `&mut LurqCtx` it was given.
+  f(unsafe { &mut *current })
 }
 
 /// Runs `f` (the JS `create` of a component) with `ctx` as the lurq `Ctx` its state methods reach.
@@ -418,6 +455,8 @@ pub(crate) fn natives<'js>(ctx: &Ctx<'js>) -> rquickjs::Result<Object<'js>> {
     ),
   )?;
 
+  app_natives(ctx, &natives)?;
+
   natives.set(
     "elementRef",
     Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Value<'js>> {
@@ -515,4 +554,262 @@ fn save(js: &Ctx<'_>, value: Value<'_>) -> rquickjs::Result<Handle> {
   runtime::running()
     .map(|engine| engine.handles.save(value))
     .ok_or_else(|| Exception::throw_internal(js, "lurq_js is not running"))
+}
+
+/// What a JS component reads of the app as it is now and asks of it: words, the theme, the window, the screen.
+fn app_natives<'js>(ctx: &Ctx<'js>, natives: &Object<'js>) -> rquickjs::Result<()> {
+  use lurq::dynamic::ToDyn;
+
+  natives.set(
+    "t",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, key: String, args: Value<'js>| -> rquickjs::Result<String> {
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        if let Some(args) = args.as_object() {
+          for entry in args.props::<String, Value>() {
+            let (name, value) = entry?;
+            let text = match value.as_string() {
+              Some(text) => text.to_string()?,
+              None => js.globals().get::<_, Function>("String")?.call::<_, String>((value,))?,
+            };
+            pairs.push((name, text));
+          }
+        }
+        with_ctx(&js, "t", |ctx| {
+          Ok(if pairs.is_empty() {
+            ctx.t(&key).to_string()
+          } else {
+            ctx.t_args(&key, pairs).to_string()
+          })
+        })
+      },
+    ),
+  )?;
+
+  natives.set(
+    "breakpoint",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Option<String>> {
+      with_ctx(&js, "breakpoint", |ctx| {
+        Ok(
+          ctx
+            .breakpoint()
+            .map(|breakpoint| crate::convert::snake(&format!("{breakpoint:?}"))),
+        )
+      })
+    }),
+  )?;
+
+  natives.set(
+    "reducedMotion",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<bool> {
+      with_ctx(&js, "reducedMotion", |ctx| Ok(ctx.reduced_motion()))
+    }),
+  )?;
+
+  natives.set(
+    "safeArea",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Object<'js>> {
+      let insets = with_ctx(&js, "safeArea", |ctx| Ok(ctx.safe_area()))?;
+      let object = Object::new(js.clone())?;
+      object.set("top", insets.top)?;
+      object.set("right", insets.right)?;
+      object.set("bottom", insets.bottom)?;
+      object.set("left", insets.left)?;
+      Ok(object)
+    }),
+  )?;
+
+  natives.set(
+    "appearance",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<String> {
+      with_ctx(&js, "appearance", |ctx| {
+        Ok(crate::convert::snake(&format!("{:?}", ctx.theme().appearance())))
+      })
+    }),
+  )?;
+
+  natives.set(
+    "paletteColor",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, role: String| -> rquickjs::Result<Value<'js>> {
+        let color = with_ctx(&js, "paletteColor", |ctx| {
+          // A role by its name (`primary`, `muted-foreground`), or an extra color the app named.
+          let wanted = role.replace('_', "-");
+          let role = lurq::app::theme::ThemePalette::roles()
+            .into_iter()
+            .find(|known| known.as_str() == role || known.as_str() == wanted)
+            .unwrap_or_else(|| lurq::app::theme::PaletteColor::extra(role.as_str()));
+          ctx
+            .theme()
+            .palette()
+            .try_get(role.clone())
+            .ok_or_else(|| Exception::throw_message(&js, &format!("the palette has no color {}", role.as_str())))
+        })?;
+        crate::convert::from_dyn(&js, color.to_dyn())
+      },
+    ),
+  )?;
+
+  natives.set(
+    "openUrl",
+    Function::new(ctx.clone(), |js: Ctx<'js>, url: String| -> rquickjs::Result<()> {
+      with_ctx(&js, "openUrl", |ctx| {
+        ctx
+          .open_url(&url)
+          .map_err(|why| Exception::throw_message(&js, &format!("{url} was not opened: {why:?}")))
+      })
+    }),
+  )?;
+
+  natives.set(
+    "share",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, url: String, title: Option<String>, text: Option<String>| -> rquickjs::Result<()> {
+        with_ctx(&js, "share", |ctx| {
+          let mut share = lurq::app::Share::url(url);
+          if let Some(title) = title {
+            share = share.title(title);
+          }
+          if let Some(text) = text {
+            share = share.text(text);
+          }
+          ctx
+            .share(share)
+            .map_err(|why| Exception::throw_message(&js, &format!("not shared: {why:?}")))
+        })
+      },
+    ),
+  )?;
+
+  natives.set(
+    "scrollIntoView",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, element: Value<'js>| -> rquickjs::Result<()> {
+        let Some(element) = signals::element_ref_of(&element) else {
+          return Err(Exception::throw_type(&js, "ctx.scrollIntoView takes an element ref"));
+        };
+        with_ctx(&js, "scrollIntoView", |ctx| {
+          ctx.scroll_into_view(&element);
+          Ok(())
+        })
+      },
+    ),
+  )?;
+
+  natives.set(
+    "scrollToTop",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<()> {
+      with_ctx(&js, "scrollToTop", |ctx| {
+        ctx.scroll_to_top();
+        Ok(())
+      })
+    }),
+  )?;
+
+  natives.set(
+    "historyBack",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<()> {
+      with_ctx(&js, "historyBack", |ctx| {
+        ctx.history_back();
+        Ok(())
+      })
+    }),
+  )?;
+
+  natives.set(
+    "onClickOutside",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, element: Value<'js>, f: Function<'js>| -> rquickjs::Result<()> {
+        let Some(element) = signals::element_ref_of(&element) else {
+          return Err(Exception::throw_type(&js, "ctx.onClickOutside takes an element ref"));
+        };
+        let handler = owned(&js, f.into_value())?;
+        with_ctx(&js, "onClickOutside", |ctx| {
+          ctx.on_click_outside(element, move |event| {
+            let event = event.to_dyn();
+            call_back(&handler, "an outside press", move |js| {
+              Ok(vec![crate::convert::from_dyn(js, event)?])
+            });
+          });
+          Ok(())
+        })
+      },
+    ),
+  )?;
+
+  // A value kept on the disk: what is kept under `key` now, and a function that keeps another (called from an
+  // effect, after create, with the storage it holds).
+  #[cfg(feature = "storage")]
+  natives.set(
+    "persistent",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, key: String| -> rquickjs::Result<Object<'js>> {
+        let storage = with_ctx(&js, "persistent", |ctx| Ok(ctx.app_ref().persistent_storage()))?;
+        let object = Object::new(js.clone())?;
+        object.set("value", storage.value::<String>(&key))?;
+        object.set(
+          "save",
+          Function::new(js.clone(), move |text: String| {
+            if let Err(why) = storage.set_value(&key, text) {
+              tracing::warn!(target: "lurq_js", "{key} was not kept: {why}");
+            }
+          }),
+        )?;
+        Ok(object)
+      },
+    ),
+  )?;
+
+  natives.set(
+    "window",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Object<'js>> {
+      let window = with_ctx(&js, "window", |ctx| Ok(ctx.window()))?;
+      window_to_js(&js, window)
+    }),
+  )?;
+
+  Ok(())
+}
+
+/// The window a component is in, as JS asks things of it.
+fn window_to_js<'js>(js: &Ctx<'js>, window: lurq::app::window::WindowHandle) -> rquickjs::Result<Object<'js>> {
+  let object = Object::new(js.clone())?;
+  let held = window.clone();
+  object.set("title", Function::new(js.clone(), move || held.title()))?;
+  let held = window.clone();
+  object.set(
+    "setTitle",
+    Function::new(js.clone(), move |title: String| held.set_title(title)),
+  )?;
+  let held = window.clone();
+  object.set("close", Function::new(js.clone(), move || held.close()))?;
+  let held = window.clone();
+  object.set("requestClose", Function::new(js.clone(), move || held.request_close()))?;
+  let held = window.clone();
+  object.set(
+    "setMinimized",
+    Function::new(js.clone(), move |on: bool| held.set_minimized(on)),
+  )?;
+  let held = window.clone();
+  object.set(
+    "setMaximized",
+    Function::new(js.clone(), move |on: bool| held.set_maximized(on)),
+  )?;
+  let held = window.clone();
+  object.set(
+    "setFullScreen",
+    Function::new(js.clone(), move |on: bool| held.set_full_screen(on)),
+  )?;
+  let held = window;
+  object.set(
+    "copyToClipboard",
+    Function::new(js.clone(), move |text: String| held.copy_to_clipboard(text)),
+  )?;
+  Ok(object)
 }

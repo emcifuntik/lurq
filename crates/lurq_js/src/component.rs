@@ -336,10 +336,12 @@ impl Component for JsComponent {
     }
     let props = ctx.props::<JsProps>().clone();
     let outcome = owner::within(Some(&self.owner), || {
-      runtime::with_handle(&instance.handle, |engine, js| {
-        let given = given(engine, &js, &props.given)?;
-        let tree = method(engine, &js, &instance.handle, "render", (given,))?;
-        crate::elements::element(engine, &js, &tree)
+      native::rendering(ctx, || {
+        runtime::with_handle(&instance.handle, |engine, js| {
+          let given = given(engine, &js, &props.given)?;
+          let tree = method(engine, &js, &instance.handle, "render", (given,))?;
+          crate::elements::element(engine, &js, &tree)
+        })
       })
     });
     match outcome

@@ -81,6 +81,40 @@
     futureAction<A extends unknown[], T>(f: (...args: A) => Promise<T>): FutureAction<A, T>
     stream<T>(factory: () => AsyncIterable<T>): FutureHandle<T>
     catchErrors(handler: (error: { message: string; stack: string; component: string }) => void): void
+    /** The app's words for `key` in its locale, `{name}` put in from `args`. */
+    t(key: string, args?: Record<string, unknown>): string
+    /** The width class of the window: `"compact"`, `"medium"`, `"expanded"`, or null. */
+    breakpoint(): string | null
+    /** Whether the person asked for less motion. */
+    reducedMotion(): boolean
+    /** What of the window the system's bars and the keyboard cover. */
+    safeArea(): { top: number; right: number; bottom: number; left: number }
+    /** `"light"` or `"dark"`. */
+    appearance(): string
+    /** A color of the theme's palette by its role: `"primary"`, `"muted_foreground"`. */
+    paletteColor(role: string): string
+    /** The window the component is in. */
+    window(): {
+      title(): string | null
+      setTitle(title: string): void
+      close(): void
+      requestClose(): void
+      setMinimized(on: boolean): void
+      setMaximized(on: boolean): void
+      setFullScreen(on: boolean): void
+      copyToClipboard(text: string): void
+    }
+    /** Opens an address in the system's browser; throws where it cannot. */
+    openUrl(url: string): void
+    /** The system's share sheet. */
+    share(share: { url: string; title?: string; text?: string }): void
+    scrollIntoView(element: ElementRef): void
+    scrollToTop(): void
+    historyBack(): void
+    /** Called with a press of the pointer outside `element`; asked in each render. */
+    onClickOutside(element: ElementRef, f: (event: MouseEvent) => void): void
+    /** A signal of a value kept on the disk under `key` (as JSON), `initial` where none is kept yet. */
+    persistent<T>(key: string, initial: T): Signal<T>
     onMounted(f: () => void): void
     onUnmounted(f: () => void): void
     afterLayout(f: () => void): void
