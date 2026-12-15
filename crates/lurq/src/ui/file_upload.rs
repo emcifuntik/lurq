@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// The parts of a file upload a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FileUploadPart {
   /// The upload: what files are given by, and the list under it.
   Root,
@@ -77,7 +77,7 @@ names!(FileUploadPart {
 
 /// The states of a file upload a recipe styles, besides what the pointer and the keyboard do to it. The states of
 /// a file are resolved on its item's parts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FileUploadState {
   /// Files are given by a drop zone, in place of the button.
   Zone,
@@ -109,7 +109,7 @@ names!(FileUploadState {
 });
 
 /// Where a file of a file upload is: what the app says of it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum UploadState {
   /// Given, not sent yet.
   #[default]
@@ -138,6 +138,7 @@ pub struct UploadFile {
   pub disabled: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl UploadFile {
   /// `file`, waiting to be sent.
   pub fn new(file: DroppedFile) -> Self {
@@ -305,6 +306,7 @@ pub struct FileUpload {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl FileUpload {
   /// The upload bound to the app's list: what is given is added to it, and a removed file is taken out.
   pub fn new(files: Signal<Vec<UploadFile>>) -> Self {

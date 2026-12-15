@@ -81,6 +81,7 @@ pub struct Pager {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Pager {
   /// A pager of `count` pages that goes down, where `page` builds the page at an index: called for the page
   /// shown and the ones beside it, in a component of the page's own.

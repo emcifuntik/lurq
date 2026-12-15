@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// The parts of a collapsible a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CollapsiblePart {
   /// The header and the panel, one over the other.
   Root,
@@ -50,7 +50,7 @@ names!(CollapsiblePart {
 
 /// The states of a collapsible a recipe styles, besides what the pointer and
 /// the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CollapsibleState {
   /// It is open.
   Open,
@@ -113,6 +113,7 @@ pub struct Collapsible {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Collapsible {
   /// A collapsible whose header says `label`, and that shows `content` while it is open.
   pub fn new(label: &str, content: impl Into<Element>) -> Self {

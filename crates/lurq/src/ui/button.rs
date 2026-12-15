@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// How much a button stands out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ButtonVariant {
   /// The main action of a view.
   #[default]
@@ -48,7 +48,7 @@ names!(ButtonVariant {
 /// How tall a button is. `Sm`, `Md` and `Lg` are the steps of the theme's
 /// control sizes (32, 36, 40); `Xs` is as high as a row of a compact tool
 /// (28) and `Xl` as one with room to breathe (44).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ButtonSize {
   Xs,
   Sm,
@@ -67,7 +67,7 @@ names!(ButtonSize {
 });
 
 /// The shape of a button's corners.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ButtonShape {
   /// The theme's radius for a control.
   #[default]
@@ -77,7 +77,7 @@ pub enum ButtonShape {
 }
 
 /// The parts of a button a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ButtonPart {
   /// The button itself: what is pressed.
   Root,
@@ -107,7 +107,7 @@ names!(ButtonPart {
 
 /// The states of a button a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ButtonState {
   /// It takes no input.
   Disabled,
@@ -218,6 +218,7 @@ pub struct Button {
   submit: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Button {
   pub fn new(label: &str) -> Self {
     Self {

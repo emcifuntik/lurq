@@ -1,0 +1,4 @@
+# What lurq_js writes (its typings, the examples app.d.ts) is compared with what is checked in: LF everywhere.
+*.d.ts text eol=lf
+# The template the typings are built from, included as it is (include_str! keeps CRLF).
+*.d.ts.in text eol=lf

@@ -85,7 +85,7 @@ use crate::{
 };
 
 /// The parts of a table a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TablePart {
   /// The box: its edge, its corners, its fill. It clips what scrolls in it.
   Root,
@@ -187,7 +187,7 @@ names!(TablePart {
 
 /// The states of a table, its rows and its cells a recipe styles, besides what the pointer and the
 /// keyboard do to them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TableState {
   /// Its rows are selected: it has a column of checkboxes.
   Selectable,
@@ -255,7 +255,7 @@ names!(TableState {
 pub type TableRenderer = Arc<dyn Fn(TableView) -> Element + Send + Sync>;
 
 /// Which way the rows are sorted by a column.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SortDirection {
   /// The least first: A to Z, 1 to 9, the oldest first.
   Ascending,
@@ -265,7 +265,7 @@ pub enum SortDirection {
 
 /// A column the rows of a table are sorted by, and which way. The rows are sorted by a list of them: by the first,
 /// rows equal in it by the second, and so on.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, lurq_macros::DynStruct)]
 pub struct TableSort {
   /// The id of the column.
   pub column: Arc<str>,
@@ -383,7 +383,7 @@ pub(super) fn sticky_end(inset: f32) -> Sticky {
 }
 
 /// Where a cell's content sits in its column.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColumnAlign {
   #[default]
   Start,
@@ -393,7 +393,7 @@ pub enum ColumnAlign {
 }
 
 /// Where a column stays while the rows scroll sideways under the others.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColumnPin {
   /// It scrolls with the rows.
   #[default]
@@ -487,6 +487,7 @@ impl<R> Clone for TableColumn<R> {
   }
 }
 
+#[lurq_macros::dynamic_builder(R = crate::dynamic::DynData, O = crate::dynamic::DynKey)]
 impl<R: 'static> TableColumn<R> {
   /// A column of `id`, under the header `title`, that takes a share of the room the others leave, and whose
   /// cells are empty until it is told what to build them from.
@@ -767,7 +768,8 @@ type SlotsLink = (
 
 /// What the footer's count of a table says it of: how many rows it shows, how many there are, and how many are
 /// selected where it selects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(to)]
 pub struct TableCount {
   /// The rows shown: those its filters let through, every row where it has none.
   pub shown: usize,
@@ -815,7 +817,8 @@ struct Words {
 }
 
 /// The words of a grid over rows the app gives on demand: what a row whose range failed says, and its button.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct SourceLabels {
   pub failed: String,
   pub retry: String,
@@ -1090,6 +1093,7 @@ impl<R, K: Clone> Clone for Table<R, K> {
   }
 }
 
+#[lurq_macros::dynamic_component(R = crate::dynamic::DynData, setters)]
 impl<R: Send + Sync + 'static> Table<R, usize> {
   /// A table of `rows` in `columns`, each row told apart by where it is until the app gives it a key
   /// ([`Table::row_key`]): none selected, and sorted by nothing.
@@ -1270,6 +1274,7 @@ impl<R: Send + Sync + 'static> Table<R, usize> {
   }
 }
 
+#[lurq_macros::dynamic_setters(R = crate::dynamic::DynData, K = usize)]
 impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Table<R, K> {
   /// What the rows are sorted by: the signal's list of columns, the first first, which a press of a sortable
   /// header sets to that column alone (ascending, descending, then none) and a press with Shift adds the column
@@ -5098,7 +5103,7 @@ fn second_press(index: usize, event: &MouseEvent) -> bool {
 
 /// What a person typed or chose in a cell of a [`DataGrid`](super::DataGrid), told to the app with the row and
 /// the column ([`CellEdit`]).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, lurq_macros::DynEnum)]
 pub enum CellValue {
   /// A text typed in.
   Text(String),
@@ -5114,7 +5119,8 @@ pub enum CellValue {
 
 /// An edit a person committed in a cell: which row (its key), which column (its id), and the new value. The app
 /// that takes it changes its rows, and the grid shows them at the next render.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, lurq_macros::DynStruct)]
+#[dyn_struct(to)]
 pub struct CellEdit<'a, K> {
   pub row: &'a K,
   pub column: &'a str,

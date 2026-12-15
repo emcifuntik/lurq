@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// The parts of a radar chart a recipe styles, besides its frame's ([`ChartPart`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RadarChartPart {
   /// The rings at the scale's ticks and the spokes of the axes: their color.
   Ring,
@@ -81,6 +81,7 @@ pub struct RadarChart {
   props: ChartProps,
 }
 
+#[lurq_macros::dynamic_component]
 impl RadarChart {
   /// A chart of `series`, each with a value for each of `axes`, in their order.
   pub fn new<S: AsRef<str>>(axes: impl IntoIterator<Item = S>, series: impl IntoIterator<Item = ChartSeries>) -> Self {

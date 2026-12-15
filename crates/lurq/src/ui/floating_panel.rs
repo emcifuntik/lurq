@@ -87,7 +87,7 @@ fn header_menu(part: &ResolvedPart, label: &Arc<str>, menu: HeaderMenu) -> Eleme
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The parts of a panel's header a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PanelHeaderPart {
   /// The bar: its height, its fill, the line along its bottom.
   Root,
@@ -110,7 +110,7 @@ names!(PanelHeaderPart {
 });
 
 /// The states of a panel's header a recipe styles. It has nothing of its own the pointer or the keyboard does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PanelHeaderState {
   /// It has something before its title.
   Media,
@@ -154,6 +154,7 @@ pub struct PanelHeader {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl PanelHeader {
   /// A header called `title`.
   pub fn new(title: &str) -> Self {
@@ -461,7 +462,7 @@ pub(super) fn button_style(style: PartStyle) -> PartStyle {
 // ---------------------------------------------------------------------------------------------------------------------
 
 /// The parts of a floating panel a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FloatingPanelPart {
   /// The panel: its fill, its edge, its corners and its shadow.
   Root,
@@ -502,7 +503,7 @@ names!(FloatingPanelPart {
 });
 
 /// The states of a floating panel a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FloatingPanelState {
   /// It is the one in front, the last pressed, of the panels of a layer; one on its own is.
   Active,
@@ -685,6 +686,7 @@ impl<T: Clone + Send + Sync + SignalValue + 'static> Kept<T> {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl FloatingPanel {
   /// A panel called `title`.
   pub fn new(title: &str) -> Self {
@@ -1854,6 +1856,7 @@ impl Default for FloatingPanels {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl FloatingPanels {
   /// A layer with no panel in it.
   pub fn new() -> Self {

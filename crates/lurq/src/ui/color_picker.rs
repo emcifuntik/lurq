@@ -38,7 +38,7 @@ use crate::{
 };
 
 /// The parts of a color picker a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColorPickerPart {
   /// The panel: its width, its fill, its edge, its corners, its shadow, the room inside it and between what it holds.
   Root,
@@ -94,7 +94,7 @@ names!(ColorPickerPart {
 });
 
 /// The states of a color picker a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColorPickerState {
   /// It has a rail of alpha.
   Alpha,
@@ -111,7 +111,7 @@ names!(ColorPickerState {
 });
 
 /// The fields of a color picker's value: one of hex, or one of each channel.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ColorFormat {
   /// One field, `#2563EB`: the board's.
   #[default]
@@ -232,6 +232,7 @@ pub struct ColorPicker {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl ColorPicker {
   /// A picker bound to `value`: what it shows, and what a person's change sets.
   pub fn new(value: Signal<Color>) -> Self {

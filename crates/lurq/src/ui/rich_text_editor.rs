@@ -52,7 +52,7 @@ mod look;
 pub(crate) use look::{DocumentLook, document_recipe};
 
 /// The parts of a rich text editor a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RichTextEditorPart {
   /// The editor's box: its width, its fill, its edge and its corners.
   Root,
@@ -255,7 +255,7 @@ names!(RichTextEditorPart {
 });
 
 /// The states of a rich text editor a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RichTextEditorState {
   /// The keyboard's focus is in the box that is typed in.
   Focused,
@@ -290,7 +290,7 @@ names!(RichTextEditorState {
 });
 
 /// A tool of a rich text editor's bar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RichTextTool {
   /// The control that says what the paragraph is and makes it something else: a paragraph, a heading of a level
   /// from 1 to 3, a block of code.
@@ -476,6 +476,7 @@ impl Default for RichTextController {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl RichTextController {
   pub fn new() -> Self {
     Self {
@@ -785,6 +786,7 @@ macro_rules! words {
   };
 }
 
+#[lurq_macros::dynamic_component]
 impl RichTextEditor {
   fn of(value: Held) -> Self {
     Self {

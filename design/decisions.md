@@ -9,6 +9,125 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-15
+
+### JavaScript: everything of lurq from JS
+
+- **Question.** Is every component and building block exported to JS? It was not: about 30 components of
+  `lurq::ui`, lurq's building blocks and most of `Ctx`.
+- **Decision (Ivan: "Так, робимо").** All of it in `feat/js`, before the merge.
+- **Defaults taken.**
+  - One element per Rust constructor (`ListboxOptional`, `ListboxMultiple`).
+  - A choice's key is `DynKey`.
+  - Rows of a table are data.
+  - `router`, `form` and `query` are on by default.
+  - A JS host gives a `QueryClient` where the app gives none.
+  - A few setters stay skipped, each with a reason and an alternative.
+- **State.** [js-bindings.md](js-bindings.md) §19.
+
+### JavaScript: stage 8 built
+
+- **State.** Built on `feat/js` (PR 378), with nothing released between the stages ("ми не будемо шипити
+  напівготову фічу"). Stage 8 adds:
+  - hot reload, which mounts each JS component anew and drops its state;
+  - JS names in DevTools;
+  - bytecode built in `build.rs`, which only the lurq_js and QuickJS-ng that wrote it load;
+  - the docs page.
+  
+  See [js-bindings.md](js-bindings.md) §18.
+- **Defaults taken.** Hot reload is off unless the app turns it on. The examples turn it on in debug builds.
+
+### JavaScript: Node.js and tsc in CI
+
+- **Question.** Stage 7 checks the typings of `"lurq"` with `tsc --noEmit` on the examples: that makes Node.js and
+  TypeScript tools of the repository's CI.
+- **Decision (Ivan: "Так, додавай").** They are: `crates/lurq_js/package.json` pins TypeScript, and
+  `.github/workflows/lurq-js.yml` runs `npm ci` and `npm run check-types`.
+- **State.** Built on `feat/js`: [js-bindings.md](js-bindings.md) §17.
+
+## 2026-12-14
+
+### JavaScript: pictures, video and sound
+
+- **Question.** JS had no picture, video or sound: `lurq::dynamic` built none of `ui::Picture`, `ui::VideoPlayer`,
+  `ui::AudioPlayer`, and nothing said how JS names what they show.
+- **Decision (Ivan: "У PR 378", on the proposal).** They come before stage 6, in the same PR. `<Picture src>`,
+  `<VideoPlayer>`, `<Video>` (no controls) and `<AudioPlayer>`; a source is an address, `{ url, headers }`, a path
+  in the module folder, bytes (`Uint8Array`, `ArrayBuffer`), or a file imported as a module (`import cat from
+  "./cat.png"`). lurq's loader reads it, as for a Rust app. Features `image`, `svg`, `media` of `lurq_js`.
+- **State.** Building on `feat/js`: [js-bindings.md](js-bindings.md) §15.
+
+### JavaScript: the fifth stage keeps no deviation
+
+- **Question.** The fifth stage of the JavaScript bindings left five things short of the plan: the timer globals ran
+  only while a JS component placed from Rust was mounted; what a handler, an effect or a timer threw was only logged;
+  a class instance did not pass between Rust and JS; a Rust future never ran on Tokio. Are they documented as they
+  are?
+- **Decision (Ivan: "давай тепер відхилиння пофіксимо", and of the timers "треба пофіксити замість
+  документування").** Each is fixed, none documented as a limit. The timers run on a timeout and a frame callback of
+  the UI thread's own (`lurq::dynamic::thread_timeout`, `thread_frame`), which every tree of the thread drives.
+- **State.** Built on `feat/js`: [js-bindings.md](js-bindings.md) §14.1.
+
+### JavaScript: registering at run time, and isolated plugins
+
+- **Question.** Must what JS can use (components, functions, objects, classes) be registered at start, before
+  `install`? And what of code loaded while the app runs?
+- **Decision (Ivan: "Все разом, з ізоляцією").** Everything can be registered and removed at any time, from Rust
+  (a `JsRuntimeHandle`, from any thread) and from JS (`register(name, component)`). One reactive registry holds
+  every name, with one owner each and extension points the app opens to many; `<Dynamic name>` and
+  `Js::named(name)` render what is registered and a fallback while it is not. Modules load and unload at run time,
+  and unloading frees everything a module left. Code loaded as a plugin is isolated: its own QuickJS runtime, only
+  the names it was granted, fetch only to its granted hosts, memory and time limits, and its failures drawn in its
+  own place without stopping the app.
+- **Why.** Plugins and panels that come and go need names that are not known when the app starts, and code from
+  outside the app must not reach what the app did not give it nor hang the app. QuickJS limits memory and
+  interrupts per runtime, so isolation with limits is a runtime per plugin.
+- **State.** Built on `feat/js` (2026-12-15): [js-bindings.md](js-bindings.md) §16. One runtime for the app and a
+  runtime of its own for every plugin, as the plan said (Ivan, 2026-12-14: "Так, починай" on those defaults).
+
+### JavaScript components go into Rust apps
+
+- **Question.** The plan started a JS app with `lurq_js::App::new("app/main.tsx").run()`. Is JavaScript for whole apps?
+- **Decision (Ivan: "я б хотів щоб було можливо інтегрувати окремі компоненти в існуючу апку а не робити тільки для
+  джс").** A JS component goes into an existing Rust app beside Rust components: the app installs a
+  `lurq_js::Runtime` at start and places `lurq_js::Js::new(module, export)` in its tree with props, lurq signals
+  shared with its Rust code, and callbacks. Rust components the app registers are usable from JS. An app in JS alone
+  is a shortcut built on the same pieces.
+- **Why.** Most use is a part of an app in JS (a panel, a plugin, a screen that changes often) and the rest in Rust;
+  a JS-only design would make that a second path.
+- **State.** Planned: [js-bindings.md](js-bindings.md) §4; the first stage's result is a Rust app with a JS component
+  in it.
+
+### JavaScript components use lurq's `Ctx`, not hooks
+
+- **Question.** The first plan for the JavaScript bindings copied React: function components with `useState`,
+  `useEffect` and the rest. Is that the model?
+- **Decision (Ivan: "давай відійдемо від реакта… щось схоже на реакт за духом, з jsx, але з нашими методами замість
+  useState і тд", then "давай обидва").** React in spirit and JSX, with lurq's model and names: a component is
+  created once and rendered many times, and its state is made in `create` with `Ctx`'s methods in camelCase
+  (`ctx.signal`, `ctx.memo`, `ctx.onEffect`, `ctx.createInterval`, …). Two forms, both supported: a closure
+  (`(ctx, props) => render`) and an object (`component({ create, render, onMounted, … })`) as the Rust trait is
+  written.
+- **Why.** lurq's model already has what hooks emulate: state that lasts in `Ctx`, signals that track their reads (no
+  dependency arrays), props compared before a render. Its own names keep one vocabulary across Rust and JS, and a JS
+  signal is a real lurq signal that Rust code can share.
+- **What it changes.** Replaces "function components, hooks" in the entry below; the rest of it stands.
+- **State.** Planned: [js-bindings.md](js-bindings.md) §3.3.
+
+### JavaScript bindings
+
+- **Question.** How should an app write lurq UI in JavaScript?
+- **Decision (Ivan).** It should be in the style of React ("шось схоже до реакту"): function components, hooks, JSX.
+  The engine is QuickJS through `rquickjs`. The bindings go in a new crate, `crates/lurq_js`, in this repository and
+  workspace, released with `lurq`; they are not a feature of `lurq`. JSX and TypeScript are compiled inside
+  `lurq_js` with oxc ("вбудовуємо oxc"), so no Node is needed.
+- **Why.** The bindings depend on lurq's internals (`Ctx`, mounting, the builder macro) and on `ui`, whose API is not
+  public yet and changes, so they have to change in the same pull request. lurq is released often, and a separate
+  repository would always be a version behind. QuickJS interprets without a JIT, which iOS allows, and it is small.
+  oxc is pure Rust and needs no toolchain beside cargo.
+- **State.** Planned: [js-bindings.md](js-bindings.md), branch `feat/js`. Stage 0, the spike, done the same day
+  (js-bindings.md §9), but for iOS. The hooks were replaced the same day by `Ctx`'s methods (the entry above).
+
 ## 2026-12-08
 
 ### Who hears the focus come and go (issue #367)

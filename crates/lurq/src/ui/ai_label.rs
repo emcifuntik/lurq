@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// How tall an AI label is: 18, 22 or 26.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AiLabelSize {
   /// 18: in a row of a table, beside a small text.
   Sm,
@@ -35,7 +35,7 @@ names!(AiLabelSize {
 });
 
 /// The parts of an AI label a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AiLabelPart {
   /// The label itself: its fill, its edge and its height.
   Root,
@@ -53,7 +53,7 @@ names!(AiLabelPart {
 
 /// The states of an AI label a recipe styles. It has nothing the pointer or
 /// the keyboard does to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AiLabelState {
   /// It has an icon before its word.
   Icon,
@@ -96,6 +96,7 @@ pub struct AiLabel {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl AiLabel {
   /// A label that says "AI" after sparkles.
   pub fn new() -> Self {

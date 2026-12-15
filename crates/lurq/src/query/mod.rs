@@ -130,6 +130,28 @@ impl<D: QueryDefinition> sealed::Selector for QueryFamily<D> {
 }
 impl<D: QueryDefinition> QuerySelector for QueryFamily<D> {}
 
+/// The queries of `D` whose arguments `matches` says: a few of a family, where `query_name::all()` is all of it and
+/// a `Query` one (a binding's queries, one family told apart by their names).
+pub struct QueryWhere<D: QueryDefinition> {
+  matches: Arc<dyn Fn(&D::Args) -> bool + Send + Sync>,
+}
+
+impl<D: QueryDefinition> QueryWhere<D> {
+  pub fn new(matches: impl Fn(&D::Args) -> bool + Send + Sync + 'static) -> Self {
+    Self {
+      matches: Arc::new(matches),
+    }
+  }
+}
+
+impl<D: QueryDefinition> sealed::Selector for QueryWhere<D> {
+  fn matches(&self, family: TypeId, args: &dyn Any) -> bool {
+    family == TypeId::of::<D>() && args.downcast_ref::<D::Args>().is_some_and(|args| (self.matches)(args))
+  }
+}
+
+impl<D: QueryDefinition> QuerySelector for QueryWhere<D> {}
+
 struct Value<T, E> {
   data: Option<Arc<T>>,
   error: Option<Arc<E>>,

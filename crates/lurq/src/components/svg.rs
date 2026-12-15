@@ -2,6 +2,7 @@ use crate::{impl_into_node, svg::SvgData};
 
 impl_into_node!(Svg);
 
+#[lurq_macros::dynamic_component(new = from_str)]
 impl Svg {
   pub fn new(data: SvgData) -> Self {
     Self::from_node(crate::node::Node::svg(data))

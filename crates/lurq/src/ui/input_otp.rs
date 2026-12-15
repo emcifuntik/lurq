@@ -57,7 +57,7 @@ pub(crate) fn keyframes() -> [Keyframes; 1] {
 }
 
 /// The parts of a code a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InputOtpPart {
   /// The row of cells and separators, and the room between them.
   Root,
@@ -84,7 +84,7 @@ pub type InputOtpSize = TextBoxSize;
 
 /// The states of a code a recipe styles, besides what the pointer and the keyboard do to it. A cell is in
 /// [`Active`](Self::Active) and [`Filled`](Self::Filled) on its own; the rest are the whole code's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InputOtpState {
   /// What it holds is wrong: the edge of each cell is in the destructive color.
   Invalid,
@@ -116,7 +116,7 @@ names!(InputOtpState {
 });
 
 /// What a code is made of: what is taken of what is typed or pasted. Anything else is left out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InputOtpKind {
   /// The digits 0 to 9: the keyboard of a phone shows digits.
   #[default]
@@ -184,6 +184,7 @@ pub struct InputOtp {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl InputOtp {
   /// A code of six digits bound to `value`: its cells show what the signal holds, and what is typed is set on it.
   pub fn new(value: Signal<String>) -> Self {

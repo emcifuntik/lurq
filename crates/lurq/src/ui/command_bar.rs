@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a command bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandBarPart {
   /// The bar: its fill, its edge, its radius.
   Root,
@@ -53,7 +53,7 @@ names!(CommandBarPart {
 });
 
 /// The states of a command bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandBarState {
   /// Its tabs and its commands take no input.
   Disabled,
@@ -88,6 +88,7 @@ pub struct CommandBarTab<T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> CommandBarTab<T> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -213,6 +214,7 @@ pub struct CommandBar<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> CommandBar<T> {
   fn of(selected: T, tabs: impl IntoIterator<Item = CommandBarTab<T>>, make_tabs: MakeTabs<T>) -> Self {
     Self {
@@ -569,7 +571,7 @@ impl<T: Send + Sync + 'static> Themed for CommandBar<T> {
 }
 
 /// The parts of a command of a command bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandBarCommandPart {
   /// What is pressed: its fill, its radius, its height.
   Root,
@@ -590,7 +592,7 @@ names!(CommandBarCommandPart {
 
 /// The states of a command of a command bar a recipe styles, besides what
 /// the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandBarCommandState {
   /// Its icon over its label: a command a person reaches for first.
   Large,
@@ -638,6 +640,7 @@ pub struct CommandBarCommand {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl CommandBarCommand {
   /// A command called `label`, which does nothing until it is given [`on_select`](Self::on_select).
   pub fn new(label: &str) -> Self {

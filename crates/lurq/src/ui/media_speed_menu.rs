@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// The parts of a speed menu a recipe styles. Each is laid over the part of a [`Menu`] or a [`MenuItem`] it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MediaSpeedMenuPart {
   /// The panel: a menu's panel, 168 wide.
   Panel,
@@ -40,7 +40,7 @@ names!(MediaSpeedMenuPart {
 });
 
 /// The states of a speed menu a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MediaSpeedMenuState {
   /// It is drawn in place, and not over the window from its anchor.
   Inline,
@@ -91,6 +91,7 @@ pub struct MediaSpeedMenu {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl MediaSpeedMenu {
   /// The menu of [`MEDIA_RATES`], open while `open` is true, anchored to `anchor`, with `rate` checked.
   pub fn new(open: Signal<bool>, anchor: impl Into<ElementRef>, rate: f32) -> Self {

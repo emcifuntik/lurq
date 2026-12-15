@@ -70,7 +70,7 @@ pub(crate) fn keyframes() -> [Keyframes; 8] {
 }
 
 /// The parts of a sheet a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SheetPart {
   /// What covers the window behind the panel, in the scrim's color.
   Veil,
@@ -116,7 +116,7 @@ names!(SheetPart {
 });
 
 /// The edge of the window a sheet comes from: the variant of its recipe.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SheetSide {
   /// The left edge, as high as the window: navigation, filters.
   Start,
@@ -145,7 +145,7 @@ impl SheetSide {
 }
 
 /// The states of a sheet a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SheetState {
   /// Over the window, coming in and going out: not drawn where it is
   /// declared ([`Sheet::inline`]).
@@ -168,7 +168,7 @@ names!(SheetState {
 /// width at the start or the end, its height at the top or the bottom. A
 /// sheet given none is as wide as the board draws one, 320 (the width of
 /// `Sm`), or as high as what is in it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SheetSize {
   /// 320 wide, or 240 high.
   Sm,
@@ -254,6 +254,7 @@ pub struct Sheet {
 /// What runs as the sheet is dismissed.
 type Dismiss = Arc<dyn Fn() + Send + Sync>;
 
+#[lurq_macros::dynamic_component]
 impl Sheet {
   /// A sheet shown while `open` holds `true`, at the window's end.
   pub fn new(open: Signal<bool>) -> Self {

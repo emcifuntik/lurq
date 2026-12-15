@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The parts of a tag a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TagPart {
   /// The tag: its fill, its line, its corners and the color of its text.
   Root,
@@ -48,7 +48,7 @@ names!(TagPart {
 
 /// The states of a tag a recipe styles, besides what the pointer and the
 /// keyboard do to its remove button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TagState {
   /// It has the button that takes it away: the part `Remove`.
   Remove,
@@ -65,7 +65,7 @@ names!(TagState {
 });
 
 /// What a tag says by its color.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TagVariant {
   /// A keyword, a category: the fill of what is secondary, with a line around it.
   #[default]
@@ -89,7 +89,7 @@ names!(TagVariant {
 });
 
 /// How tall a tag is: 20, 24 or 28.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TagSize {
   Sm,
   #[default]
@@ -139,7 +139,7 @@ type Removed = Arc<dyn Fn(&TagRemoveEvent) + Send + Sync>;
 pub type TagRenderer = Arc<dyn Fn(TagView) -> Element + Send + Sync>;
 
 /// The shape of a tag.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TagShape {
   /// The theme's small radius, with a line inside it.
   #[default]
@@ -187,6 +187,7 @@ pub struct Tag {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Tag {
   pub fn new(label: &str) -> Self {
     Self {

@@ -78,7 +78,7 @@ pub const VIDEO_PLAYER_SEEK_STEP: f64 = 5.0;
 pub const VIDEO_PLAYER_VOLUME_STEP: f64 = 0.05;
 
 /// The parts of a video player a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum VideoPlayerPart {
   /// The player's box: the picture's size, rounded and clipped.
   Root,
@@ -219,7 +219,7 @@ names!(VideoPlayerPart {
 });
 
 /// The states of a video player a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum VideoPlayerState {
   /// It plays.
   Playing,
@@ -273,7 +273,7 @@ names!(VideoPlayerState {
 });
 
 /// The forms of a video player, by the room it has.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum VideoPlayerSize {
   /// The minimal player, as small as 200 by 113: play, the seek bar and the time in one row.
   Sm,
@@ -311,7 +311,7 @@ impl VideoPlayerSize {
 }
 
 /// A menu of the player's bar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum VideoPlayerMenu {
   /// The large player's settings: quality, speed and captions, each with its choices beside it.
   Settings,
@@ -332,7 +332,8 @@ type Layer = Arc<Mutex<Box<dyn FnMut(&VideoPlayback) -> Element + Send>>>;
 /// What a player is doing, as a layer of the app's own is built from it ([`VideoPlayer::child_with`]): where
 /// it is and how long, whether it plays, and the ways to move it. It is what the player's own bar would show,
 /// so a seek line and a time of the app's are in step with the picture, with a source or without one.
-#[derive(Clone)]
+#[derive(Clone, lurq_macros::DynStruct)]
+#[dyn_struct(to)]
 pub struct VideoPlayback {
   /// Whether it plays.
   pub playing: bool,
@@ -533,7 +534,7 @@ impl Default for Words {
 }
 
 /// What a player that is in fullscreen fills.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum VideoFullscreen {
   /// Its window, at the size the window has: the default. The video is as large as the app, and the app stays
   /// where it is on the desktop.
@@ -700,6 +701,7 @@ macro_rules! words {
   };
 }
 
+#[lurq_macros::dynamic_component]
 impl VideoPlayer {
   /// A player of nothing yet: a black picture, paused at the start, of no known length.
   pub fn new() -> Self {

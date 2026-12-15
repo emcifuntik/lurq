@@ -731,6 +731,12 @@ pub trait Component: Send + Sync + 'static {
   fn after_layout(&self) {}
   fn on_mounted(&self) {}
   fn on_unmounted(&self) {}
+
+  /// What the tree, DevTools and a test's lookup by tag call this component, in place of its type's name: a binding's
+  /// component, one Rust type for many, says the name its language gave it. Asked once it is created.
+  fn tag_name(&self) -> Option<std::sync::Arc<str>> {
+    None
+  }
 }
 
 /// A value that stands in a tree as a component: a builder (`SeekBar::new(..)`) whose component keeps between

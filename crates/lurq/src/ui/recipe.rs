@@ -36,7 +36,7 @@ pub const ROW_STEPS: [(Density, f32); 3] = [
 
 /// What the pointer or the keyboard does to a part, which the part shows by
 /// itself: a rule for one of these is no reason to render the component.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum Interaction {
   /// Under the pointer.
   Hovered,
@@ -66,6 +66,7 @@ pub struct Selector {
   within: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl Selector {
   /// The case that always holds.
   pub fn new() -> Self {
@@ -196,6 +197,7 @@ pub struct Case {
   pub states: Vec<Name>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl Case {
   pub fn new() -> Self {
     Self::default()
@@ -268,6 +270,7 @@ pub struct Recipe {
 /// What a node says of itself to tooling under a name: `("tone", "warning")`.
 type Description = (Arc<str>, Arc<str>);
 
+#[lurq_macros::dynamic_builder]
 impl Recipe {
   pub fn new() -> Self {
     Self::default()

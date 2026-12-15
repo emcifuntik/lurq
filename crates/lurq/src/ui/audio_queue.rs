@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The parts of a queue a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AudioQueuePart {
   /// The list of the rows.
   Root,
@@ -67,7 +67,7 @@ names!(AudioQueuePart {
 });
 
 /// The states of a queue and of its rows a recipe styles, besides what the pointer and the keyboard do to them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AudioQueueState {
   /// A row is the track the player is on: the accent fill, the title heavier.
   Current,
@@ -116,6 +116,7 @@ pub struct AudioQueueItem {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl AudioQueueItem {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -238,6 +239,7 @@ pub struct AudioQueue {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl AudioQueue {
   /// A queue of `items`, on the track whose index `current` holds, which a press of a row sets.
   pub fn new(current: Signal<Option<usize>>, items: impl IntoIterator<Item = AudioQueueItem>) -> Self {

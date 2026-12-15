@@ -57,7 +57,7 @@ pub(crate) fn keyframes() -> [Keyframes; 2] {
 }
 
 /// The parts of a progress bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ProgressPart {
   /// The bar with its label and its value above it.
   Root,
@@ -87,7 +87,7 @@ names!(ProgressPart {
 });
 
 /// The states of a progress bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ProgressState {
   /// It does not know how far the work is: a segment crosses the rail again and again.
   Indeterminate,
@@ -101,7 +101,7 @@ names!(ProgressState {
 });
 
 /// What a progress says of the work: the color of what is filled.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ProgressVariant {
   /// Work under way: the primary color.
   #[default]
@@ -125,7 +125,7 @@ names!(ProgressVariant {
 });
 
 /// How large a progress is: how thick a bar's rail is, and how wide a ring is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ProgressSize {
   /// A rail of 4, in a row of a list (a file being uploaded); a ring of 40.
   Sm,
@@ -244,6 +244,7 @@ pub struct Progress {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Progress {
   /// A progress at `value`, a fraction of one unless [`min`](Self::min) and
   /// [`max`](Self::max) say another range. A value under the least fills
@@ -715,7 +716,7 @@ impl Themed for Progress {
 }
 
 /// The parts of a ring progress a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RingProgressPart {
   /// The ring with its value in the middle: a square.
   Root,
@@ -776,6 +777,7 @@ pub struct RingProgress {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl RingProgress {
   /// A ring at `value`, a fraction of one unless [`min`](Self::min) and [`max`](Self::max) say another range.
   pub fn new(value: impl Into<f64>) -> Self {

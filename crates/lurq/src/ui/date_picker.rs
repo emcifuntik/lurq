@@ -33,7 +33,7 @@ use crate::{
 
 /// The parts of a date picker, and of a date range picker, a recipe styles. The field is an [`Input`] in the theme's
 /// dress for one; the panel a [`Popover`]; the days a [`Calendar`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DatePickerPart {
   /// What the picker says of the box that is typed in: rules over the input's control.
   Control,
@@ -69,7 +69,7 @@ names!(DatePickerPart {
 });
 
 /// The states of a date picker a recipe styles. It is in the field's size too, by its name.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DatePickerState {
   /// Its calendar is open.
   Open,
@@ -1335,6 +1335,7 @@ macro_rules! picker_methods {
 }
 pub(crate) use picker_methods;
 
+#[lurq_macros::dynamic_component]
 impl DatePicker {
   /// A picker bound to `value`: it shows the signal's date, and what is typed or chosen is set on it.
   pub fn new(value: Signal<Option<Date>>) -> Self {

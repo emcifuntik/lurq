@@ -33,7 +33,7 @@ use crate::{
 
 /// The parts of a time picker a recipe styles. The field is an [`Input`] in the theme's dress; the panel a
 /// [`Popover`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TimePickerPart {
   /// What the picker says of the box that is typed in: rules over the input's control.
   Control,
@@ -63,7 +63,7 @@ names!(TimePickerPart {
 });
 
 /// The states of a time picker a recipe styles. The picker is in the field's states; an item in `Selected`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TimePickerState {
   /// Its panel is open.
   Open,
@@ -156,6 +156,7 @@ pub struct TimePicker<V: FieldValue<Time> = Time> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl TimePicker<Time> {
   /// A picker bound to `value`: it shows the signal's time, and what is typed or chosen is set on it.
   pub fn new(value: Signal<Time>) -> Self {
@@ -168,6 +169,7 @@ impl TimePicker<Time> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "TimePickerOptional", setters)]
 impl TimePicker<Option<Time>> {
   /// A picker bound to `value`, which may hold no time: an emptied field holds none.
   pub fn optional(value: Signal<Option<Time>>) -> Self {
@@ -180,6 +182,7 @@ impl TimePicker<Option<Time>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = Time; V = Option<Time>)]
 impl<V: FieldValue<Time>> TimePicker<V> {
   fn with(value: Signal<V>, controlled: bool) -> Self {
     Self {
@@ -628,7 +631,7 @@ trait TimeModel: Send + Sync {
 }
 
 /// The columns of the panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, lurq_macros::DynEnum)]
 pub enum ColumnKind {
   Hour,
   Minute,

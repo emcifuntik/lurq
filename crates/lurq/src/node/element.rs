@@ -174,6 +174,31 @@ impl Element {
     Self::declaring::<C>(Some(key.into()), props)
   }
 
+  /// [`component`](Self::component) with the elements it places where its render says (`Ctx::mount_with`): what
+  /// a component of a slot (`PullToRefresh`, `SwipeRow`) is given its content as.
+  pub fn component_with<C: crate::app::component::Component>(props: C::Props, children: Vec<Element>) -> Self
+  where
+    C::Props: Clone,
+  {
+    let props = parking_lot::Mutex::new(props);
+    let children = parking_lot::Mutex::new(children);
+    let unfocusable = crate::node::focus_scope::unfocusable();
+    let mount: crate::node::outer_decoration::DeclaredMount =
+      std::sync::Arc::new(move |ctx: &mut crate::app::ctx::Ctx, key: Option<&str>| {
+        let _focus = crate::node::focus_scope::remembered(unfocusable);
+        let props = props.lock().clone();
+        let children = children.lock().clone();
+        match key {
+          Some(key) => ctx.mount_keyed_with::<C>(key, props, children),
+          None => ctx.mount_with::<C>(props, children),
+        }
+      });
+    Self::from_node(Node::declaring(crate::node::outer_decoration::DeclaredComponent {
+      mount,
+      key: None,
+    }))
+  }
+
   fn declaring<C: crate::app::component::Component>(key: Option<std::sync::Arc<str>>, props: C::Props) -> Self
   where
     C::Props: Clone,

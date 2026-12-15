@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// The parts of a data list a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DataListPart {
   /// The list: the terms in their column and the values in theirs, or each item under the one before.
   Root,
@@ -36,7 +36,7 @@ names!(DataListPart {
 });
 
 /// The states of a data list a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DataListState {
   /// Each term beside its value: one of `Horizontal` and `Vertical` is on.
   Horizontal,
@@ -101,6 +101,7 @@ impl Default for DataList {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl DataList {
   /// A data list with no items yet.
   pub fn new() -> Self {

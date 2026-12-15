@@ -29,7 +29,7 @@ use crate::{
 };
 
 /// The parts of an editable a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum EditablePart {
   /// The reading form: the row of the text and the pencil, which is pressed to edit.
   Root,
@@ -65,7 +65,7 @@ names!(EditablePart {
 });
 
 /// The states of an editable a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum EditableState {
   /// It is being edited: the field is shown in place of the reading form.
   Editing,
@@ -160,6 +160,7 @@ pub struct Editable {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Editable {
   fn of(value: Held) -> Self {
     Self {

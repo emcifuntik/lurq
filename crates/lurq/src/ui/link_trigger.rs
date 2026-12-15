@@ -28,6 +28,7 @@ pub struct LinkOffer {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl LinkOffer {
   /// An offer called `label` of a link to `target`, which shows the label.
   pub fn new(label: &str, target: &str) -> Self {
@@ -206,6 +207,7 @@ pub struct LinkTrigger {
   spaces: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl LinkTrigger {
   /// A trigger `text` of any length that offers `offers`: a list of [`LinkOffer`]s, narrowed to what is typed after
   /// the trigger, or a function of what is typed. One that starts with a letter or a digit is a trigger only at the

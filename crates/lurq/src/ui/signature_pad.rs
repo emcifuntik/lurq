@@ -31,7 +31,7 @@ use crate::{
 };
 
 /// The parts of a signature pad a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SignaturePadPart {
   /// The pad: its box, its edge and the ring of the focus. What takes the focus and the keys.
   Root,
@@ -60,7 +60,7 @@ names!(SignaturePadPart {
 });
 
 /// The states of a signature pad a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SignaturePadState {
   /// Nothing is signed. One of this and [`SignaturePadState::Signed`] is on.
   Empty,
@@ -101,6 +101,7 @@ pub struct SignaturePoint {
   pub time: u32,
 }
 
+#[lurq_macros::dynamic_builder]
 impl SignaturePoint {
   /// A point at `x`, `y`, pressed with no pressure measured, at the start of its stroke.
   pub fn new(x: f32, y: f32) -> Self {
@@ -120,6 +121,7 @@ pub struct SignatureStroke {
   pub points: Vec<SignaturePoint>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl SignatureStroke {
   /// A stroke through `points`, the first where it went down.
   pub fn new(points: impl IntoIterator<Item = SignaturePoint>) -> Self {
@@ -149,6 +151,7 @@ pub struct Signature {
   pub strokes: Vec<SignatureStroke>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl Signature {
   /// A signature of no strokes, to be drawn on a surface of `width` by `height`.
   pub fn new(width: f32, height: f32) -> Self {
@@ -318,6 +321,7 @@ pub struct SignaturePad {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl SignaturePad {
   fn of(value: Signature, bound: Option<Signal<Signature>>) -> Self {
     Self {

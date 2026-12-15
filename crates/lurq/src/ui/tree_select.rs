@@ -28,7 +28,7 @@ use crate::{
 };
 
 /// The parts of a tree select a recipe styles. Those it shares with a select have their names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TreeSelectPart {
   /// The box that is pressed and focused, and that the tree opens under: its size, its edge, its fill, its ring,
   /// and the type of what it says. Its gap is the room between what it says and the chevron.
@@ -192,6 +192,7 @@ pub struct TreeSelect<T: 'static = (), V: ?Sized + 'static = T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> TreeSelect<T, T> {
   /// A tree select of `items` bound to `value`: the row of its value is chosen, and choosing another sets it.
   pub fn new(value: Signal<T>, items: impl IntoIterator<Item = TreeItem<T>>) -> Self
@@ -219,6 +220,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> TreeSelect<T, T> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = optional, name = "TreeSelectOptional", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> TreeSelect<T, Option<T>> {
   /// A tree select of one bound to `value`, which may hold none: the trigger shows the placeholder while it is
   /// `None`, and choosing a row sets it to that row's value.
@@ -243,6 +245,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> TreeSelect<T, Option<T>> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = multiple, name = "TreeSelectMultiple", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> TreeSelect<T, [T]> {
   /// A tree select of any number bound to `values`: the rows of its values are chosen, and a press of a row adds
   /// it or takes it out.
@@ -267,6 +270,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> TreeSelect<T, [T]> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = crate::dynamic::DynKey, V = crate::dynamic::DynKey; T = crate::dynamic::DynKey, V = Option<crate::dynamic::DynKey>; T = crate::dynamic::DynKey, V = [crate::dynamic::DynKey])]
 impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> TreeSelect<T, V> {
   fn of(
     items: impl IntoIterator<Item = TreeItem<T>>,

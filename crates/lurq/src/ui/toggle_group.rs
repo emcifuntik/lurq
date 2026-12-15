@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The parts of a group of toggles a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToggleGroupPart {
   /// The group: its corners and its line.
   Root,
@@ -50,7 +50,7 @@ struct Item {
 }
 
 /// The states of a group of toggles a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToggleGroupState {
   /// Its toggles run along a row.
   Horizontal,
@@ -114,6 +114,7 @@ pub struct ToggleGroup<T = (), V: ?Sized = T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> ToggleGroup<T, T> {
   /// A group of which exactly one toggle is on: the one whose value the
   /// signal has. A press of another sets the signal.
@@ -136,6 +137,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ToggleGroup<T, T> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = multiple, name = "ToggleGroupMultiple", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> ToggleGroup<T, [T]> {
   /// A group of which any number of toggles are on: those whose values the
   /// signal has. A press adds a value, or takes it out.
@@ -158,6 +160,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ToggleGroup<T, [T]> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = crate::dynamic::DynKey, V = crate::dynamic::DynKey; T = crate::dynamic::DynKey, V = [crate::dynamic::DynKey])]
 impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> ToggleGroup<T, V> {
   fn of(chosen: Chosen<T, V>, choices: impl IntoIterator<Item = impl Into<Choice<T>>>) -> Self {
     Self {

@@ -40,6 +40,7 @@ export default defineConfig({
                         'mcp',
                         'resources-media',
                         'canvas',
+                        'javascript',
                         'gpu-viewport',
                         'testing',
                         'text-pipeline-optimization',

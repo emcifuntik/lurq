@@ -42,7 +42,7 @@ use crate::{
 };
 
 /// The parts of a code block a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CodeBlockPart {
   /// The block: its fill, its edge and its corners.
   Root,
@@ -108,7 +108,7 @@ const OWN_PARTS: &[&str] = &[
 ];
 
 /// The states of a code block a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CodeBlockState {
   /// It has its bar: a title, a language or a copy button.
   Header,
@@ -137,7 +137,7 @@ names!(CodeBlockState {
 });
 
 /// Where the bar's other text ([`CodeBlock::bar_meta`]) stands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CodeBlockMeta {
   /// At the bar's end, by the copy button.
   #[default]
@@ -147,7 +147,7 @@ pub enum CodeBlockMeta {
 }
 
 /// Where the chevron of the button under a folded block ([`CodeBlock::fold_icon`]) stands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CodeBlockFoldIcon {
   /// After the button's text.
   #[default]
@@ -285,6 +285,7 @@ pub(crate) struct CodeLook {
 /// board draws code.
 pub const CODE_BLOCK_ROW_HEIGHT: f32 = 21.0;
 
+#[lurq_macros::dynamic_component]
 impl CodeBlock {
   /// A block that shows `code`; a newline at its end is not a line of its own.
   pub fn new(code: &str) -> Self {

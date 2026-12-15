@@ -37,7 +37,7 @@ use crate::{
 
 /// The parts of a combobox a recipe styles. Those it shares with a select have a select's names, and the engine draws
 /// its list as it draws a select's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ComboboxPart {
   /// The box that is typed in and that the list opens under: its size, its edge, its fill, its ring, and the type of
   /// what is typed. Its gap is the room between what is typed and the chevron.
@@ -100,7 +100,7 @@ pub type ComboboxSize = TextBoxSize;
 
 /// The states of a combobox a recipe styles, besides what the pointer and the keyboard do to it. They have the
 /// names of a select's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ComboboxState {
   /// Its list is open. The engine says when; the recipe's rules for it are what the box looks like then.
   Open,
@@ -874,6 +874,7 @@ pub struct Combobox<V = ()> {
 /// What is told of Enter in a combobox: what the box holds.
 pub(crate) type SubmitHandler = Arc<dyn Fn(&str) + Send + Sync>;
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T> Combobox<T>
 where
   T: Clone + PartialEq + Send + Sync + SignalValue + 'static,
@@ -902,6 +903,7 @@ where
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = optional, name = "ComboboxOptional", setters)]
 impl<T> Combobox<Option<T>>
 where
   T: Clone + PartialEq + Send + Sync + SignalValue + 'static,
@@ -916,6 +918,7 @@ where
   }
 }
 
+#[lurq_macros::dynamic_setters(V = crate::dynamic::DynKey; V = Option<crate::dynamic::DynKey>)]
 impl<V: 'static> Combobox<V> {
   fn of(choices: Box<dyn OneOf<V>>) -> Self {
     Self {

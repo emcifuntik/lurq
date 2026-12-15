@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The parts of an expandable tile a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ExpandableTilePart {
   /// The tile: what is pressed and focused, its fill, its edge and its padding.
   Root,
@@ -53,7 +53,7 @@ names!(ExpandableTilePart {
 });
 
 /// The states of an expandable tile a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ExpandableTileState {
   /// It is open.
   Open,
@@ -119,6 +119,7 @@ pub struct ExpandableTile {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl ExpandableTile {
   /// A tile called `title`, which shows `detail` while it is open.
   pub fn new(title: &str, detail: impl Into<Element>) -> Self {

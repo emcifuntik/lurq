@@ -39,7 +39,7 @@ pub(crate) mod look {
 const ICON: f32 = 14.0;
 
 /// The parts of a list a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BulletedListPart {
   /// The list: the room between its items.
   Root,
@@ -66,7 +66,7 @@ names!(BulletedListPart {
 });
 
 /// The states of a list a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BulletedListState {
   /// Its items are numbered.
   Numbered,
@@ -84,7 +84,7 @@ names!(BulletedListState {
 });
 
 /// What stands before each item of a list.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, lurq_macros::DynEnum)]
 pub enum BulletedListMarker {
   /// A bullet: a dot, and a ring in a list that is in another's item.
   #[default]
@@ -132,6 +132,7 @@ pub struct BulletedListItem {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl BulletedListItem {
   /// An item that says `text`. An empty one says nothing, for an item of elements alone.
   pub fn new(text: &str) -> Self {
@@ -237,6 +238,7 @@ pub struct BulletedList {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl BulletedList {
   /// A list of `items`: texts, or [`BulletedListItem`]s.
   pub fn new(items: impl IntoIterator<Item = impl Into<BulletedListItem>>) -> Self {

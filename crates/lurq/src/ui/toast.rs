@@ -43,7 +43,7 @@ pub const TOAST_DURATION: Duration = Duration::from_secs(5);
 pub const TOASTS_SHOWN: usize = 3;
 
 /// The parts of a toast a recipe styles, and of the corner the toasts are shown in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToastPart {
   /// The panel: its width, fill, edge, corners and shadow.
   Root,
@@ -93,7 +93,7 @@ names!(ToastPart {
 });
 
 /// What a toast says it is: the color of its icon, and which icon it has.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToastVariant {
   /// A message with no icon of its own: "Link copied".
   #[default]
@@ -136,7 +136,7 @@ impl ToastVariant {
 
 /// The states of a toast a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToastState {
   /// It has an action: its content is centered on the button, and lower.
   Action,
@@ -147,7 +147,7 @@ names!(ToastState {
 });
 
 /// The corner, or the middle of an edge, of the window toasts are shown in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ToastPosition {
   TopLeft,
   Top,
@@ -286,6 +286,7 @@ pub struct Toast {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Toast {
   /// A toast that says `title`.
   pub fn new(title: &str) -> Self {
@@ -820,6 +821,7 @@ pub struct Toasts {
   next: Arc<AtomicU64>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl Toasts {
   /// No toasts yet.
   pub fn new() -> Self {

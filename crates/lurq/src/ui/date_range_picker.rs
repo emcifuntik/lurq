@@ -54,6 +54,7 @@ pub struct DateRangePicker {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl DateRangePicker {
   /// A picker bound to `value`: it shows the signal's range, and what is typed or chosen is set on it.
   pub fn new(value: Signal<Option<DateRange>>) -> Self {

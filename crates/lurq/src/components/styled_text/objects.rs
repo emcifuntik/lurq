@@ -97,7 +97,7 @@ impl InlineObject {
 }
 
 /// What an [`InlineObject`] is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InlineObjectKind {
   /// A picture: its `source` is where its pixels are, and Markdown writes it as an image.
   #[default]

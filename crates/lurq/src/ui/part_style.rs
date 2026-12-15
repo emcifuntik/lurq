@@ -103,7 +103,7 @@ impl From<OpacityLevel> for Opacity {
 }
 
 /// The family a part's text is in: one of the theme's two, or one by name.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, lurq_macros::DynEnum)]
 pub enum FontFamily {
   /// The theme's family of interface text.
   Sans,
@@ -220,6 +220,7 @@ pub struct PartTransition {
   pub easing: TransitionEasing,
 }
 
+#[lurq_macros::dynamic_builder]
 impl PartTransition {
   /// A transition of `what` that takes the theme's `duration` and moves by
   /// the theme's standard easing.
@@ -260,6 +261,7 @@ pub struct PartAnimation {
   pub easing: TransitionEasing,
 }
 
+#[lurq_macros::dynamic_builder]
 impl PartAnimation {
   /// `keyframes` played once over the theme's `duration`, moving by its `easing`.
   pub fn new(keyframes: KeyframesId, duration: MotionDuration, easing: MotionEasing) -> Self {
@@ -357,6 +359,7 @@ pub struct PartStyle {
   pub scrollbar: Option<ScrollBarStyle>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl PartStyle {
   pub fn new() -> Self {
     Self::default()

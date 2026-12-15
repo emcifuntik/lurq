@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// How large an empty state is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum EmptyStateSize {
   /// The icon alone, 22, in the muted color, and everything 10 apart: in a table, a list, a panel.
   Sm,
@@ -39,7 +39,7 @@ names!(EmptyStateSize {
 });
 
 /// The parts of an empty state a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum EmptyStatePart {
   /// What holds the rest, centred: its edge, its padding.
   Root,
@@ -68,7 +68,7 @@ names!(EmptyStatePart {
 });
 
 /// The states of an empty state a recipe styles. It has nothing the pointer or the keyboard does to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum EmptyStateState {
   /// It has an edge around it.
   Bordered,
@@ -118,6 +118,7 @@ pub struct EmptyState {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl EmptyState {
   /// An empty state that says `title`.
   pub fn new(title: &str) -> Self {

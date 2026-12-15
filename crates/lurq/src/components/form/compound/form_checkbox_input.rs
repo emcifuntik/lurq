@@ -10,6 +10,7 @@ pub struct FormCheckboxInputProps {
   pub hint: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl FormCheckboxInputProps {
   pub fn new(control: Control<bool>) -> Self {
     Self {

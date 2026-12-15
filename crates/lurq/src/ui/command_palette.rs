@@ -35,7 +35,7 @@ use crate::{
 
 /// The parts of a command palette a recipe styles. Its rows are a menu's items ([`MenuItemPart`]), laid over by what
 /// the palette's recipe has for [`CommandPalettePart::Row`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandPalettePart {
   /// What covers the window behind the panel, and holds the panel near its top.
   Veil,
@@ -88,7 +88,7 @@ names!(CommandPalettePart {
 });
 
 /// The states of a command palette a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CommandPaletteState {
   /// More commands are on their way: the list ends with a spinner.
   Loading,
@@ -136,6 +136,7 @@ pub struct CommandItem {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl CommandItem {
   /// A command called `label`: what it does, "Open file", or where it goes, "Settings".
   pub fn new(label: &str) -> Self {
@@ -359,6 +360,7 @@ pub struct CommandPalette {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl CommandPalette {
   /// A palette shown while `open` holds `true`. Running a command, Escape on an empty input and a press on the veil set
   /// it to `false`.
@@ -1271,5 +1273,37 @@ impl Themed for CommandPalette {
           .font_size(12.0)
           .foreground(MutedForeground)
       })
+  }
+}
+
+/// A command as a filter is given it: its words, its detail, its shortcut, its keywords, whether it is disabled.
+#[cfg(feature = "dynamic")]
+impl crate::dynamic::ToDyn for CommandItem {
+  const TY: crate::dynamic::DynType = crate::dynamic::DynType::Struct(&[
+    ("label", crate::dynamic::DynType::String),
+    ("detail", crate::dynamic::DynType::String),
+    ("shortcut", crate::dynamic::DynType::String),
+    (
+      "keywords",
+      crate::dynamic::DynType::List(&crate::dynamic::DynType::String),
+    ),
+    ("disabled", crate::dynamic::DynType::Bool),
+    ("id", crate::dynamic::DynType::String),
+  ]);
+
+  fn to_dyn(&self) -> crate::dynamic::DynValue {
+    use crate::dynamic::DynValue;
+    let text = |text: &Option<std::sync::Arc<str>>| text.clone().map_or(DynValue::Null, DynValue::String);
+    DynValue::map([
+      ("label", DynValue::String(self.label.clone())),
+      ("detail", text(&self.detail)),
+      ("shortcut", text(&self.shortcut)),
+      (
+        "keywords",
+        DynValue::Array(self.keywords.iter().cloned().map(DynValue::String).collect()),
+      ),
+      ("disabled", DynValue::Bool(self.disabled)),
+      ("id", text(&self.id)),
+    ])
   }
 }

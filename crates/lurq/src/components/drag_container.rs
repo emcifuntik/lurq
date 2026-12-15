@@ -11,7 +11,7 @@ use crate::{
   node::{Element, EventHandler, Node},
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, crate::DevtoolsInspectable)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, crate::DevtoolsInspectable, lurq_macros::DynEnum)]
 pub enum DragBounds {
   None,
   SelfBounds,
@@ -21,7 +21,7 @@ pub enum DragBounds {
 pub struct DragContainerProps {
   pub bounds: DragBounds,
   #[devtools_ignore]
-  child: Option<Element>,
+  pub(crate) child: Option<Element>,
 }
 
 impl fmt::Debug for DragContainerProps {
@@ -33,6 +33,7 @@ impl fmt::Debug for DragContainerProps {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl DragContainerProps {
   pub fn new() -> Self {
     Self {

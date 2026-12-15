@@ -88,6 +88,7 @@ pub struct MenuKeys {
   tick: Signal<u64>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl MenuKeys {
   /// The keys of a menu whose focus stays in `field`: while it has the focus, the menu reads its keys.
   pub fn new(field: impl Into<ElementRef>) -> Self {

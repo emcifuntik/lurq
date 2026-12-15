@@ -59,6 +59,7 @@ impl crate::app::component::DevtoolsInspectable for ZoomScrollProps {
   fn write_info(&self, _buffer: &mut Vec<crate::app::component::ComponentInfo>) {}
 }
 
+#[lurq_macros::dynamic_builder]
 impl ZoomScrollProps {
   /// For content `width` by `height` in logical pixels at a scale of 1: the size it is laid out at.
   pub fn new(width: f32, height: f32) -> Self {

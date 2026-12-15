@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// The parts of a waveform a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WaveformPart {
   /// The waveform: as high as its tallest bar can be, as wide as its bars.
   Root,
@@ -42,7 +42,7 @@ names!(WaveformPart {
 });
 
 /// The states of a waveform a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WaveformState {
   /// It takes no input.
   Disabled,
@@ -98,6 +98,7 @@ pub struct Waveform {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Waveform {
   /// A waveform shown and not operated, `progress` of it played.
   pub fn at(progress: impl Into<f64>, peaks: &[f32]) -> Self {

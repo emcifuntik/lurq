@@ -27,7 +27,7 @@ pub const TEXTAREA_MIN_ROWS: usize = 3;
 pub const TEXTAREA_MAX_ROWS: usize = 8;
 
 /// The parts of a textarea a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TextareaPart {
   /// The place the textarea takes: its width, and its opacity while it is disabled.
   Root,
@@ -51,7 +51,7 @@ pub type TextareaSize = TextBoxSize;
 
 /// The states of a textarea a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TextareaState {
   /// What it holds is wrong: its edge is in the destructive color.
   Invalid,
@@ -125,6 +125,7 @@ pub struct Textarea {
 /// What hears the focus leave a textarea: what it holds.
 type BlurHandler = Arc<dyn Fn(&str) + Send + Sync>;
 
+#[lurq_macros::dynamic_component]
 impl Textarea {
   /// A textarea that holds what `value` holds, and writes what is typed into it.
   pub fn new(value: Signal<String>) -> Self {

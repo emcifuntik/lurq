@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// The parts of an action sheet a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ActionSheetPart {
   /// What covers the screen under the sheet.
   Scrim,
@@ -58,7 +58,7 @@ names!(ActionSheetPart {
 });
 
 /// The states of an action sheet's option a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ActionSheetState {
   /// The option destroys something: its words are in the destructive role.
   Destructive,
@@ -111,6 +111,7 @@ pub struct ActionSheet {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl ActionSheet {
   /// A sheet of `items`, open while `open` says so.
   pub fn new(open: Signal<bool>, items: impl IntoIterator<Item = MenuItem>) -> Self {

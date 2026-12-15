@@ -929,6 +929,8 @@ pub struct Tree {
   /// The window's loop, noted for the medias this thread listens to: what wakes it when one of them changed.
   #[cfg(feature = "media")]
   media_loop: Option<crate::media::LoopNoted>,
+  /// This tree's loop, as one of its thread's: what the thread's own timers and frames wake (`ctx::thread_work`).
+  thread_loop: Option<crate::app::ctx::thread_work::ThreadLoop>,
   /// The window's loop, as the pictures it draws whose frames come by themselves wake it with each new one.
   #[cfg(feature = "raster")]
   frame_waker: Option<crate::app::window::WindowWaker>,
@@ -1474,6 +1476,7 @@ impl Tree {
       loading_image_waker: None,
       #[cfg(feature = "media")]
       media_loop: None,
+      thread_loop: None,
       #[cfg(feature = "raster")]
       frame_waker: None,
       #[cfg(feature = "image")]
@@ -1923,7 +1926,9 @@ impl Tree {
       self.apply_reactive_updates_after_event();
     }
     let told = self.tell_media();
-    let fired = self.root_ctx.as_mut().is_some_and(|ctx| ctx.tick_timers(now)) || told;
+    self.note_thread_loop();
+    let thread_fired = crate::app::ctx::thread_work::tick_timers(now);
+    let fired = self.root_ctx.as_mut().is_some_and(|ctx| ctx.tick_timers(now)) || told || thread_fired;
     // A pass presents a frame, and on a FIFO swapchain that present can wait for its vblank, holding back the
     // input and timers that come meanwhile: a timer asks for one only when its callback left something to draw.
     if fired && self.timer_marks().changed_since(before) {
@@ -1949,6 +1954,18 @@ impl Tree {
       dirty_canvas: self.has_dirty_canvas(),
       scroll_into_view: !self.pending_scroll_into_view.is_empty(),
     }
+  }
+
+  /// Notes this tree's loop as one of its thread's, once.
+  fn note_thread_loop(&mut self) {
+    if self.thread_loop.is_none() {
+      self.thread_loop = Some(crate::app::ctx::thread_work::ThreadLoop::note(self.window.loop_waker()));
+    }
+  }
+
+  /// Whether this tree runs its thread's own frame callbacks (`ctx::thread_work`).
+  fn runs_thread_frames(&self) -> bool {
+    crate::app::ctx::thread_work::leads(self.thread_loop.as_ref())
   }
 
   pub fn tick_futures(&mut self) {
@@ -2011,6 +2028,7 @@ impl Tree {
         .root_ctx
         .as_ref()
         .is_some_and(|ctx| ctx.has_active_timers() || ctx.has_active_futures())
+      || crate::app::ctx::thread_work::has_active_timers()
   }
 
   /// Whether the shell must poll its event loop: there is work for its next turn that nothing wakes the loop for.
@@ -2030,7 +2048,11 @@ impl Tree {
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
   pub(crate) fn next_timer_at(&self) -> Option<Instant> {
     let timers = self.root_ctx.as_ref().and_then(Ctx::next_timer_fire);
-    timers.into_iter().chain(self.next_press_repeat()).min()
+    timers
+      .into_iter()
+      .chain(crate::app::ctx::thread_work::next_timer_fire())
+      .chain(self.next_press_repeat())
+      .min()
   }
 
   /// Whether any animation or transition is currently running, a mouse
@@ -2091,12 +2113,15 @@ impl Tree {
       .min()
   }
 
-  /// Whether a callback of the app's frames runs for the next frame: a component's ([`Ctx::on_frame`]) or the
-  /// window's ([`WindowHandle::on_frame`](crate::app::window::WindowHandle::on_frame)). While one does, the window
+  /// Whether a callback of the app's frames runs for the next frame: a component's ([`Ctx::on_frame`]), the
+  /// window's ([`WindowHandle::on_frame`](crate::app::window::WindowHandle::on_frame)), or its thread's
+  /// (a binding's, `lurq::dynamic::thread_frame`, run by the thread's first window). While one does, the window
   /// draws a frame each refresh of its display ([`Tree::next_timeline_change`]), and each pass that draws one lays the
   /// window out and paints it. Paused callbacks of a hidden window count: they want frames once it shows.
   pub fn has_frame_callbacks(&self) -> bool {
-    self.window.frames().any_active() || self.root_ctx.as_ref().is_some_and(Ctx::has_active_frame_callbacks)
+    self.window.frames().any_active()
+      || self.root_ctx.as_ref().is_some_and(Ctx::has_active_frame_callbacks)
+      || (self.runs_thread_frames() && crate::app::ctx::thread_work::has_active_frames())
   }
 
   /// The shell says whether the window can be seen: while it is minimized or covered the app's frame callbacks are
@@ -2126,6 +2151,7 @@ impl Tree {
   }
 
   fn run_frame_callbacks(&mut self) {
+    self.note_thread_loop();
     if !self.has_frame_callbacks() {
       return;
     }
@@ -2141,14 +2167,21 @@ impl Tree {
       }
     }
     let window_frames = self.window.frames().clone();
+    let thread_frames = self.runs_thread_frames();
     if std::mem::take(&mut self.frames_missed) {
       window_frames.forget_last();
+      if thread_frames {
+        crate::app::ctx::thread_work::forget_last_frames();
+      }
       if let Some(ctx) = &self.root_ctx {
         ctx.forget_last_frames();
       }
     }
     let now = self.now();
     let mut ran = window_frames.run(now);
+    if thread_frames {
+      ran |= crate::app::ctx::thread_work::run_frames(now);
+    }
     ran |= self.root_ctx.as_ref().is_some_and(|ctx| ctx.run_frame_callbacks(now));
     if !ran {
       return;

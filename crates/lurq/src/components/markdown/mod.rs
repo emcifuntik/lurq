@@ -110,6 +110,7 @@ impl PartialEq for MarkdownProps {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl MarkdownProps {
   pub fn new(source: impl Into<Arc<str>>) -> Self {
     Self {

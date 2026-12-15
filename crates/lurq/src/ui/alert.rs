@@ -21,7 +21,7 @@ use crate::{
 
 /// What a message says it is, for an alert, a banner and a callout alike: its
 /// icon, and the colors of its fill, its edge and its icon.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AlertVariant {
   /// Something to know, with no weight of its own: "Update available".
   #[default]
@@ -149,7 +149,7 @@ pub(crate) fn close_style(recipe: Recipe, part: impl Into<Name>) -> Recipe {
 }
 
 /// The parts of an alert a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AlertPart {
   /// The box: its fill, its edge, its corners, and the room inside it.
   Root,
@@ -188,7 +188,7 @@ names!(AlertPart {
 
 /// The states of an alert a recipe styles, besides what the pointer and the
 /// keyboard do to its close control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AlertState {
   /// It has an action: what is in it is centered on the actions' height, where they are at its end.
   Action,
@@ -283,6 +283,7 @@ pub struct Alert {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Alert {
   /// An alert that says `title`.
   pub fn new(title: &str) -> Self {

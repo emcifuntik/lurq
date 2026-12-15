@@ -11,7 +11,8 @@ use crate::{
 
 /// How many matches a grid's search has, and which is the current one: what the app is told
 /// ([`DataGrid::on_matches_change`](crate::ui::DataGrid::on_matches_change)) and what a find bar shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct SearchMatches {
   pub count: usize,
   /// The current match, from 0: `None` where there is none.

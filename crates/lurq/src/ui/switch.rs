@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// The parts of a switch a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SwitchPart {
   /// The switch and its label, side by side.
   Root,
@@ -43,7 +43,7 @@ names!(SwitchPart {
 
 /// The states of a switch a recipe styles, besides what the pointer and the
 /// keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SwitchState {
   /// It is on.
   On,
@@ -103,6 +103,7 @@ pub struct Switch {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Switch {
   /// A switch called `label`, with the label beside it.
   pub fn new(label: &str) -> Self {

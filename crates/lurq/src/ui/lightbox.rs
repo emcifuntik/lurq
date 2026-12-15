@@ -48,7 +48,7 @@ const STRIP_GAP: f32 = 6.0;
 const STRIP_INSET: f32 = 8.0;
 
 /// The parts of a lightbox a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LightboxPart {
   /// What covers the window under the lightbox.
   Veil,
@@ -117,7 +117,7 @@ names!(LightboxPart {
 });
 
 /// The states of a lightbox a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LightboxState {
   /// It stands in the page where it is declared, not over the window.
   Inline,
@@ -131,7 +131,7 @@ names!(LightboxState {
 });
 
 /// The forms of a lightbox.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default, lurq_macros::DynEnum)]
 pub enum LightboxVariant {
   /// A panel with a top row of buttons, round buttons over the picture's sides and a strip of small pictures:
   /// for a pointer and a keyboard.
@@ -253,6 +253,7 @@ pub struct Lightbox {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Lightbox {
   /// A lightbox of `pictures`, open while `open` says so.
   pub fn new(open: Signal<bool>, pictures: impl IntoIterator<Item = Picture>) -> Self {

@@ -57,6 +57,7 @@ impl Default for ActivityIndicatorProps {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl ActivityIndicatorProps {
   pub fn new() -> Self {
     Self::default()
@@ -221,6 +222,7 @@ impl Default for PullToRefreshStyle {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl PullToRefreshStyle {
   /// The pull to refresh in the colors of the theme of what is being built.
   pub fn new() -> Self {
@@ -261,6 +263,7 @@ impl crate::app::component::DevtoolsInspectable for PullToRefreshProps {
   fn write_info(&self, _buffer: &mut Vec<crate::app::component::ComponentInfo>) {}
 }
 
+#[lurq_macros::dynamic_builder]
 impl PullToRefreshProps {
   /// A list that scrolls with `scroll` and is being refreshed while `refreshing` is set. The list sets the
   /// signal when it is pulled far enough; the app clears it when what it loads has come.

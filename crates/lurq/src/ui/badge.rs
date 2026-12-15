@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// What a badge says, and in which colors.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BadgeVariant {
   /// In the primary color: what is new, what stands out.
   #[default]
@@ -48,7 +48,7 @@ names!(BadgeVariant {
 });
 
 /// How tall a badge is: 18, 22 or 26.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BadgeSize {
   Sm,
   #[default]
@@ -63,7 +63,7 @@ names!(BadgeSize {
 });
 
 /// The shape of a badge's corners.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BadgeShape {
   /// Rounded all the way.
   #[default]
@@ -73,7 +73,7 @@ pub enum BadgeShape {
 }
 
 /// The parts of a badge a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BadgePart {
   /// The badge itself: its fill, its edge and its height. A dot alone is its root.
   Root,
@@ -101,7 +101,7 @@ names!(BadgePart {
 
 /// The states of a badge a recipe styles. It has nothing the pointer or the
 /// keyboard does to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BadgeState {
   /// It has a dot before its text.
   Dot,
@@ -165,6 +165,7 @@ pub struct Badge {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Badge {
   /// A badge that says `label`.
   pub fn new(label: &str) -> Self {

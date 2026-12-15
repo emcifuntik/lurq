@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a drop zone a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DropZonePart {
   /// The zone: what files are dropped on, and what is pressed to choose them.
   Root,
@@ -50,7 +50,7 @@ names!(DropZonePart {
 });
 
 /// The states of a drop zone a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DropZoneState {
   /// Files it takes are dragged over it.
   DragOver,
@@ -76,7 +76,7 @@ names!(DropZoneState {
 });
 
 /// Why a drop zone did not take a file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RejectReason {
   /// It is not of the kinds or extensions the zone accepts.
   Kind,
@@ -259,6 +259,7 @@ impl Default for DropZone {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl DropZone {
   /// A zone that takes any number of files of any kind and size.
   pub fn new() -> Self {

@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// The parts of a banner a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BannerPart {
   /// What stands in the flow of the page as wide as the room it is given,
   /// shown or not: what sticks to the top where the page scrolls.
@@ -57,7 +57,7 @@ names!(BannerPart {
 
 /// The states of a banner a recipe styles, besides what the pointer and the
 /// keyboard do to its close control.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BannerState {
   /// What is in it stands in its middle, the text as wide as it is.
   Centered,
@@ -118,6 +118,7 @@ pub struct Banner {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Banner {
   /// A banner that says `text`.
   pub fn new(text: &str) -> Self {

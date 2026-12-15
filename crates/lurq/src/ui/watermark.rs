@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// The parts of a watermark a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WatermarkPart {
   /// What holds the content and the layer of marks over it.
   Root,
@@ -33,7 +33,7 @@ names!(WatermarkPart {
 });
 
 /// The states of a watermark a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WatermarkState {
   /// Its mark is a picture, not a text.
   Media,
@@ -97,6 +97,7 @@ pub struct Watermark {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Watermark {
   /// A watermark of `text`, over what it is given with [`child`](Self::child).
   pub fn new(text: &str) -> Self {

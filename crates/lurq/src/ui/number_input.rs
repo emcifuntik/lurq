@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// The parts of a number input a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NumberInputPart {
   /// The place the input takes: its width.
   Root,
@@ -67,7 +67,7 @@ names!(NumberInputPart {
 pub type NumberInputSize = TextBoxSize;
 
 /// Where a number input's buttons are: its variants.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NumberInputLayout {
   /// One at each end, the number between them in the middle: a minus at the start, a plus at the end. The board's.
   #[default]
@@ -85,7 +85,7 @@ names!(NumberInputLayout {
 });
 
 /// The states of a number input a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NumberInputState {
   /// What it holds is wrong: its edge is in the destructive color.
   Invalid,
@@ -163,6 +163,7 @@ impl Default for NumberFormat {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl NumberFormat {
   /// The number alone, with a dot for decimals and no grouping: `1234.5`.
   pub fn new() -> Self {
@@ -611,6 +612,7 @@ pub struct NumberInput {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl NumberInput {
   /// A number input bound to `value`: it shows what the signal holds, and what is typed or stepped is set on it.
   /// There is always a number: an emptied field takes back the one it had when it is left.

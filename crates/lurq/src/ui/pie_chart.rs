@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a pie chart a recipe styles, besides its frame's ([`ChartPart`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PieChartPart {
   /// A slice that gives way to the one under the pointer or the focus: its opacity.
   Slice,
@@ -47,7 +47,7 @@ names!(PieChartPart {
 });
 
 /// The states of a pie chart a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PieChartState {
   /// It is a ring, with a hole in its middle.
   Donut,
@@ -58,7 +58,7 @@ names!(PieChartState {
 });
 
 /// What each item of a pie's legend says after the slice's name.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PieLegendValue {
   /// The slice's share of the whole: `42%`, through [`PieChart::share_text`].
   #[default]
@@ -120,6 +120,7 @@ pub struct PieChart {
   props: ChartProps,
 }
 
+#[lurq_macros::dynamic_component]
 impl PieChart {
   /// A pie of `series`, a value for each of the slices `names`, in their order.
   pub fn new<S: AsRef<str>>(names: impl IntoIterator<Item = S>, series: ChartSeries) -> Self {

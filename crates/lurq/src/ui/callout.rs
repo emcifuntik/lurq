@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// The parts of a callout a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalloutPart {
   /// The box: its fill, its corners, its bar, and the room inside it.
   Root,
@@ -47,7 +47,7 @@ names!(CalloutPart {
 });
 
 /// The states of a callout a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalloutState {
   /// It has a bar along its start, as a note of a document has.
   Bar,
@@ -101,6 +101,7 @@ pub struct Callout {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Callout {
   /// A callout that says `text`. An empty one says nothing, for a callout of
   /// a title and elements alone.

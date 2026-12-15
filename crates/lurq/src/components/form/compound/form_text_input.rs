@@ -19,6 +19,7 @@ pub struct FormTextInputProps {
   pub multiline: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl FormTextInputProps {
   pub fn new(control: Control<String>) -> Self {
     Self {

@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// The tone of a meter's segments, or of a part of its range: whether a value there is good or not.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MeterVariant {
   /// A value with no judgment of its own: the primary color.
   #[default]
@@ -58,7 +58,7 @@ impl MeterVariant {
 }
 
 /// The parts of a meter a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MeterPart {
   /// The column of the header, the segments and the description.
   Root,
@@ -87,7 +87,7 @@ names!(MeterPart {
 });
 
 /// The states of a meter's parts a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MeterState {
   /// Of a segment: the value reaches it.
   Filled,
@@ -149,6 +149,7 @@ pub struct Meter {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Meter {
   /// A meter of `value`, in a range from 0 to 100 unless told otherwise.
   pub fn new(value: impl Into<f64>) -> Self {

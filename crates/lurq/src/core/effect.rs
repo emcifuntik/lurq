@@ -45,6 +45,10 @@ impl Effect {
         tracking::start_tracking();
         compute();
         let deps = tracking::stop_tracking();
+        if !alive_clone.load(Ordering::Relaxed) {
+          // Dropped while it ran: it subscribes to nothing again.
+          return;
+        }
 
         let strong = self_ref_clone.lock().upgrade();
         if let Some(rerun_arc) = strong {
@@ -74,5 +78,11 @@ impl Effect {
 impl Drop for Effect {
   fn drop(&mut self) {
     self.alive.store(false, Ordering::Relaxed);
+    // The subscriptions hold the rerun, which holds the closure, which may hold the signals it reads, and they hold
+    // the subscriptions: a cycle no `Arc` breaks. Unsubscribing breaks it. A run in progress holds the lock and is
+    // dropping the effect from inside itself; it clears and resubscribes nothing once it sees `alive` false.
+    if let Some(mut subscriptions) = self._subscriptions.try_lock() {
+      subscriptions.clear();
+    }
   }
 }

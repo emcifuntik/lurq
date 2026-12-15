@@ -94,6 +94,8 @@ screenshot = ["image"]
 
 # Forms: form handles, their controls' values, validation and submission (`Ctx::form`).
 form = []
+# Elements built by name from run-time values (`lurq::dynamic`): what a binding to another language builds with.
+dynamic = []
 # Routes: `lurq::router`, links, outlets and the history of navigation.
 router = []
 # Queries: `lurq::query` and `#[query]`, shared reads that are kept and invalidated by type.

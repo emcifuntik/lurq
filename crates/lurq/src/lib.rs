@@ -71,6 +71,9 @@ pub mod clipboard;
 pub mod code;
 pub mod components;
 pub mod core;
+#[cfg(feature = "dynamic")]
+#[doc(hidden)]
+pub mod dynamic;
 pub mod eyedropper;
 pub mod files;
 #[cfg(feature = "raster")]

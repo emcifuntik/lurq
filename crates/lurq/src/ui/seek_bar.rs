@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a seek bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SeekBarPart {
   /// The bar: as wide as it is given, as high as what is pressed on it.
   Root,
@@ -68,7 +68,7 @@ names!(SeekBarPart {
 });
 
 /// The states of a seek bar a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SeekBarState {
   /// It takes no input.
   Disabled,
@@ -97,7 +97,7 @@ names!(SeekBarState {
 });
 
 /// The sizes of a seek bar: the one of a desktop's player, and the one a finger drags on a phone.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SeekBarSize {
   /// 16 high, the thumb 16 (12 over a picture).
   #[default]
@@ -174,6 +174,7 @@ pub struct SeekBar {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl SeekBar {
   /// A seek bar bound to `position`, in seconds, of something `duration` seconds long. What a person does sets
   /// the signal.

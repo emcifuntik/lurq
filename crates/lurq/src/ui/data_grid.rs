@@ -164,6 +164,7 @@ impl<X: Send + Sync + 'static> DataGrid<SourceRow<X>, usize> {
   }
 }
 
+#[lurq_macros::dynamic_component(R = crate::dynamic::DynData, setters)]
 impl<R: Send + Sync + 'static> DataGrid<R, usize> {
   /// A grid of `rows` in `columns`, each row told apart by where it is until the app gives it a key
   /// ([`row_key`](Self::row_key)).
@@ -196,6 +197,7 @@ impl<R: Send + Sync + 'static> DataGrid<R, usize> {
   }
 }
 
+#[lurq_macros::dynamic_setters(R = crate::dynamic::DynData, K = usize)]
 impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> DataGrid<R, K> {
   fn with(self, change: impl FnOnce(Table<R, K>) -> Table<R, K>) -> Self {
     Self {

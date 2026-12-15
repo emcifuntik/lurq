@@ -49,6 +49,7 @@ pub struct TimeField<V: FieldValue<Time> = Time> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl TimeField<Time> {
   /// A field bound to `value`: it shows the signal's time, and a time typed whole is set on it.
   pub fn new(value: Signal<Time>) -> Self {
@@ -69,6 +70,7 @@ impl TimeField<Time> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "TimeFieldOptional", setters)]
 impl TimeField<Option<Time>> {
   /// A field bound to `value`, which may hold no time: it is none while a segment is empty.
   pub fn optional(value: Signal<Option<Time>>) -> Self {
@@ -88,6 +90,7 @@ impl TimeField<Option<Time>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = Time; V = Option<Time>)]
 impl<V: FieldValue<Time>> TimeField<V> {
   segment_methods!(Time);
 

@@ -23,7 +23,7 @@ use crate::{
 
 /// The sizes of a box that is typed in: the heights of the theme's controls, and the type of each. An input is
 /// as high as its size; a textarea has the type of its size and is as high as its rows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TextBoxSize {
   /// 32 high, its text 13.
   Sm,
@@ -41,7 +41,7 @@ names!(TextBoxSize {
 });
 
 /// What the app says of what a control holds: its edge, and a field's description, are in the judgment's color.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum Judgment {
   /// It is wrong: the destructive color.
   Invalid,
@@ -82,7 +82,7 @@ impl Judgment {
 }
 
 /// The states every box that is typed in or chosen from has, by the names its own enum gives them too.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TextBoxState {
   /// What it holds is wrong.
   Invalid,
