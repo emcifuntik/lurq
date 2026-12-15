@@ -22,6 +22,12 @@ impl LineMap {
     Self(tokens)
   }
 
+  /// Its places: the code's line and column, then the source's, from 0.
+  #[cfg(feature = "compiler")]
+  pub(crate) fn tokens(&self) -> &[(u32, u32, u32, u32)] {
+    &self.0
+  }
+
   /// The source's line and column, from 1, of the code's, from 1: the nearest place at or before it on its line, or
   /// the line's first.
   pub(crate) fn source(&self, line: u32, column: u32) -> Option<(u32, u32)> {

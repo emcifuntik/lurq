@@ -50,6 +50,7 @@ pub struct Runtime {
   dir: Option<PathBuf>,
   sources: HashMap<String, String>,
   assets: HashMap<String, Arc<[u8]>>,
+  bundle: Option<Arc<crate::bundle::Bundle>>,
   console: Option<ConsoleSink>,
   pub(crate) contexts: HashMap<String, ContextReader>,
   given: Vec<crate::given::Given>,
@@ -80,6 +81,7 @@ impl Runtime {
       dir: None,
       sources: HashMap::new(),
       assets: HashMap::new(),
+      bundle: None,
       console: None,
       contexts: HashMap::new(),
       given: Vec::new(),
@@ -190,6 +192,21 @@ impl Runtime {
   /// (`include_bytes!`); a file in the module folder needs none.
   pub fn asset(mut self, name: impl Into<String>, bytes: impl Into<Arc<[u8]>>) -> Self {
     self.assets.insert(modules::normalize_name(&name.into()), bytes.into());
+    self
+  }
+
+  /// The app's modules compiled when it was built: `Runtime::new().bundle(lurq_js::include_modules!())`, with
+  /// [`build::modules`](crate::build::modules) in `build.rs` (needs no compiler when the app runs). A module given as
+  /// its source ([`module`](Self::module)) wins over the bundle's, and the bundle's over a file of the module folder.
+  ///
+  /// # Panics
+  ///
+  /// If another lurq_js or another QuickJS wrote it: bytecode is loaded only by what wrote it.
+  pub fn bundle(mut self, bytes: &[u8]) -> Self {
+    match crate::bundle::Bundle::read(bytes) {
+      Ok(bundle) => self.bundle = Some(Arc::new(bundle)),
+      Err(why) => panic!("the bundle of the app's modules is not loaded: {why}"),
+    }
     self
   }
 
@@ -395,6 +412,7 @@ pub(crate) struct Setup {
   dir: Option<PathBuf>,
   sources: HashMap<String, String>,
   assets: HashMap<String, Arc<[u8]>>,
+  bundle: Option<Arc<crate::bundle::Bundle>>,
   visible: modules::Visible,
   plugin: Option<Rc<crate::plugin::Running>>,
 }
@@ -405,6 +423,7 @@ impl Setup {
       dir: config.dir.clone(),
       sources: config.sources.clone(),
       assets: config.assets.clone(),
+      bundle: config.bundle.clone(),
       visible: None,
       plugin: None,
     }
@@ -445,6 +464,7 @@ impl Engine {
       dir,
       sources,
       assets,
+      bundle,
       visible,
       plugin,
     } = setup;
@@ -468,6 +488,7 @@ impl Engine {
       assets,
       gifts.clone(),
       visible.clone(),
+      bundle,
     ));
     runtime.set_loader(
       modules::ModuleResolver::new(sources.clone()),
@@ -873,6 +894,7 @@ pub(crate) fn load(
     dir,
     sources,
     assets: HashMap::new(),
+    bundle: None,
     visible,
     plugin: Some(running),
   };

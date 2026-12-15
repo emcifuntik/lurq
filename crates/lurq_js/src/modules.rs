@@ -101,6 +101,8 @@ pub(crate) struct Sources {
   visible: Visible,
   /// The line maps of the modules compiled, by name: what an error's stack is put back at the source's lines by.
   maps: RefCell<HashMap<String, crate::errors::LineMap>>,
+  /// The app's modules compiled when it was built (`Runtime::bundle`): the app's engine only.
+  bundle: Option<Arc<crate::bundle::Bundle>>,
 }
 
 impl Sources {
@@ -110,8 +112,10 @@ impl Sources {
     assets: HashMap<String, Arc<[u8]>>,
     gifts: Rc<crate::given::Gifts>,
     visible: Visible,
+    bundle: Option<Arc<crate::bundle::Bundle>>,
   ) -> Self {
     Self {
+      bundle,
       dir,
       embedded: RefCell::new(embedded),
       assets,
@@ -123,18 +127,30 @@ impl Sources {
 
   /// Where a line and column of a compiled module were in its source; `None` for a module loaded as it is.
   pub(crate) fn source_of(&self, module: &str, line: u32, column: u32) -> Option<(u32, u32)> {
-    self.maps.borrow().get(module)?.source(line, column)
+    if let Some(found) = self.maps.borrow().get(module).and_then(|map| map.source(line, column)) {
+      return Some(found);
+    }
+    let compiled = self.bundle.as_ref()?.modules.get(strip_load(module))?;
+    compiled.map.as_ref()?.source(line, column)
+  }
+
+  fn bundled_asset(&self, name: &str) -> Option<&Arc<[u8]>> {
+    self.assets.get(name).or_else(|| self.bundle.as_ref()?.assets.get(name))
   }
 
   fn exists(&self, name: &str) -> bool {
     self.embedded.borrow().contains_key(name)
-      || self.assets.contains_key(name)
+      || self.bundled_asset(name).is_some()
+      || self
+        .bundle
+        .as_ref()
+        .is_some_and(|bundle| bundle.modules.contains_key(name))
       || self.dir.as_ref().is_some_and(|dir| dir.join(name).is_file())
   }
 
   /// What an imported file is read from: the bytes the app gave under its name, or the file in the module folder.
   pub(crate) fn asset(&self, name: &str) -> Option<lurq::resources::Source> {
-    if let Some(bytes) = self.assets.get(name) {
+    if let Some(bytes) = self.bundled_asset(name) {
       return Some(lurq::resources::Source::bytes(bytes.clone()));
     }
     let dir = self.dir.as_ref()?;
@@ -148,8 +164,8 @@ impl Sources {
       return lurq::resources::Source::file(path);
     }
     let name = normalize_name(path);
-    if self.assets.contains_key(&name) {
-      return lurq::resources::Source::bytes(self.assets[&name].clone());
+    if let Some(bytes) = self.bundled_asset(&name) {
+      return lurq::resources::Source::bytes(bytes.clone());
     }
     match &self.dir {
       Some(dir) => lurq::resources::Source::file(dir.join(&name)),
@@ -301,10 +317,24 @@ impl Loader for ModuleLoader {
     if is_asset(name) {
       return Module::declare(ctx.clone(), name, asset_module(name));
     }
+    // A module given as its source wins over the bundle, as it does over a file.
+    let given = self.sources.embedded.borrow().contains_key(strip_load(name));
+    if let Some(compiled) = self
+      .sources
+      .bundle
+      .as_ref()
+      .and_then(|bundle| bundle.modules.get(strip_load(name)))
+      && !given
+    {
+      // SAFETY: a bundle is read only if this lurq_js on this QuickJS, in this byte order, wrote it (`Bundle::read`),
+      // and bytecode is loaded only into the app's engine, never a plugin's.
+      return unsafe { Module::load(ctx.clone(), &compiled.bytecode) };
+    }
     let source = self
       .sources
       .read(strip_load(name))
       .map_err(|why| Error::new_loading_message(name, why))?;
+    #[cfg_attr(not(feature = "compiler"), allow(clippy::infallible_destructuring_match))]
     let code = match compile(strip_load(name), source).map_err(|why| Error::new_loading_message(name, why))? {
       #[cfg(feature = "compiler")]
       Loaded::Compiled(compiled) => {
@@ -317,7 +347,7 @@ impl Loader for ModuleLoader {
   }
 }
 
-fn needs_compiling(name: &str) -> bool {
+pub(crate) fn needs_compiling(name: &str) -> bool {
   [".tsx", ".ts", ".jsx", ".mts", ".cts"]
     .iter()
     .any(|extension| name.ends_with(extension))

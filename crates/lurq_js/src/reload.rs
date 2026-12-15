@@ -42,10 +42,10 @@ fn stamps(dir: &Path) -> HashMap<PathBuf, SystemTime> {
         if path.file_name().is_none_or(|name| name != "node_modules") {
           folders.push(path);
         }
-      } else if watched(&path) {
-        if let Ok(changed) = meta.modified() {
-          stamps.insert(path, changed);
-        }
+      } else if watched(&path)
+        && let Ok(changed) = meta.modified()
+      {
+        stamps.insert(path, changed);
       }
     }
   }

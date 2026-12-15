@@ -80,6 +80,9 @@
 mod app;
 mod bridge;
 #[cfg(feature = "compiler")]
+pub mod build;
+mod bundle;
+#[cfg(feature = "compiler")]
 mod compile;
 mod component;
 mod console;
@@ -126,3 +129,12 @@ pub use props::{Callback, Prop};
 pub use runtime::{ConsoleLevel, Runtime, live_handles, reload, started};
 pub use signals::JsSignal;
 pub use typings::{Typings, typings, write_typings};
+
+/// The bundle [`build::modules`](crate::build::modules) wrote in the app's `build.rs`, built into the app: what
+/// [`Runtime::bundle`] takes.
+#[macro_export]
+macro_rules! include_modules {
+  () => {
+    include_bytes!(concat!(env!("OUT_DIR"), "/lurq_js_modules.bin"))
+  };
+}
