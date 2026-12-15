@@ -44,7 +44,7 @@ fn folder(name: &str) -> PathBuf {
   dir
 }
 
-fn write(dir: &PathBuf, text: &str) {
+fn write(dir: &std::path::Path, text: &str) {
   std::fs::write(
     dir.join("screen.tsx"),
     format!(
