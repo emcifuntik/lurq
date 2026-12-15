@@ -277,7 +277,8 @@ pub fn write_typings(dir: impl AsRef<std::path::Path>) -> std::io::Result<bool> 
   let mut changed = false;
   for (file, text) in [("lurq.d.ts", &typings.lurq), ("jsx-runtime.d.ts", &typings.jsx_runtime)] {
     let path = dir.as_ref().join(file);
-    if std::fs::read_to_string(&path).is_ok_and(|old| old == *text) {
+    // A checkout may have turned the lines' ends into CRLF: the same text.
+    if std::fs::read_to_string(&path).is_ok_and(|old| old.replace("\r\n", "\n") == *text) {
       continue;
     }
     std::fs::write(&path, text)?;

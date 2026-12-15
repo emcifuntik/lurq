@@ -154,7 +154,8 @@ impl Runtime {
   /// development, or from a test. Writes only when it changed.
   pub fn write_types(&self, path: impl AsRef<std::path::Path>) -> std::io::Result<()> {
     let text = self.types();
-    if std::fs::read_to_string(path.as_ref()).is_ok_and(|old| old == text) {
+    // A checkout may have turned the lines' ends into CRLF: the same text.
+    if std::fs::read_to_string(path.as_ref()).is_ok_and(|old| old.replace("\r\n", "\n") == text) {
       return Ok(());
     }
     std::fs::write(path, text)

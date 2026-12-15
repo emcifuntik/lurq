@@ -1,0 +1,2 @@
+# What lurq_js writes (its typings, the examples app.d.ts) is compared with what is checked in: LF everywhere.
+*.d.ts text eol=lf
