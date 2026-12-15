@@ -99,6 +99,7 @@ mod forms;
 mod given;
 mod globals;
 mod handles;
+mod link_fetcher;
 mod modules;
 mod named;
 mod native;

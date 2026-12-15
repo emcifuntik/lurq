@@ -51,14 +51,9 @@ fn fetchers() -> std::sync::MutexGuard<'static, HashMap<Arc<str>, Fetcher>> {
     .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-thread_local! {
-  /// What another thread queues JS for this UI thread with.
-  static UI: std::cell::OnceCell<JsRuntimeHandle> = const { std::cell::OnceCell::new() };
-}
-
 /// Fetches `name` by `function` from now on: the last component to ask for it says how.
 pub(crate) fn register(name: Arc<str>, function: Handle) {
-  let ui = UI.with(|ui| ui.get_or_init(JsRuntimeHandle::new).clone());
+  let ui = crate::control::ui_queue();
   fetchers().insert(name, Fetcher { function, ui });
 }
 

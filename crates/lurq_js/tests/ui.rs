@@ -362,3 +362,32 @@ fn an_offstage_component_keeps_its_state_while_hidden() {
     texts(&tree)
   );
 }
+
+#[test]
+fn a_link_preview_shows_what_a_js_fetcher_tells_of_the_page() {
+  let (mut app, mut tree, _) = show(
+    r#"
+      import { LinkPreview } from "lurq"
+      export function Screen(ctx) {
+        const fetcher = ctx.linkFetcher(async (url) => ({ title: `Title of ${url}`, description: "What it says" }))
+        return () => <LinkPreview url="https://example.com/a" sharedFetcher={fetcher} />
+      }
+    "#,
+  );
+  let mut shown = texts(&tree);
+  for _ in 0..40 {
+    if shown.iter().any(|text| text == "Title of https://example.com/a") {
+      break;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    tree.tick_timers();
+    tree.tick_futures();
+    tree.pass_headless(&mut app);
+    shown = texts(&tree);
+  }
+  no_error_box(&shown);
+  assert!(
+    shown.iter().any(|text| text == "Title of https://example.com/a"),
+    "{shown:?}"
+  );
+}

@@ -71,6 +71,16 @@ impl fmt::Debug for JsRuntimeHandle {
   }
 }
 
+thread_local! {
+  /// What another thread queues JS for this UI thread with: a query's future, a link preview's fetch.
+  static UI: std::cell::OnceCell<JsRuntimeHandle> = const { std::cell::OnceCell::new() };
+}
+
+/// The queue of this (UI) thread's JS, made the first time it is asked for, on it.
+pub(crate) fn ui_queue() -> JsRuntimeHandle {
+  UI.with(|ui| ui.get_or_init(JsRuntimeHandle::new).clone())
+}
+
 impl JsRuntimeHandle {
   /// Made by `install`, on the UI thread.
   pub(crate) fn new() -> Self {
@@ -95,7 +105,6 @@ impl JsRuntimeHandle {
   }
 
   /// Does `command` on the UI thread at its next turn, wherever it is asked from (a query's future).
-  #[cfg_attr(not(feature = "query"), allow(dead_code))]
   pub(crate) fn run_on_ui(&self, command: impl FnOnce() + Send + 'static) {
     self
       .0

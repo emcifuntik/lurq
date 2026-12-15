@@ -110,6 +110,10 @@
     share(share: { url: string; title?: string; text?: string }): void
     /** A scroll state, made in create: given to `<ScrollArea scrollState>`, followed by `<BackToTop scroll>`. */
     scrollState(): Native<"scroll state">
+    /** What `<LinkPreview sharedFetcher>` asks a page of, made in create: `fetch(url)` answers what the page says. */
+    linkFetcher(
+      fetch: (url: string) => Promise<{ title?: string; description?: string; site?: string; image?: string; icon?: string }>,
+    ): Native<"link fetcher">
     /** A text input's controller, made in create: given to `<TokenInput controller>`. */
     textInputController(): Native<"text input controller">
     scrollIntoView(element: ElementRef): void

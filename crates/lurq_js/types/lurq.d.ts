@@ -112,6 +112,12 @@ declare module "lurq" {
     share(share: { url: string; title?: string; text?: string }): void
     /** A scroll state, made in create: given to `<ScrollArea scrollState>`, followed by `<BackToTop scroll>`. */
     scrollState(): Native<"scroll state">
+    /** What `<LinkPreview sharedFetcher>` asks a page of, made in create: `fetch(url)` answers what the page says. */
+    linkFetcher(
+      fetch: (url: string) => Promise<{ title?: string; description?: string; site?: string; image?: string; icon?: string }>,
+    ): Native<"link fetcher">
+    /** A text input's controller, made in create: given to `<TokenInput controller>`. */
+    textInputController(): Native<"text input controller">
     scrollIntoView(element: ElementRef): void
     scrollToTop(): void
     historyBack(): void
@@ -269,6 +275,9 @@ declare module "lurq" {
     height?: Length
     overscan?: number
   }): LurqElement
+
+  /** `component` kept mounted while it is not `active`: its state stays, and it comes back as it was. */
+  export function Offstage<P>(props: { component: Component<P>; props?: P; active?: boolean }): LurqElement
 
   /** Draws the route `router` is at. */
   export const Router: (props: { router: Navigation }) => LurqElement
@@ -4755,6 +4764,8 @@ declare module "lurq" {
     items?: CommandItemOptions | CommandItemOptions[]
     /** A group of commands under `label`, what they are about: "Suggestions", "Pages", "Settings". A group with no command shown for what is typed is not shown. */
     group?: [string, CommandItemOptions | CommandItemOptions[]]
+    /** Which commands are shown while something is typed, in place of the palette's own filter (`matches_every_word`): a fuzzy match, or every command for an app that fetches its own (`Self::on_query`). */
+    filter?: (value0: { label?: string; detail?: string; shortcut?: string; keywords?: string | string[]; disabled?: boolean; id?: string }, value1: string) => any
     /** Called with what the input will hold, each time it is edited: an app that fetches its commands asks for those of the new text, and gives the palette what it found. A second handler is called after the first. */
     onQuery?: (value0: string) => any
     /** The app's own signal for what is typed, in place of the palette's: to read it, or to open the palette with something typed already. */
@@ -5995,6 +6006,8 @@ declare module "lurq" {
     disabled?: boolean
     /** What the preview is called to tooling, in place of its title. */
     label?: string
+    /** The same, shared with other previews. */
+    sharedFetcher?: Native<"link fetcher">
     /** The line under the address of a page that told nothing: "No preview for this page." unless told. */
     noPreviewText?: string
     /** The name of the close button: "Remove preview" unless told. */
@@ -8453,6 +8466,8 @@ declare module "lurq" {
     query?: string | Signal<string>
     /** Whether the draft becomes an item when the focus leaves the input, of a list. Otherwise it stays typed. */
     commitOnBlur?: boolean
+    /** How the token of each item of a list is dressed: called with the item and its token, for a variant by what the item is, or a token without a cross. */
+    dressToken?: (value0: string, value1: { range?: [number, number]; variant?: string; removable?: boolean; atomic?: boolean }) => any
     /** Called with the list when a person changed it: an item made of the draft, pasted, or taken away. Of a list. */
     onChange?: (value0: string | string[]) => any
     /** Called with the draft when a person changed it: what is typed and is no item yet, the query for suggestions. Of a list. */
@@ -8487,6 +8502,8 @@ declare module "lurq" {
     onInput?: (value0: { oldValue?: string; newValue?: string }) => any
     /** Called when the focus leaves the input, by Tab, by a press elsewhere or by the app, with what is typed in it: the text it holds, or of a list the draft, after `TokenInput::commit_on_blur` made an item of it. Where a form checks what was typed as the person leaves the field; the list is the app's signal. A second handler is called after the first. */
     onBlur?: (value0: string) => any
+    /** The controller the app keeps for this input, which reads its selection and puts text at it: a token chosen from a picker of the app's. */
+    controller?: Native<"text input controller">
     /** The name the input's value has in the form it is in. */
     name?: string
     /** Styles one part of this input over what the theme gives it. */

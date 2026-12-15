@@ -893,6 +893,21 @@ fn app_natives<'js>(ctx: &Ctx<'js>, natives: &Object<'js>) -> rquickjs::Result<(
     }),
   )?;
 
+  // A link preview's fetcher of JS: what `<LinkPreview sharedFetcher>` asks a page's title and picture of.
+  natives.set(
+    "linkFetcher",
+    Function::new(
+      ctx.clone(),
+      |js: Ctx<'js>, fetch: Function<'js>| -> rquickjs::Result<Value<'js>> {
+        let engine = runtime::running().ok_or_else(|| Exception::throw_message(&js, "no engine runs"))?;
+        let fetcher: Arc<dyn lurq::resources::LinkFetcher> = Arc::new(crate::link_fetcher::JsLinkFetcher::new(
+          engine.handles.save(fetch.into_value()),
+        ));
+        crate::opaque::native_to_js(&js, lurq::dynamic::NativeValue::new("link fetcher", fetcher))
+      },
+    ),
+  )?;
+
   // A text input's controller: what a token input or a text input is given, to select, insert and read the caret.
   natives.set(
     "textInputController",

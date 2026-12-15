@@ -431,7 +431,7 @@ impl LinkPreview {
   /// It is asked off the UI thread, and may block: the preview is its skeleton until it answers. It is asked once
   /// for an address, and again when it wakes the preview; a render that gives a fetcher of the same type asks it
   /// nothing anew.
-  #[dynamic(skip = "a fetcher is Rust code reading the address")]
+  #[dynamic(skip = "a binding gives its fetcher by shared_fetcher (ctx.linkFetcher)")]
   pub fn fetcher(mut self, fetcher: impl LinkFetcher + 'static) -> Self {
     let id = FetcherId::of(&fetcher);
     self.fetcher = Some((Arc::new(fetcher), id));
@@ -439,7 +439,6 @@ impl LinkPreview {
   }
 
   /// The same, shared with other previews.
-  #[dynamic(skip = "a fetcher is Rust code reading the address")]
   pub fn shared_fetcher(mut self, fetcher: Arc<dyn LinkFetcher>) -> Self {
     let id = FetcherId::shared(&fetcher);
     self.fetcher = Some((fetcher, id));
