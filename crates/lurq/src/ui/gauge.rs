@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The parts of a gauge a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum GaugePart {
   /// The column of the arc and the range.
   Root,
@@ -97,6 +97,7 @@ pub struct Gauge {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Gauge {
   /// A gauge of `value`, in a range from 0 to 100 unless told otherwise.
   pub fn new(value: impl Into<f64>) -> Self {

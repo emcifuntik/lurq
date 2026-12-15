@@ -93,6 +93,19 @@ impl<T: SignalValue> fmt::Debug for Signal<T> {
   }
 }
 
+/// A signal that is not kept alive by this handle.
+#[cfg_attr(not(feature = "dynamic"), allow(dead_code))]
+pub(crate) struct WeakSignal<T: SignalValue> {
+  inner: Weak<SignalInner<T>>,
+}
+
+#[cfg_attr(not(feature = "dynamic"), allow(dead_code))]
+impl<T: SignalValue> WeakSignal<T> {
+  pub(crate) fn upgrade(&self) -> Option<Signal<T>> {
+    self.inner.upgrade().map(|inner| Signal { inner })
+  }
+}
+
 #[must_use = "dropping the subscription immediately unsubscribes it"]
 pub struct Subscription<T: SignalValue> {
   id: usize,
@@ -230,6 +243,14 @@ impl<T: SignalValue> Signal<T> {
     }
     self.inner.version.fetch_add(1, Ordering::AcqRel);
     self.notify();
+  }
+
+  /// A handle that does not keep the signal alive: what a binding's mirror of a signal holds.
+  #[cfg_attr(not(feature = "dynamic"), allow(dead_code))]
+  pub(crate) fn downgrade(&self) -> WeakSignal<T> {
+    WeakSignal {
+      inner: Arc::downgrade(&self.inner),
+    }
   }
 
   pub(crate) fn subscribe(&self, sub: impl Fn(&T) + Send + Sync + 'static) -> Subscription<T> {

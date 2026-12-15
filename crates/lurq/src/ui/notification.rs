@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a notification a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NotificationPart {
   /// The box: its fill, its edge and the room inside it as a card, its paddings as a row.
   Root,
@@ -77,7 +77,7 @@ names!(NotificationPart {
 });
 
 /// How a notification is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NotificationVariant {
   /// A card of its own, with an edge and a shadow: the design's Notification.
   #[default]
@@ -92,7 +92,7 @@ names!(NotificationVariant {
 });
 
 /// The states of a notification a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NotificationState {
   /// It was not read.
   Unread,
@@ -166,6 +166,7 @@ pub struct Notification {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Notification {
   /// A notification that says `title`: a card with the bell before it.
   pub fn new(title: &str) -> Self {

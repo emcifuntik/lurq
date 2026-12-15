@@ -26,7 +26,8 @@ use crate::{
 };
 
 /// Every word of filtering a data grid: the column menu's items, the panel's, and the filter row's.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct FilterLabels {
   /// The menu's item that opens the column's filter.
   pub filter: String,

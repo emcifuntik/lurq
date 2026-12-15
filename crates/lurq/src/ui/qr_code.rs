@@ -24,7 +24,7 @@ use crate::{
 
 /// How much of a QR code can be lost and the code still read: a smudge, a crease, a logo over its middle.
 /// Each level takes more modules for the same text.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum QrLevel {
   /// About 7% of the code.
   Low,
@@ -67,7 +67,7 @@ impl QrLevel {
 }
 
 /// The parts of a QR code a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum QrCodePart {
   /// The card the code is drawn on: its edge, its corners, its padding, and its fill, the light of the code.
   Root,
@@ -84,7 +84,7 @@ names!(QrCodePart {
 });
 
 /// The states of a QR code a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum QrCodeState {
   /// It has a logo over its middle.
   Media,
@@ -140,6 +140,7 @@ pub struct QrCode {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl QrCode {
   /// The code of `text`.
   pub fn new(text: &str) -> Self {

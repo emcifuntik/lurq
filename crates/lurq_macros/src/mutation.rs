@@ -1,8 +1,8 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use syn::{Expr, ItemFn, MetaNameValue, Token, parse::Parser, punctuated::Punctuated};
+use syn::{parse::Parser, punctuated::Punctuated, Expr, ItemFn, MetaNameValue, Token};
 
-use crate::query::{Parsed, parse_function};
+use crate::query::{parse_function, Parsed};
 
 pub fn expand(args: TokenStream, input: TokenStream) -> syn::Result<TokenStream> {
   let options = Punctuated::<MetaNameValue, Token![,]>::parse_terminated.parse2(args)?;

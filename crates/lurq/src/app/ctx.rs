@@ -40,6 +40,7 @@ use crate::{
 
 mod frames;
 mod futures;
+pub(crate) mod thread_work;
 
 pub(crate) use frames::WindowFrames;
 pub use frames::{Frame, FrameCallback};
@@ -229,7 +230,7 @@ pub enum CollisionStrategy {
 /// as the other half of a split button, are not triggers. An overlay that is
 /// only declared while open has no trigger while it is closed: declare it
 /// always and drive it with its open signal.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, lurq_macros::DynEnum)]
 pub enum OutsidePress {
   /// The press only closes the popup, like a native menu: the element under
   /// the pointer receives no press, release or click, and focus does not move.
@@ -980,7 +981,7 @@ pub(crate) fn set_timer_clock(now: Option<Instant>) {
 }
 
 /// The moment a timer starts at: the test's, or the wall clock's.
-fn timer_now() -> Instant {
+pub(crate) fn timer_now() -> Instant {
   TIMER_CLOCK.with(std::cell::Cell::get).unwrap_or_else(Instant::now)
 }
 
@@ -1913,7 +1914,7 @@ impl<C: Component> AnyComponent for ComponentWrapper<C> {
   }
 
   fn tag_name(&self) -> Arc<str> {
-    component_tag_name::<C>()
+    self.component.tag_name().unwrap_or_else(component_tag_name::<C>)
   }
 }
 

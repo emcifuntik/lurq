@@ -25,7 +25,7 @@ use crate::{
 
 /// The parts of a line chart and of an area chart a recipe styles, besides their frame's
 /// ([`ChartPart`](super::ChartPart)).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LineChartPart {
   /// A series' line: its opacity. Its color is the series'.
   Line,
@@ -43,7 +43,7 @@ names!(LineChartPart {
 });
 
 /// The states of a line chart and of an area chart a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LineChartState {
   /// Its lines are smoothed.
   Smooth,
@@ -57,7 +57,7 @@ names!(LineChartState {
 });
 
 /// How a line goes from one value to the next.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LineCurve {
   /// Straight, as the board draws it.
   #[default]
@@ -159,6 +159,7 @@ pub struct LineChart {
   props: ChartProps,
 }
 
+#[lurq_macros::dynamic_component]
 impl LineChart {
   /// A chart of `series`, each with a value for each of `categories`, in their order.
   pub fn new<S: AsRef<str>>(
@@ -263,6 +264,7 @@ pub struct AreaChart {
   props: ChartProps,
 }
 
+#[lurq_macros::dynamic_component]
 impl AreaChart {
   /// A chart of `series`, each with a value for each of `categories`, in their order.
   pub fn new<S: AsRef<str>>(

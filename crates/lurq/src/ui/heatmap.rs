@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// The parts of a heatmap a recipe styles, besides its frame's ([`ChartPart`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum HeatmapPart {
   /// A cell at the scale's lowest step, a value at or under its least: its color (`Muted`).
   Cell,
@@ -107,6 +107,7 @@ pub struct Heatmap {
   props: ChartProps,
 }
 
+#[lurq_macros::dynamic_component]
 impl Heatmap {
   /// A grid of `rows`, each a series with a value for each of `columns`, in their order.
   pub fn new<S: AsRef<str>>(columns: impl IntoIterator<Item = S>, rows: impl IntoIterator<Item = ChartSeries>) -> Self {

@@ -25,7 +25,7 @@ use crate::{
 };
 
 /// The tone of a stat card's change: whether it is good or not.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatCardVariant {
   /// A change with no judgment of its own.
   #[default]
@@ -66,7 +66,7 @@ impl StatCardVariant {
 }
 
 /// How large a stat card is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatCardSize {
   /// The card around the board's sparkline: 16 in, its label 12 and its value 24.
   Sm,
@@ -81,7 +81,7 @@ names!(StatCardSize {
 });
 
 /// The parts of a stat card a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatCardPart {
   /// The card. What is pressed where it is pressed.
   Root,
@@ -110,7 +110,7 @@ names!(StatCardPart {
 });
 
 /// The states of a stat card a recipe styles, besides what the pointer and the keyboard do to one that is pressed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatCardState {
   /// It is pressed.
   Pressable,
@@ -173,6 +173,7 @@ pub struct StatCard {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl StatCard {
   /// A card of the number `value` and what it is, `label`: `StatCard::new("Frames per second", "144")`.
   pub fn new(label: &str, value: &str) -> Self {

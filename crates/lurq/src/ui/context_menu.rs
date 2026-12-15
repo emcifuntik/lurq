@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a context menu a recipe styles, laid over the parts of the [`Menu`] it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ContextMenuPart {
   /// The panel, laid over a menu's panel.
   Panel,
@@ -47,7 +47,7 @@ names!(ContextMenuPart {
 });
 
 /// The states of a context menu a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ContextMenuState {
   /// Its commands are in a row: the board's edit menu, Cut, Copy, Paste.
   Bar,
@@ -158,6 +158,7 @@ pub struct ContextMenu {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl ContextMenu {
   /// The context menu open while `open` is, the app's signal, of `target`, the element it is for. The presses and
   /// keys that ask for the menu set the signal to `true`, and choosing an item, a press outside, Escape and Tab to

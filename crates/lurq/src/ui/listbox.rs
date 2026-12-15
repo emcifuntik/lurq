@@ -37,7 +37,7 @@ use crate::{
 };
 
 /// The parts of a listbox a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ListboxPart {
   /// The box: its fill, its edge, its corners, its width, and the most it is high, past which its options scroll.
   Root,
@@ -75,7 +75,7 @@ names!(ListboxPart {
 });
 
 /// The states of a listbox a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ListboxState {
   /// Of an option: it is chosen, or one of those chosen.
   Chosen,
@@ -208,6 +208,7 @@ pub struct Listbox<T, V: ?Sized = T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Listbox<T, T> {
   /// A listbox of `options` bound to `value`: the option of its value is chosen, and choosing another sets it.
   pub fn new(value: Signal<T>, options: impl IntoIterator<Item = impl Into<SelectOption<T>>>) -> Self
@@ -237,6 +238,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Listbox<T, T> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = optional, name = "ListboxOptional", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Listbox<T, Option<T>> {
   /// A listbox of one bound to `value`, which may hold none: no option is chosen while it is `None`, and choosing
   /// one sets it to that option's value.
@@ -266,6 +268,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Listbox<T, Option<T>> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = multiple, name = "ListboxMultiple", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Listbox<T, [T]> {
   /// A listbox of any number bound to `values`: the options of its values are chosen, and choosing one adds it or
   /// takes it out.
@@ -290,6 +293,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Listbox<T, [T]> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = crate::dynamic::DynKey, V = crate::dynamic::DynKey; T = crate::dynamic::DynKey, V = Option<crate::dynamic::DynKey>; T = crate::dynamic::DynKey, V = [crate::dynamic::DynKey])]
 impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<T, V> {
   fn of(
     options: impl IntoIterator<Item = impl Into<SelectOption<T>>>,

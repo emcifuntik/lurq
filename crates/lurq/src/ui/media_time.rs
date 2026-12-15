@@ -91,7 +91,7 @@ pub(super) fn said_to_tooling(
 const UNKNOWN: &str = "-:--";
 
 /// The parts of a time a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MediaTimePart {
   /// The row of the readings; what is pressed where the time is pressed.
   Root,
@@ -114,7 +114,7 @@ names!(MediaTimePart {
 });
 
 /// The states of a time a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MediaTimeState {
   /// It stands over a picture: white, the same in a light and a dark theme.
   OnMedia,
@@ -137,7 +137,7 @@ names!(MediaTimeState {
 });
 
 /// The sizes of a time: the type of a compact player, of a player, and of a phone's player across.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MediaTimeSize {
   /// 11: a compact player's, an audio player's.
   Sm,
@@ -191,6 +191,7 @@ pub struct MediaTime {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl MediaTime {
   /// The time at `position` seconds of `duration`; of no duration where the length is not known yet.
   pub fn new(position: impl Into<f64>, duration: Option<f64>) -> Self {

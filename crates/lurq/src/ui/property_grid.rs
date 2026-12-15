@@ -34,7 +34,7 @@ use crate::{
 };
 
 /// The parts of a property grid a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PropertyGridPart {
   /// The grid: its header, its categories and their rows.
   Root,
@@ -104,7 +104,7 @@ names!(PropertyGridPart {
 
 /// The states of a property grid a recipe styles, besides what the pointer and the keyboard do to it. A row's and
 /// a category's own are resolved on their parts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PropertyGridState {
   /// Nothing in it takes input.
   Disabled,
@@ -861,6 +861,7 @@ pub struct PropertyCategory {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl PropertyCategory {
   /// A category called `title`, open.
   pub fn new(title: &str) -> Self {
@@ -998,6 +999,7 @@ impl Default for PropertyGrid {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl PropertyGrid {
   /// A grid with no category yet.
   pub fn new() -> Self {

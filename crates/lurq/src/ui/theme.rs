@@ -201,6 +201,7 @@ pub struct UiDefinition {
   skeleton_animation: SkeletonAnimation,
 }
 
+#[lurq_macros::dynamic_builder]
 impl UiDefinition {
   pub fn new() -> Self {
     Self::default()

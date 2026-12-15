@@ -12,6 +12,7 @@ pub struct Popup {
   overlay: Overlay,
 }
 
+#[lurq_macros::dynamic_component]
 impl Popup {
   pub fn new(anchor: impl Into<ElementRef>, content: impl Into<Element>) -> Self {
     Self {

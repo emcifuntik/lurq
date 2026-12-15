@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// How a group of buttons is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ButtonGroupVariant {
   /// One line around the group and a line between its buttons, which have no fill of their own.
   #[default]
@@ -37,7 +37,7 @@ names!(ButtonGroupVariant {
 });
 
 /// The parts of a group of buttons a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ButtonGroupPart {
   /// The group: its corners, its line, the room between its buttons.
   Root,
@@ -54,7 +54,7 @@ names!(ButtonGroupPart {
 });
 
 /// The states of a group of buttons a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ButtonGroupState {
   /// The whole group takes no input.
   Disabled,
@@ -101,6 +101,7 @@ pub struct ButtonGroup {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl ButtonGroup {
   /// A group of `buttons`, in their order.
   pub fn new(buttons: impl IntoIterator<Item = Button>) -> Self {

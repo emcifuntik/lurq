@@ -24,7 +24,7 @@ use crate::{
 };
 
 /// How large a volume control is: a button of 32 with an icon of 16, or of 36 with 20 in a video's bar.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MediaVolumeSize {
   #[default]
   Md,
@@ -37,7 +37,7 @@ names!(MediaVolumeSize {
 });
 
 /// The parts of a volume control a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MediaVolumePart {
   /// The button and the slider, side by side.
   Root,
@@ -66,7 +66,7 @@ names!(MediaVolumePart {
 });
 
 /// The states of a volume control a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MediaVolumeState {
   /// The sound is off: the glyph is crossed and the slider stands at nothing.
   Muted,
@@ -138,6 +138,7 @@ pub struct MediaVolume {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl MediaVolume {
   /// A volume control bound to `volume`, from 0 to 1. What a person does sets the signal.
   pub fn new(volume: Signal<f32>) -> Self {

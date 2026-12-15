@@ -54,7 +54,7 @@ const EDGE_INSET: f32 = 8.0;
 const FLYOUT: (f32, f32) = (280.0, 200.0);
 
 /// The parts of a dock layout a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DockLayoutPart {
   /// The layout: what holds its groups, its strips and what floats over them.
   Root,
@@ -108,7 +108,7 @@ names!(DockLayoutPart {
 });
 
 /// The states of a dock layout a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum DockLayoutState {
   /// A tab is the one its group shows; a strip's button is the one shown.
   Selected,
@@ -200,6 +200,7 @@ struct PanelInfo {
   on_close: Vec<Arc<dyn Fn(&DockCloseEvent) + Send + Sync>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl DockPanel {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -431,6 +432,7 @@ fn held(element: &Held) -> Element {
   element.lock().unwrap().clone()
 }
 
+#[lurq_macros::dynamic_component]
 impl DockLayout {
   fn with(hold: Hold, panels: impl IntoIterator<Item = DockPanel>) -> Self {
     Self {

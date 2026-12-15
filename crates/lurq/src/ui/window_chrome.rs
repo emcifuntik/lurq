@@ -30,7 +30,7 @@ use crate::{
 };
 
 /// The look and the order of a window's title bar: the desktop the app runs on, or another one an app chooses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WindowPlatform {
   /// Windows 11: the icon and the title at the start, three square controls at the end, 46 wide and as high as the
   /// bar.
@@ -78,7 +78,7 @@ impl WindowPlatform {
 }
 
 /// The parts of a window's chrome a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WindowChromePart {
   /// The window: its fill, its edge and its corners, drawn by the still form; a window's own are the system's.
   Root,
@@ -126,7 +126,7 @@ names!(WindowChromePart {
 });
 
 /// The states of a window's chrome a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum WindowChromeState {
   /// The window is not the one in front.
   Inactive,
@@ -175,6 +175,7 @@ impl Default for WindowControls {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl WindowControls {
   /// The three controls, named "Minimize", "Maximize" ("Restore" while maximized) and "Close".
   pub fn new() -> Self {
@@ -286,6 +287,7 @@ impl Default for WindowChrome {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl WindowChrome {
   /// The chrome of the platform the app runs on, with the window's icon and the window's controls.
   pub fn new() -> Self {
@@ -609,7 +611,7 @@ fn board_bar_height(platform: WindowPlatform, tabs: bool) -> f32 {
 /// assert_eq!(WindowChromeIcon::default(), WindowChromeIcon::Window);
 /// # let _ = (glyph, none);
 /// ```
-#[derive(Clone, Default)]
+#[derive(Clone, Default, lurq_macros::DynEnum)]
 pub enum WindowChromeIcon {
   /// The window's own: the image the app set as the window's icon, followed as it changes; the board's box where
   /// the window has none. A bar drawn as a picture shows the icon of the window it is drawn in. The default.

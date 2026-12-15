@@ -195,7 +195,7 @@ impl SkeletonMotion {
 }
 
 /// The shape of a skeleton.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SkeletonShape {
   /// A line of text: as wide as the room it has, 12 high.
   #[default]
@@ -216,7 +216,7 @@ names!(SkeletonShape {
 });
 
 /// How a skeleton moves while it waits. Where motion is reduced it stands still, whatever it is given.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SkeletonAnimation {
   /// It fades to half and back.
   #[default]
@@ -228,7 +228,7 @@ pub enum SkeletonAnimation {
 }
 
 /// The parts of a skeleton a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SkeletonPart {
   /// What holds the shapes: the column of a paragraph's lines, and the box of a single shape.
   Root,
@@ -290,6 +290,7 @@ pub struct Skeleton {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component(new = line)]
 impl Skeleton {
   fn shaped(shape: SkeletonShape) -> Self {
     Self {

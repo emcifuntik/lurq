@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The tones of a status bar, and of an item of it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatusBarVariant {
   /// The bar on the bar's fill, its items in the foreground.
   #[default]
@@ -51,7 +51,7 @@ names!(StatusBarVariant {
 pub type StatusItemVariant = StatusBarVariant;
 
 /// The parts of a status bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatusBarPart {
   /// The bar: its fill and the line along its top.
   Root,
@@ -77,7 +77,7 @@ names!(StatusBarPart {
 });
 
 /// The states of a status bar's items a recipe styles, besides what the pointer and the keyboard do to them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatusBarState {
   /// The item does something when it is pressed.
   Pressable,
@@ -94,7 +94,7 @@ names!(StatusBarState {
 });
 
 /// Which end of a status bar gives way first where the bar is too narrow.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatusRegion {
   /// The items at the start.
   Leading,
@@ -135,6 +135,7 @@ pub struct StatusItem {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl StatusItem {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -268,6 +269,7 @@ impl Default for StatusBar {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl StatusBar {
   /// An empty bar, in the neutral tone.
   pub fn new() -> Self {

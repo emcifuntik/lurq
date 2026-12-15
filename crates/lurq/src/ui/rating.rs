@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// The parts of a rating a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RatingPart {
   /// The stars in a row: what takes the focus and the keys, with the ring of the focus around it.
   Root,
@@ -43,7 +43,7 @@ names!(RatingPart {
 });
 
 /// The states of a rating a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RatingState {
   /// It is chosen from: a press and the keys change it.
   Interactive,
@@ -63,7 +63,7 @@ names!(RatingState {
 });
 
 /// The sizes of a rating's stars.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RatingSize {
   /// Stars of 16, 2 apart.
   Sm,
@@ -81,7 +81,7 @@ names!(RatingSize {
 });
 
 /// What a press and a key choose: whole stars, or halves of them.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum RatingPrecision {
   /// A whole star: 1, 2, 3.
   #[default]
@@ -223,6 +223,7 @@ impl<V: RatingValue> Rating<V> {
   }
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl Rating<f64> {
   /// A rating of the stars the signal holds, `0.0` for none; a press or a key sets the signal.
   pub fn new(stars: Signal<f64>) -> Self {
@@ -242,6 +243,7 @@ impl Rating<f64> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "RatingOptional", setters)]
 impl Rating<Option<f64>> {
   /// A rating of the stars the signal holds, none while it holds `None`: one that has not been given.
   pub fn optional(stars: Signal<Option<f64>>) -> Self {
@@ -255,6 +257,7 @@ impl Rating<Option<f64>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = f64; V = Option<f64>)]
 impl<V: RatingValue> Rating<V> {
   /// How many stars there are: 5 unless told.
   pub fn max(mut self, max: u32) -> Self {

@@ -353,6 +353,7 @@ enum Asks {
   Save,
 }
 
+#[lurq_macros::dynamic_builder]
 impl FileDialog {
   /// A dialog for one file, with every file shown. Made in a render, it says what it says in the app's locale.
   pub fn new() -> Self {

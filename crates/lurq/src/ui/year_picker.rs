@@ -43,6 +43,7 @@ pub struct YearPicker<V: FieldValue<i32> = i32> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(setters)]
 impl YearPicker<i32> {
   /// A picker bound to `value`, which a choice sets.
   pub fn new(value: Signal<i32>) -> Self {
@@ -62,6 +63,7 @@ impl YearPicker<i32> {
   }
 }
 
+#[lurq_macros::dynamic_component(new = optional, name = "YearPickerOptional", setters)]
 impl YearPicker<Option<i32>> {
   /// A picker bound to `value`, which holds no year until one is chosen.
   pub fn optional(value: Signal<Option<i32>>) -> Self {
@@ -81,6 +83,7 @@ impl YearPicker<Option<i32>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(V = i32; V = Option<i32>)]
 impl<V: FieldValue<i32>> YearPicker<V> {
   period_methods!(i32);
 

@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The parts of a bar list a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BarListPart {
   /// The box around it all: the board's card.
   Root,
@@ -61,7 +61,7 @@ names!(BarListPart {
 });
 
 /// The states of a bar list a recipe styles, besides what the pointer and the keyboard do to a row that is pressed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum BarListState {
   /// Of the list: drawn in the board's card. A look; off, the rows stand on what holds them.
   Framed,
@@ -96,6 +96,7 @@ pub struct BarListItem {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl BarListItem {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -205,6 +206,7 @@ pub struct BarList {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl BarList {
   /// A bar list of `items`: [`BarListItem`]s or `(name, value)` pairs.
   pub fn new(items: impl IntoIterator<Item = impl Into<BarListItem>>) -> Self {

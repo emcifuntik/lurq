@@ -42,7 +42,7 @@ pub struct DraggableProps {
   #[devtools_ignore]
   pub payload: Option<DragPayload>,
   #[devtools_ignore]
-  child: Option<Element>,
+  pub(crate) child: Option<Element>,
 }
 
 impl fmt::Debug for DraggableProps {
@@ -62,7 +62,7 @@ impl fmt::Debug for DraggableProps {
   }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, crate::DevtoolsInspectable)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, crate::DevtoolsInspectable, lurq_macros::DynEnum)]
 pub enum DropMissBehavior {
   #[default]
   KeepPosition,
@@ -70,7 +70,7 @@ pub enum DropMissBehavior {
 }
 
 /// What happens to the drag's bounds overrides once the drag ends.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, crate::DevtoolsInspectable)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, crate::DevtoolsInspectable, lurq_macros::DynEnum)]
 pub enum DragOverridePolicy {
   /// The overrides persist — the elements stay where the drag left them.
   #[default]
@@ -83,7 +83,7 @@ pub enum DragOverridePolicy {
 }
 
 /// Who applies element bounds while a drag moves.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, crate::DevtoolsInspectable)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, crate::DevtoolsInspectable, lurq_macros::DynEnum)]
 pub enum DragMovement {
   /// Draggable applies each pointer delta to the source and followers.
   #[default]
@@ -92,6 +92,7 @@ pub enum DragMovement {
   Manual,
 }
 
+#[lurq_macros::dynamic_builder]
 impl DraggableProps {
   pub fn new() -> Self {
     Self::default()

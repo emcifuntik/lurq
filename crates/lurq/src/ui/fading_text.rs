@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// The parts of a fading text a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FadingTextPart {
   /// The slot the words stand in, old and new over each other while they change.
   Root,
@@ -56,6 +56,7 @@ pub struct FadingText {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl FadingText {
   /// The words `text`.
   pub fn new(text: &str) -> Self {

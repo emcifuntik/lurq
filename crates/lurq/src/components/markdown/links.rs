@@ -165,6 +165,7 @@ impl std::fmt::Debug for MarkdownLinkPresentation {
   }
 }
 
+#[lurq_macros::dynamic_builder(new = link)]
 impl MarkdownLinkPresentation {
   /// A link in the theme's link looks.
   pub fn link() -> Self {

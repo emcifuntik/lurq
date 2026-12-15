@@ -43,6 +43,7 @@ pub struct SwipeAction {
   pub on_press: Arc<dyn Fn() + Send + Sync>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl SwipeAction {
   pub fn new(title: impl Into<String>, on_press: impl Fn() + Send + Sync + 'static) -> Self {
     Self::of(SwipeRowPart::Action, title.into(), Arc::new(on_press))
@@ -108,7 +109,8 @@ fn legacy_colors(part: SwipeRowPart) -> (Color, Color) {
 /// How a [`SwipeRow`] looks and moves. The colors of its actions come from the theme, through the recipe it
 /// keeps under the name `phone_swipe_row` ([`SwipeRowPart`]): the design's roles, light or dark as the theme is,
 /// and the colors of 0.62 in [`ThemeDefinition::legacy`](crate::app::theme::ThemeDefinition::legacy).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct SwipeRowStyle {
   /// How wide each action is.
   pub action_width: f32,
@@ -187,6 +189,7 @@ impl crate::app::component::DevtoolsInspectable for SwipeRowProps {
   fn write_info(&self, _buffer: &mut Vec<crate::app::component::ComponentInfo>) {}
 }
 
+#[lurq_macros::dynamic_builder]
 impl SwipeRowProps {
   pub fn new() -> Self {
     Self::default()

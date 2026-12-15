@@ -39,7 +39,7 @@ const DRAG_START: f32 = 4.0;
 pub const SORTABLE_LIST_TILT: f32 = -2.0;
 
 /// The parts of a sortable list a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SortableListPart {
   /// The rows, one under the other: the room between them.
   Root,
@@ -87,7 +87,7 @@ names!(SortableListPart {
 });
 
 /// The states of a sortable list a recipe styles, besides what the pointer and the keyboard do to its rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SortableListState {
   /// Of a row: it is selected.
   Selected,
@@ -127,6 +127,7 @@ pub struct SortableItem<T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> SortableItem<T> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -281,6 +282,7 @@ pub struct SortableList<T: 'static = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> SortableList<T> {
   /// A list of `items`, in the order the app has them. An item is a `(value, title)` or a [`SortableItem`].
   pub fn new(items: impl IntoIterator<Item = impl Into<SortableItem<T>>>) -> Self {

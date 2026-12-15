@@ -20,6 +20,7 @@ pub struct FormRangeSliderInputProps {
   pub max: i32,
 }
 
+#[lurq_macros::dynamic_builder]
 impl FormRangeSliderInputProps {
   pub fn new(control: Control<(f64, f64)>) -> Self {
     Self {

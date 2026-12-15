@@ -1,7 +1,7 @@
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{
-  FnArg, GenericArgument, ItemFn, MetaNameValue, Pat, ReturnType, Token, Type, parse::Parser, punctuated::Punctuated,
+  parse::Parser, punctuated::Punctuated, FnArg, GenericArgument, ItemFn, MetaNameValue, Pat, ReturnType, Token, Type,
 };
 
 pub fn expand(args: TokenStream, input: TokenStream) -> syn::Result<TokenStream> {
@@ -144,21 +144,36 @@ pub(crate) fn parse_function<'a>(function: &'a ItemFn, what: &str) -> syn::Resul
     types.push(&*argument.ty);
   }
   let ReturnType::Type(_, output) = &signature.output else {
-    return Err(syn::Error::new_spanned(signature, format!("{what} must return Result<T, E>")));
+    return Err(syn::Error::new_spanned(
+      signature,
+      format!("{what} must return Result<T, E>"),
+    ));
   };
   let Type::Path(output) = &**output else {
-    return Err(syn::Error::new_spanned(output, format!("{what} must return Result<T, E>")));
+    return Err(syn::Error::new_spanned(
+      output,
+      format!("{what} must return Result<T, E>"),
+    ));
   };
   let segment = output.path.segments.last().unwrap();
   let syn::PathArguments::AngleBracketed(arguments) = &segment.arguments else {
-    return Err(syn::Error::new_spanned(output, format!("{what} must return Result<T, E>")));
+    return Err(syn::Error::new_spanned(
+      output,
+      format!("{what} must return Result<T, E>"),
+    ));
   };
   let arguments: Vec<_> = arguments.args.iter().collect();
   let [GenericArgument::Type(data), GenericArgument::Type(error)] = arguments.as_slice() else {
-    return Err(syn::Error::new_spanned(output, format!("{what} must return Result<T, E>")));
+    return Err(syn::Error::new_spanned(
+      output,
+      format!("{what} must return Result<T, E>"),
+    ));
   };
   if segment.ident != "Result" {
-    return Err(syn::Error::new_spanned(output, format!("{what} must return Result<T, E>")));
+    return Err(syn::Error::new_spanned(
+      output,
+      format!("{what} must return Result<T, E>"),
+    ));
   }
   Ok(Parsed {
     names,
@@ -211,17 +226,15 @@ mod tests {
       quote!(retry = "3"),
       quote!(gc_time = "1m", gc_time = "2m"),
     ] {
-      assert!(
-        expand(
-          options,
-          quote!(
-            async fn q() -> Result<(), ()> {
-              Ok(())
-            }
-          )
+      assert!(expand(
+        options,
+        quote!(
+          async fn q() -> Result<(), ()> {
+            Ok(())
+          }
         )
-        .is_err()
-      );
+      )
+      .is_err());
     }
   }
 

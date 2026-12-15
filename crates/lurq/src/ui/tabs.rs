@@ -43,7 +43,7 @@ use crate::{
 const SCROLL_STEP: f32 = 0.8;
 
 /// How the tabs are drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TabsVariant {
   /// A muted rail with the selected tab lifted out of it: the views of one thing, few and short.
   #[default]
@@ -65,7 +65,7 @@ names!(TabsVariant {
 pub type TabsOrientation = Orientation;
 
 /// The parts of tabs a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TabsPart {
   /// The list and the panel.
   Root,
@@ -141,7 +141,7 @@ names!(TabsPart {
 });
 
 /// The states of tabs a recipe styles, besides what the pointer and the keyboard do to them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum TabsState {
   /// Of a tab: it is the selected one.
   Selected,
@@ -211,6 +211,7 @@ pub struct Tab<T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> Tab<T> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -711,6 +712,7 @@ pub struct Tabs<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Tabs<T> {
   fn of(selected: T, tabs: impl IntoIterator<Item = impl Into<Tab<T>>>, write: Option<Write<T>>) -> Self {
     Self {

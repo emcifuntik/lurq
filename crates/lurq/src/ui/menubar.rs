@@ -35,7 +35,7 @@ fn plain(event: &KeyboardEvent) -> bool {
 }
 
 /// The parts of a menubar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MenubarPart {
   /// The bar that holds the titles.
   Bar,
@@ -52,7 +52,7 @@ names!(MenubarPart {
 });
 
 /// The states of a menubar a recipe styles. An item is resolved in the states of the bar and its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MenubarState {
   /// The item's menu is open.
   Open,
@@ -85,6 +85,7 @@ pub struct MenubarMenu {
   pub key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl MenubarMenu {
   /// A menu called `title` holding `entries`: [`MenuItem`](super::MenuItem)s, and [`MenuEntry::Separator`] and
   /// [`MenuEntry::Heading`] between them.
@@ -166,6 +167,7 @@ pub struct Menubar {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Menubar {
   /// A menubar whose open menu is `open`'s: the index of the menu among the bar's, `None` while all are closed.
   pub fn new(open: Signal<Option<usize>>) -> Self {

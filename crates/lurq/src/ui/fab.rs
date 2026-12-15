@@ -16,7 +16,7 @@ use crate::{
 
 /// The parts of a floating action button a recipe styles. Each is laid over
 /// the theme's recipe for the same part of a button.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FabPart {
   /// The button itself: its size, its shadow.
   Root,
@@ -33,7 +33,7 @@ names!(FabPart {
 });
 
 /// The states of a floating action button a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FabState {
   /// It shows its label beside its icon.
   Extended,
@@ -83,6 +83,7 @@ pub struct Fab {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Fab {
   /// A floating action button with `icon`, an icon of the theme's set, called `label`.
   pub fn new(label: &str, icon: impl Into<Name>) -> Self {

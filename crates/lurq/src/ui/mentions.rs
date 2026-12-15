@@ -29,7 +29,7 @@ use crate::{
 
 /// The parts of a mentions field a recipe styles, besides those of the token input it is
 /// ([`TokenInputPart`], whose tokens of the variant [`MENTION`] are its mentions).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MentionsPart {
   /// The place the field takes: its width.
   Root,
@@ -62,7 +62,7 @@ pub type MentionsSize = TextBoxSize;
 
 /// The states of a mentions field a recipe styles, besides those of its box. The two last are an offer's own:
 /// its parts are resolved in them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MentionsState {
   /// The list is open under a trigger.
   Open,
@@ -106,6 +106,7 @@ pub struct Mention {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl Mention {
   /// An offer called `label`, which puts the trigger and the label in the field.
   pub fn new(label: &str) -> Self {
@@ -240,6 +241,7 @@ impl Default for MentionsController {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl MentionsController {
   pub fn new() -> Self {
     Self {
@@ -346,6 +348,7 @@ pub struct Mentions {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Mentions {
   /// A mentions field bound to `value`, keeping what it keeps in `controller`.
   pub fn new(value: Signal<String>, controller: &MentionsController) -> Self {

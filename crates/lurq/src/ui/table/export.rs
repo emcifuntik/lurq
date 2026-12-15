@@ -6,7 +6,7 @@ use std::{hash::Hash, sync::Arc};
 use super::{Content, EditorKind, GridModel, TableColumn};
 
 /// The form of the text a grid's rows are written in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ExportFormat {
   /// Comma-separated values, as RFC 4180 has them: a field that holds a comma, a quote or a line break is quoted, its
   /// quotes doubled, and the lines end with CR LF.
@@ -68,7 +68,7 @@ fn csv_field(field: &str) -> std::borrow::Cow<'_, str> {
 }
 
 /// Which rows of a grid are written out.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ExportScope {
   /// Every row the grid shows, filtered and sorted as it shows them, those not built or not in view too, in the
   /// columns it shows, in their order.
@@ -78,7 +78,8 @@ pub enum ExportScope {
 }
 
 /// A grid's rows written out from its menu: what is told to [`DataGrid::on_export`](crate::ui::DataGrid::on_export).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(to)]
 pub struct GridExport {
   pub format: ExportFormat,
   pub scope: ExportScope,
@@ -98,7 +99,8 @@ pub struct GridExport {
 ///   ..ExportLabels::default()
 /// };
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct ExportLabels {
   /// The menu of the export, in a column's menu.
   pub export: String,
@@ -195,7 +197,8 @@ pub fn to_tsv<'a, R: 'a>(columns: &[TableColumn<R>], rows: impl IntoIterator<Ite
 ///   ..GridBarLabels::default()
 /// };
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct GridBarLabels {
   /// The bar's name to what reads the tree.
   pub bar: String,

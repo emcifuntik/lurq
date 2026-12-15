@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The parts of an angle slider a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AngleSliderPart {
   /// The dial: its circle and its ring, with the ring of the focus around it. What is dragged, pressed and focused.
   Root,
@@ -38,7 +38,7 @@ names!(AngleSliderPart {
 });
 
 /// The states of an angle slider a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum AngleSliderState {
   /// It takes no input.
   Disabled,
@@ -106,6 +106,7 @@ pub struct AngleSlider {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl AngleSlider {
   fn of(value: f64, bound: Option<Signal<f64>>) -> Self {
     Self {

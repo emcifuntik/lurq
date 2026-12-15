@@ -58,7 +58,7 @@ fn plain(event: &KeyboardEvent) -> bool {
 }
 
 /// The parts of a navigation menu a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NavigationMenuPart {
   /// The row of items.
   Bar,
@@ -109,7 +109,7 @@ names!(NavigationMenuPart {
 
 /// The states of a navigation menu a recipe styles. An item and a link of a panel are resolved in the states of
 /// the menu and their own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NavigationMenuState {
   /// The item's panel is open.
   Open,
@@ -126,7 +126,7 @@ names!(NavigationMenuState {
 });
 
 /// How a navigation menu's items look.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum NavigationMenuVariant {
   /// Each item a box that is lit under the pointer and while its panel is open: the board's Navigation Menu.
   #[default]
@@ -168,6 +168,7 @@ pub struct NavLink {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl NavLink {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -266,6 +267,7 @@ impl Default for NavPanel {
   }
 }
 
+#[lurq_macros::dynamic_builder]
 impl NavPanel {
   /// A panel with nothing in it, of one column.
   pub fn new() -> Self {
@@ -325,6 +327,7 @@ pub struct NavItem {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder]
 impl NavItem {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -480,6 +483,7 @@ impl Default for NavigationMenu {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl NavigationMenu {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does

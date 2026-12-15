@@ -26,7 +26,7 @@ use crate::{
 
 /// What a message box says it is about, by the icon it shows and its color:
 /// the variant of its recipe.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MessageBoxVariant {
   /// It says something: an operation is done, a version is installed.
   #[default]
@@ -47,7 +47,7 @@ names!(MessageBoxVariant {
 });
 
 /// What an answer of a message box is: which button it is, and where it stands.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MessageBoxRole {
   /// The answer Enter gives: the filled button at the end.
   Default,
@@ -64,7 +64,7 @@ pub enum MessageBoxRole {
 }
 
 /// The parts of a message box a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MessageBoxPart {
   /// What covers the window behind the panel, laid over the dialog's veil.
   Veil,
@@ -153,7 +153,7 @@ names!(MessageBoxPart {
 });
 
 /// The states of a message box a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum MessageBoxState {
   /// One of its answers is destructive: its icon is in the destructive colors, whatever its variant.
   Destructive,
@@ -238,6 +238,7 @@ pub struct MessageBox {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl MessageBox {
   /// A message box shown while `open` holds `true`.
   pub fn new(open: Signal<bool>) -> Self {

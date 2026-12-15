@@ -108,6 +108,7 @@ pub struct BandScale {
   pub gap: f32,
 }
 
+#[lurq_macros::dynamic_builder]
 impl BandScale {
   pub fn new(count: usize, length: f32, gap: f32) -> Self {
     Self { count, length, gap }

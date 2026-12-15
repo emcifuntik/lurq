@@ -1,0 +1,388 @@
+  // What lurq_js's own JavaScript gives: components, ctx, signals, the registry. The elements and their props below
+  // are generated from lurq's tables (lurq_js::typings).
+
+  /** An element JSX describes: what a component renders. */
+  export interface LurqElement {
+    readonly type: unknown
+    readonly props: unknown
+    readonly key?: string | number | null
+  }
+
+  /** What JSX takes as a child. */
+  export type Child = LurqElement | string | number | boolean | null | undefined | Child[]
+
+  /** A lurq signal: read in a render, it renders again when it changes. */
+  export interface Signal<T> {
+    get(): T
+    getUntracked(): T
+    set(value: T): void
+    update(f: (value: T) => T): void
+  }
+
+  /** A value computed from signals, again when they change. */
+  export interface Memo<T> {
+    get(): T
+    getUntracked(): T
+  }
+
+  /** What `ctx.elementRef()` gives: an element known by it. */
+  export interface ElementRef {
+    bounds(): { x: number; y: number; width: number; height: number } | null
+    focused(): boolean
+    focus(): void
+    focusVisible(): void
+  }
+
+  /** A timer or frames of a component's, started by `start()`. */
+  export interface TimerControls {
+    start(): void
+    restart(): void
+    cancel(): void
+    stop(): void
+    isActive(): boolean
+  }
+
+  /** Where a future is: its last data, its error. */
+  export interface FutureState<T> {
+    status: "idle" | "pending" | "fulfilled" | "rejected"
+    data: T | undefined
+    error: unknown
+  }
+
+  export interface FutureHandle<T> extends Memo<FutureState<T>> {
+    restart(): void
+    cancel(): void
+  }
+
+  export interface FutureAction<A extends unknown[], T> extends Memo<FutureState<T>> {
+    run(...args: A): void
+    cancel(): void
+  }
+
+  export interface Context<T> {
+    readonly defaultValue: T
+  }
+
+  /** What a component's `create` makes its state with: lurq's Ctx, its methods in camelCase. */
+  export interface Ctx<P = Record<string, unknown>> {
+    props: P
+    signal<T>(initial: T, options?: { kind?: "value" }): Signal<T>
+    memo<T>(compute: () => T): Memo<T>
+    onEffect(effect: () => void | (() => void)): void
+    watch<T>(signal: Signal<T>, f: (value: T) => void): void
+    createRef<T>(current?: T): { current: T | undefined }
+    elementRef(): ElementRef
+    provide<T>(context: Context<T> | string, value: T): void
+    useContext<T>(context: Context<T> | string): T
+    createTimeout(ms: number, f: () => void): TimerControls
+    createInterval(ms: number, f: () => void): TimerControls
+    onFrame(f: (deltaMs: number) => boolean | void): TimerControls
+    future<T>(factory: () => Promise<T>): FutureHandle<T>
+    futureAction<A extends unknown[], T>(f: (...args: A) => Promise<T>): FutureAction<A, T>
+    stream<T>(factory: () => AsyncIterable<T>): FutureHandle<T>
+    catchErrors(handler: (error: { message: string; stack: string; component: string }) => void): void
+    /** The app's words for `key` in its locale, `{name}` put in from `args`. */
+    t(key: string, args?: Record<string, unknown>): string
+    /** The width class of the window: `"compact"`, `"medium"`, `"expanded"`, or null. */
+    breakpoint(): string | null
+    /** Whether the person asked for less motion. */
+    reducedMotion(): boolean
+    /** What of the window the system's bars and the keyboard cover. */
+    safeArea(): { top: number; right: number; bottom: number; left: number }
+    /** `"light"` or `"dark"`. */
+    appearance(): string
+    /** A color of the theme's palette by its role: `"primary"`, `"muted_foreground"`. */
+    paletteColor(role: string): string
+    /** The window the component is in. */
+    window(): {
+      title(): string | null
+      setTitle(title: string): void
+      close(): void
+      requestClose(): void
+      setMinimized(on: boolean): void
+      setMaximized(on: boolean): void
+      setFullScreen(on: boolean): void
+      copyToClipboard(text: string): void
+    }
+    /** Opens an address in the system's browser; throws where it cannot. */
+    openUrl(url: string): void
+    /** The system's share sheet. */
+    share(share: { url: string; title?: string; text?: string }): void
+    /** A scroll state, made in create: given to `<ScrollArea scrollState>`, followed by `<BackToTop scroll>`. */
+    scrollState(): Native<"scroll state">
+    /** What `<LinkPreview sharedFetcher>` asks a page of, made in create: `fetch(url)` answers what the page says. */
+    linkFetcher(
+      fetch: (url: string) => Promise<{ title?: string; description?: string; site?: string; image?: string; icon?: string }>,
+    ): Native<"link fetcher">
+    /**
+     * A tokenizer, made in create, given to `<CodeBlock tokenizer>`: `tokens(code)` answers each token's byte range
+     * and kind (`"keyword"`, `"comment"`, `"string"`), colored as the theme's code colors name them.
+     */
+    tokenizer(tokens: (code: string) => { start: number; end: number; kind: string }[]): Native<"tokenizer">
+    /** A text input's controller, made in create: given to `<TokenInput controller>`. */
+    textInputController(): Native<"text input controller">
+    scrollIntoView(element: ElementRef): void
+    scrollToTop(): void
+    historyBack(): void
+    /** Called with a press of the pointer outside `element`; asked in each render. */
+    onClickOutside(element: ElementRef, f: (event: MouseEvent) => void): void
+    /** A signal of a value kept on the disk under `key` (as JSON), `initial` where none is kept yet. */
+    persistent<T>(key: string, initial: T): Signal<T>
+    /**
+     * Data `fetch` gives for `args`, cached under `name` and its arguments and shared by every component that asks:
+     * asked in a render, which renders again when it settles or is fetched again.
+     */
+    query<T>(name: string, args: unknown, fetch: (...args: any[]) => Promise<T> | T): {
+      data: T | undefined
+      error: string | null
+      loading: boolean
+      fetching: boolean
+      refresh(): void
+      invalidate(): void
+    }
+    /** The app's cache of queries: what fetches a query again by its name (and its arguments). */
+    queries(): { invalidate(name: string, args?: unknown): void }
+    /** lurq's form, made in create: its defaults, each field's check, what is told its values or its errors. */
+    form(options: {
+      defaults?: Record<string, string | number | boolean | [number, number]>
+      validate?: Record<string, FormCheck>
+      onSubmit?: (values: Record<string, any>) => void
+      onInvalid?: (errors: Record<string, string[]>) => void
+    }): LurqForm
+    /** lurq's router of these routes, made in create: draw it with `<Router router={..} />`. */
+    router(routes: Route[]): Navigation
+    /** The navigation of the router the component is under, or null. */
+    navigator(): Navigation | null
+    /** The path of the route the component is under. */
+    routePath(): string
+    /** The route's parameters: `{ id: "3" }` of `/notes/:id` at `/notes/3`. */
+    routeParams(): Record<string, string>
+    /** The address's query: `{ q: "lurq" }` of `?q=lurq`. */
+    routeQuery(): Record<string, string>
+    onMounted(f: () => void): void
+    onUnmounted(f: () => void): void
+    afterLayout(f: () => void): void
+  }
+
+  /** A route of `ctx.router`: a path and its component, layouts' children, a guard; or the fallback. */
+  export type Route =
+    | {
+        path: string
+        component: Component<any>
+        children?: Route[]
+        /** `true` lets the route be, `false` holds it, a path goes there instead. */
+        guard?: (route: { path: string; params: Record<string, string> }) => boolean | string | void
+      }
+    | { fallback: true; component: Component<any> }
+
+  /** A value of Rust's JS carries without reading it: a form's field, a form. */
+  export interface Native<Kind extends string> {
+    readonly kind: Kind
+  }
+
+  /** A canvas's 2D context, drawn through as a browser's: what `<Canvas paint>` is given. */
+  export interface CanvasContext {
+    size(): { width: number; height: number }
+    save(): void
+    restore(): void
+    reset(): void
+    clear(): void
+    fillStyle: string
+    strokeStyle: string
+    globalAlpha: number
+    globalCompositeOperation: string
+    lineWidth: number
+    lineCap: "butt" | "round" | "square"
+    lineJoin: "miter" | "round" | "bevel"
+    miterLimit: number
+    setLineDash(dash: number[]): void
+    getLineDash(): number[]
+    lineDashOffset: number
+    /** A CSS font: `"bold 14px Inter"`. */
+    font: string
+    textAlign: "left" | "center" | "right" | "start" | "end"
+    textBaseline: "alphabetic" | "top" | "hanging" | "middle" | "bottom" | "ideographic"
+    setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void
+    resetTransform(): void
+    transform(a: number, b: number, c: number, d: number, e: number, f: number): void
+    translate(x: number, y: number): void
+    scale(x: number, y: number): void
+    rotate(radians: number): void
+    beginPath(): void
+    closePath(): void
+    moveTo(x: number, y: number): void
+    lineTo(x: number, y: number): void
+    quadraticCurveTo(cx: number, cy: number, x: number, y: number): void
+    bezierCurveTo(ax: number, ay: number, bx: number, by: number, x: number, y: number): void
+    rect(x: number, y: number, w: number, h: number): void
+    roundRect(x: number, y: number, w: number, h: number, r: number): void
+    arc(x: number, y: number, r: number, start: number, end: number, counterclockwise?: boolean): void
+    ellipse(x: number, y: number, rx: number, ry: number, rotation: number, start: number, end: number, counterclockwise?: boolean): void
+    arcTo(x1: number, y1: number, x2: number, y2: number, r: number): void
+    fillRect(x: number, y: number, w: number, h: number): void
+    strokeRect(x: number, y: number, w: number, h: number): void
+    clearRect(x: number, y: number, w: number, h: number): void
+    fill(rule?: "nonzero" | "evenodd"): void
+    stroke(): void
+    clip(rule?: "nonzero" | "evenodd"): void
+    isPointInPath(x: number, y: number, rule?: "nonzero" | "evenodd"): boolean
+    isPointInStroke(x: number, y: number): boolean
+    fillText(text: string, x: number, y: number): void
+    measureText(text: string): {
+      width: number
+      actualBoundingBoxAscent: number
+      actualBoundingBoxDescent: number
+      actualBoundingBoxLeft: number
+      actualBoundingBoxRight: number
+    }
+  }
+
+  /** A field's check: why it is not valid, or nothing. */
+  export type FormCheck = (value: any, values: Record<string, any>) => string | null | undefined | void
+
+  /** lurq's form: what `ctx.form` made, given to `<Form form>`. */
+  export interface LurqForm extends Native<"form"> {
+    text(name: string): Native<"text field">
+    number(name: string): Native<"number field">
+    flag(name: string): Native<"flag field">
+    range(name: string): Native<"range field">
+    values(): Record<string, string | number | boolean | [number, number]>
+    errors(): Record<string, string[]>
+    isDirty(): boolean
+    isTouched(): boolean
+    isSubmitting(): boolean
+    setSubmitting(submitting: boolean): void
+    setError(name: string, message: string): void
+    clearErrors(): void
+    validate(): boolean
+    submit(): void
+    reset(): void
+  }
+
+  /** Where a router is, and what moves it. */
+  export interface Navigation {
+    push(path: string): void
+    replace(path: string): void
+    back(): boolean
+    forward(): boolean
+    canBack(): boolean
+    canForward(): boolean
+  }
+
+  /** A list of which only the rows in view (and a few beside) are mounted, each `item` given `{ item, index }`. */
+  export function VirtualizedList<T>(props: {
+    items: T[]
+    item: Component<{ item: T; index: number }>
+    keyOf?: (item: T, index: number) => string | number
+    width?: Length
+    height?: Length
+    overscan?: number
+  }): LurqElement
+
+  /** `component` kept mounted while it is not `active`: its state stays, and it comes back as it was. */
+  export function Offstage<P>(props: { component: Component<P>; props?: P; active?: boolean }): LurqElement
+
+  /** Draws the route `router` is at. */
+  export const Router: (props: { router: Navigation }) => LurqElement
+  /** Where a layout's child route is drawn. */
+  export const Outlet: (props: {}) => LurqElement
+
+  /** A component: `(ctx, props) => render`, or a function that renders at once. */
+  export type Component<P = {}> = (ctx: Ctx<P>, props: P) => Child | ((props: P) => Child)
+
+  /** A component in the object form, as lurq's Rust trait is written. */
+  export function component<P = {}, S = unknown>(spec: {
+    name?: string
+    create?(ctx: Ctx<P>): S
+    render(state: S, ctx: Ctx<P>): Child
+    onMounted?(state: S, ctx: Ctx<P>): void
+    onUnmounted?(state: S, ctx: Ctx<P>): void
+    afterLayout?(state: S, ctx: Ctx<P>): void
+  }): Component<P>
+
+  export function createContext<T>(defaultValue: T): Context<T>
+
+  export const Fragment: (props: { children?: Child }) => LurqElement
+
+  /** Draws `fallback` in place of what below it throws in a create or a render. */
+  export const ErrorBoundary: (props: {
+    fallback: Child | ((error: { message: string; stack: string; component: string }, reset: () => void) => Child)
+    children?: Child
+  }) => LurqElement
+
+  /** What is registered at `name` now, its fallback while nothing is. */
+  export const Dynamic: (props: { name: string; fallback?: Child; [prop: string]: unknown }) => LurqElement
+
+  /** Registers `component` at `name`, or adds it to the extension point of that name. */
+  export function register(name: string, component: Component<any>): void
+
+  /** Removes what this code registered at `name`: whether there was something. */
+  export function unregister(name: string): boolean
+
+  export const registry: {
+    component(name: string): Component<any> | undefined
+    list(point: string): Component<any>[]
+  }
+
+  /** What a file imported as a module is (`import lake from "./lake.jpg"`): a picture's, a video's or a sound's source. */
+  export interface Asset {
+    readonly __lurqAsset: string
+  }
+
+  /** What a picture, a video or a sound is read from. */
+  export type Source = string | Asset | Uint8Array | ArrayBuffer | { url: string; headers?: Record<string, string> }
+
+  /** What a handler of a mouse's event answers to prevent its default or stop it. */
+  export interface EventAnswer {
+    preventDefault?: boolean
+    stopPropagation?: boolean
+  }
+
+  export interface MouseEvent {
+    x: number
+    y: number
+    button: "left" | "right" | "middle" | "back" | "forward" | string
+    shift: boolean
+    ctrl: boolean
+    alt: boolean
+    meta: boolean
+    fromKeyboard: boolean
+    pointer: "mouse" | "touch" | "pen"
+    preventDefault(): void
+    stopPropagation(): void
+  }
+
+  export interface KeyEvent {
+    key: string
+    code: string
+    shift: boolean
+    ctrl: boolean
+    alt: boolean
+    meta: boolean
+    textInputFocused: boolean
+    preventDefault(): void
+    stopPropagation(): void
+  }
+
+  /** A look of a state (hovered, pressed, focused). */
+  export interface Style {
+    background?: string
+    foreground?: string
+    opacity?: number
+    cornerRadius?: Corners
+    border?: Border
+    padding?: Edges
+    width?: Length
+    height?: Length
+    cursor?: string
+  }
+
+  export type Length = number | string
+  export type Edges =
+    | number
+    | [number, number]
+    | [number, number, number, number]
+    | { top?: number; right?: number; bottom?: number; left?: number; horizontal?: number; vertical?: number; start?: number; end?: number }
+  export type Corners = number | [number, number, number, number]
+  export type Border = [number, string] | { width: number; color: string; placement?: "inside" | "outside" | "center" }
+  export type Option = string | { value: string; label: string }

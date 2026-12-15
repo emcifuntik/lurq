@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// What came of it, which its mark and its colors say.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum OutcomeVariant {
   /// It is under way, or there is something to know: an `i` in the info color.
   Info,
@@ -61,7 +61,7 @@ impl OutcomeVariant {
 }
 
 /// The parts of an outcome a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum OutcomePart {
   /// What holds the rest, centred: its fill, its edge, its padding.
   Root,
@@ -93,7 +93,7 @@ names!(OutcomePart {
 });
 
 /// The states of an outcome a recipe styles. It has nothing the pointer or the keyboard does to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum OutcomeState {
   /// It is a box of its own, with a fill and an edge.
   Bordered,
@@ -144,6 +144,7 @@ pub struct Outcome {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Outcome {
   /// An outcome that says `title`: a success unless told another [`variant`](Self::variant).
   pub fn new(title: &str) -> Self {

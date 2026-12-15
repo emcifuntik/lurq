@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// The parts of a status label a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatusLabelPart {
   /// The label itself: the color of its icon and its words, and the room between them.
   Root,
@@ -35,7 +35,7 @@ names!(StatusLabelPart {
 });
 
 /// The states of a status label a recipe styles. It has nothing the pointer or the keyboard does to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatusLabelState {
   /// Its icon turns: what it says is under way.
   Spinning,
@@ -46,7 +46,7 @@ names!(StatusLabelState {
 });
 
 /// The tone a status label is in.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatusLabelVariant {
   /// In the foreground: a state that is neither good nor bad, running.
   #[default]
@@ -73,7 +73,7 @@ names!(StatusLabelVariant {
 });
 
 /// How large a status label is: words of 12 beside an icon of 14, or of 11 beside one of 12.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum StatusLabelSize {
   Sm,
   #[default]
@@ -118,6 +118,7 @@ pub struct StatusLabel {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl StatusLabel {
   /// A status label that says `label`.
   pub fn new(label: &str) -> Self {

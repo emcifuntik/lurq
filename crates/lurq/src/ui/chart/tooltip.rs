@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// The parts of a chart's tooltip a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChartTooltipPart {
   /// The panel: the popover's fill, its edge, its corners, its shadow.
   Panel,
@@ -49,6 +49,7 @@ pub struct ChartTooltipRow {
   pub value: Arc<str>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl ChartTooltipRow {
   pub fn new(color: impl Into<BackgroundColor>, name: &str, value: &str) -> Self {
     Self {
@@ -81,6 +82,7 @@ pub struct ChartTooltip {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl ChartTooltip {
   pub fn new(title: &str) -> Self {
     Self {

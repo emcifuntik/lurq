@@ -20,7 +20,7 @@ use crate::{
 const LEAST_LINE: f32 = 24.0;
 
 /// The parts of a separator a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SeparatorPart {
   /// What holds the line, and the label where it has one.
   Root,
@@ -41,7 +41,7 @@ names!(SeparatorPart {
 pub type SeparatorOrientation = Orientation;
 
 /// The states of a separator a recipe styles: which way it runs, one of the two on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum SeparatorState {
   /// It runs across a column.
   Horizontal,
@@ -99,6 +99,7 @@ impl Default for Separator {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl Separator {
   /// A line across a column, unless told [another way](Self::orientation).
   pub fn new() -> Self {

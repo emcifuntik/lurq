@@ -22,7 +22,7 @@ use crate::{
 };
 
 /// The parts of a legend a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChartLegendPart {
   /// The row of the items, which wraps where it is narrower than they are.
   Root,
@@ -45,7 +45,7 @@ names!(ChartLegendPart {
 });
 
 /// The states of a legend and its items a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChartLegendState {
   /// The keys are dots and the names muted, as a chart's own legend draws them.
   Dot,
@@ -65,7 +65,7 @@ names!(ChartLegendState {
 });
 
 /// The mark of a series in a legend.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ChartLegendShape {
   /// A square of 10 with corners of 2, the name in the foreground: the board's Chart Legend.
   #[default]
@@ -83,6 +83,7 @@ pub struct ChartLegendItem {
   pub value: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl ChartLegendItem {
   pub fn new(name: &str, color: impl Into<BackgroundColor>) -> Self {
     Self {
@@ -132,6 +133,7 @@ pub struct ChartLegend {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl ChartLegend {
   pub fn new(items: impl IntoIterator<Item = ChartLegendItem>) -> Self {
     Self {

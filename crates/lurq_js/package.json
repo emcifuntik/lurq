@@ -1,0 +1,11 @@
+{
+  "name": "lurq-js-typings",
+  "private": true,
+  "description": "What checks lurq_js's typings: tsc --noEmit on each example (npm run check-types).",
+  "scripts": {
+    "check-types": "tsc --noEmit -p examples/ui && tsc --noEmit -p examples/todos && tsc --noEmit -p examples/plugins"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

@@ -80,3 +80,29 @@ fn dropping_effect_stops_reruns() {
   s.set(2);
   assert_eq!(counter.load(Ordering::Relaxed), 2);
 }
+
+#[test]
+fn a_dropped_effect_frees_its_closure_even_when_it_holds_the_signal_it_reads() {
+  // The effect's closure holds the signal it reads, and the signal holds the effect as a watcher: the cycle an effect
+  // over its own component's signal always makes. Dropping the effect must break it.
+  struct Canary(Arc<AtomicI32>);
+  impl Drop for Canary {
+    fn drop(&mut self) {
+      self.0.fetch_add(1, Ordering::Relaxed);
+    }
+  }
+  let dropped = Arc::new(AtomicI32::new(0));
+  let canary = Canary(dropped.clone());
+  let signal = Signal::new(0);
+  let read = signal.clone();
+  let effect = Effect::new(move || {
+    let _ = (&canary, read.get());
+  });
+  drop(effect);
+  assert_eq!(
+    dropped.load(Ordering::Relaxed),
+    1,
+    "the closure was freed with the effect"
+  );
+  signal.set(1);
+}

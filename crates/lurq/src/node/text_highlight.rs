@@ -41,6 +41,7 @@ pub struct TextHighlight {
   pub border: Option<(f32, TextColor)>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl TextHighlight {
   pub fn new(range: Range<usize>, color: impl Into<TextColor>) -> Self {
     Self {

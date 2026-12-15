@@ -7,7 +7,7 @@ use std::{collections::BTreeMap, hash::Hash, sync::Arc};
 use super::{CellValue, EditorKind, GridModel, HostState};
 
 /// One cell of a data grid: its row's key and its column's id.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, lurq_macros::DynStruct)]
 pub struct CellKey<K> {
   pub row: K,
   pub column: Arc<str>,
@@ -28,7 +28,7 @@ impl<K> CellKey<K> {
 ///
 /// A range the app gives the grid is drawn from its corners: [`CellRange::new`] makes one, and the grid fills in
 /// what it spans when it tells it.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, lurq_macros::DynStruct)]
 pub struct CellRange<K> {
   /// The cell the range was started from.
   pub anchor: CellKey<K>,

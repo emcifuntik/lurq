@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of an event calendar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum EventCalendarPart {
   /// The calendar: its fill, its edge and its corners.
   Root,
@@ -86,7 +86,7 @@ names!(EventCalendarPart {
 
 /// The states of an event calendar a recipe styles, besides what the pointer and the keyboard do to it. The
 /// calendar is in the period it shows, `Header` and `Disabled`; a day or a week is in the others that are its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum EventCalendarState {
   /// It shows a month: weeks of days under the names of the days.
   Month,
@@ -132,7 +132,7 @@ names!(EventCalendarState {
 });
 
 /// What form a mounted event calendar takes in the room it is laid out in, measured before the frame is painted.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum EventCalendarForm {
   /// The days side by side, each with its events: the room holds them all.
   #[default]
@@ -161,7 +161,7 @@ impl EventCalendarForm {
 }
 
 /// What an event calendar shows at once.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum EventCalendarPeriod {
   /// The weeks of a month, under the names of the days.
   Month,
@@ -179,7 +179,7 @@ names!(EventCalendarPeriod {
 });
 
 /// The kinds of an event, each a tone of the theme's.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalendarEventVariant {
   /// On the muted fill, in the foreground: an event of no kind.
   Neutral,
@@ -235,6 +235,7 @@ impl CalendarEvent<()> {
   }
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> CalendarEvent<T> {
   /// An event called `title` on `date`. `value` is what the calendar's [`EventCalendar::on_select`] is told when it
   /// is pressed: its id, the record it is of.
@@ -414,6 +415,7 @@ impl EventCalendar<()> {
   pub const MONTH_DAY_LEAST: f32 = 80.0;
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + Send + Sync + 'static> EventCalendar<T> {
   /// A calendar of `events` bound to `value`, the chosen day, which a press of a day sets. None is chosen to begin
   /// with where it holds none.

@@ -21,6 +21,7 @@ impl_into_node!(Grid);
 ///   .child(TextInput::new(name))
 ///   .child(Text::new("Notes").column_span(2))
 /// ```
+#[lurq_macros::dynamic_component]
 impl Grid {
   pub fn new() -> Self {
     Self::from_node(crate::node::Node::grid(GridSpec::default(), vec![]))

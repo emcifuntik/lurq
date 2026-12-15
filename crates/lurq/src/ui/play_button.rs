@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// How large a play button is: 32 with an icon of 14, 40 with 16, 48 with 20, 64 with 28.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PlayButtonSize {
   Sm,
   #[default]
@@ -32,7 +32,7 @@ names!(PlayButtonSize {
 });
 
 /// What a play button stands on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PlayButtonVariant {
   /// On a surface of the theme: the primary color.
   #[default]
@@ -47,7 +47,7 @@ names!(PlayButtonVariant {
 });
 
 /// The parts of a play button a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PlayButtonPart {
   /// The disc: what is pressed.
   Root,
@@ -61,7 +61,7 @@ names!(PlayButtonPart {
 });
 
 /// The states of a play button a recipe styles, besides what the pointer and the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PlayButtonState {
   /// What it plays is playing: the glyph is the pause one.
   Playing,
@@ -124,6 +124,7 @@ impl Default for PlayButton {
   }
 }
 
+#[lurq_macros::dynamic_component]
 impl PlayButton {
   /// A play button of nothing that plays yet.
   pub fn new() -> Self {

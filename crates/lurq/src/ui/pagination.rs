@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// The parts of a pagination a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PaginationPart {
   /// The whole: what is before the buttons and the buttons, side by side.
   Root,
@@ -59,7 +59,7 @@ names!(PaginationPart {
 });
 
 /// The states of a pagination a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PaginationState {
   /// It is previous and next with where the list is, and no pages.
   Compact,
@@ -79,7 +79,7 @@ names!(PaginationState {
 });
 
 /// One of what a pagination draws between previous and next.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PageItem {
   /// The page of this number, counted from 1.
   Page(usize),
@@ -174,6 +174,7 @@ struct Held {
   width: Option<f32>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Pagination {
   fn of(current: usize, pages: usize, go: Go) -> Self {
     Self {

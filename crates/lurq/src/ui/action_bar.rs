@@ -49,7 +49,7 @@ const LEAVE_DOWNWARD: KeyframesId = KeyframesId::new(0xFF13);
 const LEAVE_UPWARD: KeyframesId = KeyframesId::new(0xFF14);
 
 /// The edge of what it acts on that the bar stands at: the variant of its recipe.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ActionBarSide {
   /// At the bottom, in the middle; it comes up from the edge and goes back down.
   #[default]
@@ -64,7 +64,7 @@ names!(ActionBarSide {
 });
 
 /// The parts of an action bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ActionBarPart {
   /// The room over what the bar acts on, which it stands in: as large as that, and taking no press itself.
   Root,
@@ -102,7 +102,7 @@ names!(ActionBarPart {
 });
 
 /// The states of an action bar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ActionBarState {
   /// Nothing is selected: the bar is gone, or leaving.
   Empty,
@@ -183,6 +183,7 @@ pub struct ActionBar {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl ActionBar {
   /// The bar of a selection of `count` things: shown while it is more than none.
   pub fn new(count: usize) -> Self {

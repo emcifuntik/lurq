@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// The parts of a link a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LinkPart {
   /// The link itself: what is pressed, and the line under it.
   Root,
@@ -32,7 +32,7 @@ names!(LinkPart {
 });
 
 /// The states of a link a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum LinkState {
   /// It takes no input.
   Disabled,
@@ -76,6 +76,7 @@ pub struct Link {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Link {
   pub fn new(label: &str) -> Self {
     Self {

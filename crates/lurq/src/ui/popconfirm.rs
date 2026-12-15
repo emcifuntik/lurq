@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// The parts of a popconfirm a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PopconfirmPart {
   /// The panel, laid over the popover's: its width and its padding.
   Panel,
@@ -73,7 +73,7 @@ names!(PopconfirmPart {
 });
 
 /// The states of a popconfirm a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum PopconfirmState {
   /// What it confirms removes something or cannot be undone: the confirm
   /// button and the icon are in the destructive color.
@@ -144,6 +144,7 @@ pub struct Popconfirm {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Popconfirm {
   /// A popconfirm hung from `anchor`, shown while `open` is `true`.
   pub fn new(open: Signal<bool>, anchor: impl Into<ElementRef>) -> Self {

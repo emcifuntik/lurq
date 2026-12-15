@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of a calendar a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalendarPart {
   /// The panel: its fill, its edge, its corners, its padding, and the room between the headings and the days.
   Root,
@@ -75,7 +75,7 @@ names!(CalendarPart {
 
 /// The states of a calendar a recipe styles, besides what the pointer and the keyboard do to it. The calendar is in
 /// `Disabled` and `Bare`; a day is in the others that are its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalendarState {
   /// The calendar takes no input.
   Disabled,
@@ -121,7 +121,7 @@ names!(CalendarState {
 });
 
 /// How a calendar's heading is laid out.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalendarHeading {
   /// The month between the button before and the button after, as the design draws it.
   #[default]
@@ -132,7 +132,7 @@ pub enum CalendarHeading {
 }
 
 /// Where a calendar's keys are read.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CalendarKeys {
   /// The days are one stop of Tab, and the keys move the focus from day to day.
   #[default]
@@ -242,6 +242,7 @@ pub struct DateMemory {
   pub(crate) seen: Arc<Mutex<Option<String>>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl DateMemory {
   pub fn new() -> Self {
     Self {
@@ -382,6 +383,7 @@ pub struct Calendar<V: Picked = Date> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(V = Date, setters)]
 impl<V: Picked> Calendar<V> {
   pub(crate) fn with(selection: Selection) -> Self {
     Self {
@@ -817,6 +819,7 @@ impl<V: Picked> Calendar<V> {
   }
 }
 
+#[lurq_macros::dynamic_setters]
 impl Calendar<Date> {
   /// The other end of a range this calendar's date is one end of: a day the calendar marks, in the state
   /// [`CalendarState::OtherEnd`], tinted as the days inside a range are, while a person chooses this end. A range

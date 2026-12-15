@@ -18,7 +18,7 @@ use crate::{
 };
 
 /// The parts of a checkbox a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CheckboxPart {
   /// The box and its label, side by side.
   Root,
@@ -39,7 +39,7 @@ names!(CheckboxPart {
 
 /// The states of a checkbox a recipe styles, besides what the pointer and
 /// the keyboard do to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CheckboxState {
   /// It is checked, and not indeterminate.
   Checked,
@@ -113,6 +113,7 @@ pub struct Checkbox {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl Checkbox {
   /// A checkbox called `label`, with the label beside it.
   pub fn new(label: &str) -> Self {
@@ -653,7 +654,7 @@ impl Themed for Checkbox {
 }
 
 /// The parts of a group of checkboxes a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CheckboxGroupPart {
   /// The group: the checkboxes one under the other, or side by side.
   Root,
@@ -667,7 +668,7 @@ names!(CheckboxGroupPart {
 });
 
 /// The states of a group of checkboxes a recipe styles. One of `Horizontal` and `Vertical` is on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum CheckboxGroupState {
   /// Its checkboxes stand side by side.
   Horizontal,
@@ -767,6 +768,7 @@ pub struct CheckboxGroup<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxGroup<T> {
   fn of(checked: Vec<T>, bound: Option<Turn<T>>, choices: impl IntoIterator<Item = impl Into<Choice<T>>>) -> Self {
     Self {

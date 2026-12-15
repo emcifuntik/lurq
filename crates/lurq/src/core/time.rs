@@ -18,7 +18,7 @@ impl crate::app::component::DevtoolsInspectable for DayPeriod {
 }
 
 /// How a locale counts the hours: from 0 to 23, or from 1 to 12 in each half of the day.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum HourCycle {
   /// `14:30`.
   H23,

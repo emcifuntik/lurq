@@ -23,7 +23,7 @@ use crate::{
 };
 
 /// How a key is drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum KbdVariant {
   /// Each key in a box of its own: on a muted fill, with an edge.
   #[default]
@@ -39,7 +39,7 @@ names!(KbdVariant {
 });
 
 /// How tall a key is: 16, 20 or 24.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum KbdSize {
   /// 16 high, at 10: a key in a tooltip, or in a line of small text.
   Sm,
@@ -57,7 +57,7 @@ names!(KbdSize {
 });
 
 /// Whose names a key is written with.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum KeyPlatform {
   /// In words, as Windows and Linux write them: "Ctrl", "Alt", "Shift", "Enter". `Mod` is Ctrl.
   #[default]
@@ -79,7 +79,7 @@ impl KeyPlatform {
 }
 
 /// The parts of a key, a shortcut or a sequence a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum KbdPart {
   /// What holds the keys, in a row.
   Root,
@@ -99,7 +99,7 @@ names!(KbdPart {
 });
 
 /// The states of a key a recipe styles. It has nothing the pointer or the keyboard does to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum KbdState {
   /// It is a sequence of steps pressed one after another.
   Sequence,
@@ -161,6 +161,7 @@ pub struct Kbd {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Kbd {
   fn of(steps: Vec<Vec<Arc<str>>>) -> Self {
     Self {
@@ -632,7 +633,7 @@ impl Themed for Kbd {
 }
 
 /// The parts of a text of code a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InlineCodePart {
   /// The muted fill around the text.
   Root,
@@ -669,6 +670,7 @@ pub struct InlineCode {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl InlineCode {
   /// A text of code that says `text`.
   pub fn new(text: &str) -> Self {

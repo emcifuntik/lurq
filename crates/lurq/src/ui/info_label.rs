@@ -27,7 +27,7 @@ use crate::{
 };
 
 /// The parts of an info label a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InfoLabelPart {
   /// The label and its mark, side by side.
   Root,
@@ -46,7 +46,7 @@ names!(InfoLabelPart {
 
 /// The states of an info label a recipe styles, besides what the pointer and
 /// the keyboard do to its mark.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum InfoLabelState {
   /// It has something to explain: the mark is there.
   Info,
@@ -105,6 +105,7 @@ pub struct InfoLabel {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component]
 impl InfoLabel {
   /// A label that says `label`, with no mark until it has something to explain ([`info`](Self::info)).
   pub fn new(label: &str) -> Self {

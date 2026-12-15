@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// The parts of a fieldset a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FieldsetPart {
   /// The fieldset: its edge, its corners, and the legend and the fields one under another in it.
   Root,
@@ -42,7 +42,7 @@ names!(FieldsetPart {
 });
 
 /// Where a fieldset's edge is.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FieldsetVariant {
   /// Around the legend and the fields: the fieldset of a form.
   #[default]
@@ -58,7 +58,7 @@ names!(FieldsetVariant {
 });
 
 /// The states of a fieldset a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum FieldsetState {
   /// It takes no input: every control in it is disabled.
   Disabled,
@@ -110,6 +110,7 @@ pub struct Fieldset {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl Fieldset {
   /// A fieldset whose legend is `legend`, with nothing in it yet.
   pub fn new(legend: &str) -> Self {
@@ -141,6 +142,7 @@ impl Fieldset {
   }
 
   /// Adds a field, as wide as the fieldset.
+  #[dynamic(skip = "a field is placed as an element: <Field> in the fieldset")]
   pub fn field(mut self, field: Field) -> Self {
     self.children.push(field.full_width(true).into());
     self
@@ -422,6 +424,7 @@ pub struct FieldError {
   pub key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_builder]
 impl FieldError {
   /// The `error` of the field called `label`: what its field says of it.
   pub fn new(label: &str, error: &str) -> Self {
@@ -455,7 +458,7 @@ impl FieldError {
 }
 
 /// The parts of an error summary a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ErrorSummaryPart {
   /// The box: its fill, its edge, its corners, with the icon beside the body.
   Root,
@@ -484,7 +487,7 @@ names!(ErrorSummaryPart {
 });
 
 /// The states of an error summary a recipe styles.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, lurq_macros::DynEnum)]
 pub enum ErrorSummaryState {
   /// It is as wide as what holds it.
   FullWidth,
@@ -525,6 +528,7 @@ pub struct ErrorSummary {
   key: Option<Arc<str>>,
 }
 
+#[lurq_macros::dynamic_component]
 impl ErrorSummary {
   /// A summary of `errors`, in the order of the form.
   pub fn new(errors: impl IntoIterator<Item = FieldError>) -> Self {

@@ -1,0 +1,57 @@
+[package]
+name = "lurq_js"
+version = "0.1.0"
+edition = "2024"
+description = "JavaScript and TypeScript components for lurq, on QuickJS."
+license = "MIT"
+repository = "https://github.com/ivanzaida/lurq"
+homepage = "https://ivanzaida.github.io/lurq/"
+readme = "README.md"
+keywords = ["ui", "javascript", "quickjs", "jsx", "lurq"]
+categories = ["gui"]
+# Not published before its first release (design/js-bindings.md, stage 5), from when it is versioned with lurq.
+publish = false
+
+[features]
+default = ["compiler", "app", "image", "router", "form", "query"]
+# `lurq_js::App`: a window whose content is a JS component, for an app in JS alone.
+app = ["lurq/winit", "lurq/wgpu"]
+# TypeScript, TSX and JSX compiled in the process by oxc (needs Rust 1.98). Without it only JavaScript loads.
+compiler = ["dep:oxc"]
+# `fetch` in JS, on a thread of its own per request (ureq, as lurq's `http`).
+fetch = ["dep:ureq", "lurq/http"]
+# Pictures decoded: PNG, JPEG, GIF, WebP, BMP, TIFF, ICO (`<Picture>`).
+image = ["lurq/image"]
+# SVG pictures (`<Picture src="logo.svg">`).
+svg = ["lurq/canvas"]
+# lurq's forms from JS: `ctx.form(options)`, `<Form>`, `<FormTextInput field>` and the other inputs.
+form = ["lurq/form"]
+# lurq's queries from JS: `ctx.query(name, args, fetch)`, cached and shared, `ctx.queries().invalidate(name)`.
+query = ["lurq/query"]
+# lurq's router from JS: `ctx.router(routes)`, `<Router>`, `<Outlet>`, `ctx.navigator()`.
+router = ["lurq/router"]
+# Values kept on the disk between runs: `ctx.persistent(key, initial)` (lurq's `persistent_storage`).
+storage = ["lurq/persistent_storage"]
+# Markdown and rich text: `<Markdown>`, `<RichTextEditor>` (lurq's feature `markdown`).
+markdown = ["lurq/markdown"]
+# Videos and sounds played (`<VideoPlayer>`, `<Video>`, `<AudioPlayer>`); see lurq's feature `media`.
+media = ["lurq/media"]
+# Futures of the app's functions run on a Tokio runtime it gives (`Runtime::tokio`, `lurq_js::on_tokio`).
+tokio = ["dep:tokio", "lurq/tokio"]
+
+[dependencies]
+lurq = { path = "../lurq", default-features = false, features = ["dynamic"] }
+lurq_js_macros = { path = "../lurq_js_macros", version = "0.1.0" }
+oxc = { version = "0.163", default-features = false, features = ["transformer", "codegen", "semantic"], optional = true }
+rquickjs = { version = "0.15", features = ["loader", "macro"] }
+tokio = { version = "1.52.3", optional = true, default-features = false, features = ["rt"] }
+ureq = { version = "3.3.0", optional = true }
+tracing.workspace = true
+
+[dev-dependencies]
+lurq = { path = "../lurq", default-features = false, features = ["dynamic", "winit", "wgpu"] }
+tokio = { version = "1.52.3", default-features = false, features = ["rt", "rt-multi-thread"] }
+
+[[example]]
+name = "todos"
+required-features = ["fetch", "app"]
