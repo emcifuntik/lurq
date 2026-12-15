@@ -102,6 +102,8 @@ fn main() {
   let mut app = App::new();
   let runtime = lurq_js::Runtime::new()
     .modules(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/ui"))
+    // Edit a module while it runs: it loads again.
+    .hot_reload(cfg!(debug_assertions))
     .object("db", db.clone())
     .console(|level, text| println!("[js {level:?}] {text}"));
   if let Err(error) = runtime.write_types(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/ui/app.d.ts")) {

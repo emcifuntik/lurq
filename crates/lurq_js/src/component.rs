@@ -107,7 +107,7 @@ impl Js {
 }
 
 impl IntoComponent for Js {
-  type Component = JsComponent;
+  type Component = JsHost;
 
   fn into_props(self) -> JsProps {
     JsProps {
@@ -221,6 +221,35 @@ impl DevtoolsInspectable for JsProps {
         formatter.field_debug(name.to_string(), prop);
       }
     }
+  }
+}
+
+/// What a JS component placed from Rust stands in: it mounts the component anew each time the app's modules are loaded
+/// again (hot reload, [`reload`](crate::reload)), so that its code is the new code.
+pub struct JsHost {
+  tag: Arc<str>,
+}
+
+impl Component for JsHost {
+  type Props = JsProps;
+
+  fn create(ctx: &mut LurqCtx) -> Self {
+    let tag = match &ctx.props::<JsProps>().source {
+      Source::Module { export, .. } => export.clone(),
+      Source::Function(_) => Arc::from("JsHost"),
+    };
+    JsHost { tag }
+  }
+
+  fn render(&self, ctx: &mut LurqCtx) -> impl Into<Element> {
+    let props = ctx.props::<JsProps>().clone();
+    // Read in the render: a reload renders it again, and the new key mounts the component anew.
+    let generation = runtime::generation();
+    Element::component_keyed::<JsComponent>(format!("load {generation}"), props)
+  }
+
+  fn tag_name(&self) -> Option<Arc<str>> {
+    Some(self.tag.clone())
   }
 }
 

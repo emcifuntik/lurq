@@ -28,6 +28,8 @@ fn main() {
   let mut app = App::new();
   lurq_js::Runtime::new()
     .modules(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/ui"))
+    // Edit a module while it runs: it loads again.
+    .hot_reload(cfg!(debug_assertions))
     .console(|level, text| println!("[js {level:?}] {text}"))
     .install(&mut app);
 

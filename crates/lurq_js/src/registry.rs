@@ -120,7 +120,7 @@ impl Registry {
 
   /// Whether `viewer` (an engine) sees `name`.
   pub(crate) fn sees(&self, viewer: u32, name: &str) -> bool {
-    if viewer == crate::runtime::MAIN {
+    if crate::runtime::is_main(viewer) {
       return true;
     }
     let plugins = self.plugins.borrow();
@@ -182,6 +182,17 @@ impl Registry {
       self.changed();
     }
     removed
+  }
+
+  /// Removes every JS component of the engine `engine`: what goes when it stops (a reload of the app's modules).
+  pub(crate) fn remove_engine(&self, engine: u32) {
+    let of_engine =
+      |registered: &Registered| matches!(&registered.entry, Entry::Js(handle) if handle.engine() == engine);
+    self.names.borrow_mut().retain(|_, registered| !of_engine(registered));
+    for point in self.points.borrow_mut().values_mut() {
+      point.retain(|registered| !of_engine(registered));
+    }
+    self.changed();
   }
 
   /// Removes everything `owner` registered: what goes when a module or a plugin is unloaded.

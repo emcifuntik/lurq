@@ -99,6 +99,7 @@ mod owner;
 mod plugin;
 mod props;
 mod registry;
+mod reload;
 mod runtime;
 mod scheduler;
 mod signals;
@@ -111,7 +112,7 @@ pub use bridge::{
 };
 #[cfg(feature = "tokio")]
 pub use bridge::{OnTokio, on_tokio};
-pub use component::{Js, JsComponent, JsProps};
+pub use component::{Js, JsComponent, JsHost, JsProps};
 pub use control::{JsModule, JsRuntimeHandle, LoadError};
 /// Takes a JS value as a struct with named fields (an object, its keys in camelCase) or an enum of unit variants (a
 /// string, the variant's name with its first letter in lower case), and writes its TypeScript.
@@ -122,6 +123,6 @@ pub use lurq_js_macros::{class, methods};
 pub use named::{JsNamed, NamedComponent, NamedProps};
 pub use plugin::Plugin;
 pub use props::{Callback, Prop};
-pub use runtime::{ConsoleLevel, Runtime, live_handles, started};
+pub use runtime::{ConsoleLevel, Runtime, live_handles, reload, started};
 pub use signals::JsSignal;
 pub use typings::{Typings, typings, write_typings};

@@ -55,6 +55,7 @@ pub struct Runtime {
   given: Vec<crate::given::Given>,
   #[cfg(feature = "tokio")]
   tokio: Option<tokio::runtime::Handle>,
+  hot_reload: bool,
 }
 
 impl Default for Runtime {
@@ -84,6 +85,7 @@ impl Runtime {
       given: Vec::new(),
       #[cfg(feature = "tokio")]
       tokio: None,
+      hot_reload: false,
     }
   }
 
@@ -191,6 +193,14 @@ impl Runtime {
     self
   }
 
+  /// Loads the app's modules again when a file of the module folder changes (hot reload, [`reload`](crate::reload)):
+  /// for development. Each JS component placed from Rust is mounted anew, its state lost; a file that does not
+  /// compile draws its error in the component's place until it does.
+  pub fn hot_reload(mut self, hot_reload: bool) -> Self {
+    self.hot_reload = hot_reload;
+    self
+  }
+
   /// Where `console.log`, `console.warn` and the rest go. Without one, to `tracing` (target `lurq_js`).
   pub fn console(mut self, sink: impl Fn(ConsoleLevel, &str) + Send + Sync + 'static) -> Self {
     self.console = Some(Arc::new(sink));
@@ -232,6 +242,11 @@ impl Runtime {
   /// What it answers changes what JS has while the app runs, from any thread ([`JsRuntimeHandle`](crate::JsRuntimeHandle)).
   pub fn install(self, _app: &mut App) -> crate::JsRuntimeHandle {
     let gifts = Rc::new(crate::given::Gifts::new(self.given.clone()));
+    let watcher = self
+      .hot_reload
+      .then(|| self.dir.clone())
+      .flatten()
+      .map(crate::reload::Watcher::start);
     let config = Rc::new(self);
     INSTALLED.with(|installed| {
       let old = installed.replace(Some(Installed {
@@ -240,9 +255,12 @@ impl Runtime {
         gifts,
         main: None,
         others: HashMap::new(),
+        main_id: 0,
         next_engine: 1,
         loaded: HashMap::new(),
         on_plugin_error: None,
+        generation: lurq::core::Signal::new(0),
+        _watcher: watcher,
       }));
       if let Some(old) = old {
         for engine in old.main.iter().chain(old.others.values()) {
@@ -283,18 +301,88 @@ struct Installed {
   main: Option<Rc<Engine>>,
   /// The engines of plugins, by id.
   others: HashMap<u32, Rc<Engine>>,
+  /// The id the app's engine runs under now.
+  main_id: u32,
   next_engine: u32,
   /// The modules and plugins loaded while the app runs, by the id `load` gave them: a plugin's engine, if one.
-  loaded: HashMap<u64, Option<u32>>,
+  loaded: HashMap<u64, Loaded>,
+  /// How many times the app's modules were loaded again (hot reload): what a JS component placed from Rust is keyed
+  /// by, so that it is mounted anew with the new code.
+  generation: lurq::core::Signal<u64>,
+  /// Watches the module folder while the runtime is installed, for hot reload.
+  _watcher: Option<crate::reload::Watcher>,
   /// What the app hears of a plugin that failed.
   on_plugin_error: Option<PluginErrors>,
+}
+
+/// A module or a plugin `load` loaded: a plugin's engine, or, for a module of the app's, what loads it again.
+struct Loaded {
+  engine: Option<u32>,
+  path: String,
+  source: Option<String>,
+}
+
+/// How many times the app's modules were loaded again, read where a render reads it: a JS component placed from Rust
+/// is mounted anew when it changes.
+pub(crate) fn generation() -> u64 {
+  installed(|installed| installed.generation.clone())
+    .map(|generation| generation.get())
+    .unwrap_or(0)
+}
+
+/// Loads the app's modules again, as hot reload does when a file of the module folder changed: the app's engine is
+/// started anew from the files, what its JS registered goes, the modules `load` ran run again, and every JS component
+/// placed from Rust is mounted anew, its state lost. Plugins stay as they are.
+pub fn reload() {
+  let Ok((old, generation, registry, trusted)) = installed(|installed| {
+    let trusted: Vec<(u64, String, Option<String>)> = installed
+      .loaded
+      .iter()
+      .filter(|(_, loaded)| loaded.engine.is_none())
+      .map(|(module, loaded)| (*module, loaded.path.clone(), loaded.source.clone()))
+      .collect();
+    for (module, ..) in &trusted {
+      installed.loaded.remove(module);
+    }
+    // The next start of the app's engine has an id of its own: what holds a handle of this one finds it gone.
+    let old_id = installed.main_id;
+    installed.main_id = installed.next_engine;
+    installed.next_engine += 1;
+    (
+      installed.main.take().map(|old| (old, old_id)),
+      installed.generation.clone(),
+      installed.registry.clone(),
+      trusted,
+    )
+  }) else {
+    return;
+  };
+  if let Some((old, old_id)) = old {
+    registry.remove_engine(old_id);
+    old.shut_down();
+    drop(old);
+  }
+  let mut trusted = trusted;
+  trusted.sort_by_key(|(module, ..)| *module);
+  for (module, path, source) in trusted {
+    if let Err(why) = load(module, &path, source, None) {
+      tracing::error!(target: "lurq_js", "{path} did not load again: {why}");
+    }
+  }
+  generation.update(|generation| *generation += 1);
 }
 
 /// What the app hears of a plugin that failed: its name and what went wrong.
 pub(crate) type PluginErrors = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
-/// The id of the app's own engine.
-pub(crate) const MAIN: u32 = 0;
+/// The app's own engine, whichever it is now: each start of it (a reload starts it anew) has an id of its own, so that
+/// a handle of the one before is not read in the next.
+pub(crate) const MAIN: u32 = u32::MAX;
+
+/// Whether `id` is the app's engine: [`MAIN`], or the id of the one running now.
+pub(crate) fn is_main(id: u32) -> bool {
+  id == MAIN || installed(|installed| installed.main_id == id).unwrap_or(false)
+}
 
 thread_local! {
   static INSTALLED: RefCell<Option<Installed>> = const { RefCell::new(None) };
@@ -549,7 +637,7 @@ fn main_engine() -> Result<Rc<Engine>, Unavailable> {
     }
     let engine = Rc::new(
       Engine::start(
-        MAIN,
+        installed.main_id,
         installed.config.clone(),
         installed.gifts.clone(),
         Setup::main(&installed.config),
@@ -566,7 +654,7 @@ pub(crate) fn engine_of(id: u32) -> Option<Rc<Engine>> {
   INSTALLED.with(|installed| {
     let installed = installed.borrow();
     let installed = installed.as_ref()?;
-    if id == MAIN {
+    if id == MAIN || id == installed.main_id {
       installed.main.clone()
     } else {
       installed.others.get(&id).cloned()
@@ -586,7 +674,7 @@ pub(crate) fn with<R>(f: impl FnOnce(&Engine, Ctx<'_>) -> R) -> Result<R, Unavai
 
 /// Runs `f` in the engine of this id: the app's is started if need be, a plugin's that was unloaded is gone.
 pub(crate) fn with_engine<R>(id: u32, f: impl FnOnce(&Engine, Ctx<'_>) -> R) -> Result<R, Unavailable> {
-  let engine = if id == MAIN {
+  let engine = if is_main(id) {
     main_engine()?
   } else {
     engine_of(id).ok_or(Unavailable::Gone)?
@@ -659,7 +747,7 @@ pub(crate) fn set_plugin_errors(errors: PluginErrors) -> Result<(), Unavailable>
 
 /// Tells the app that the plugin of engine `engine` failed; nothing for the app's own engine.
 pub(crate) fn tell_plugin_error(engine: u32, why: &str) {
-  if engine == MAIN {
+  if is_main(engine) {
     return;
   }
   let Some(name) = plugin_name(engine) else { return };
@@ -726,15 +814,20 @@ pub(crate) fn load(
 ) -> Result<(), String> {
   let Some(plugin) = plugin else {
     let engine = main_engine().map_err(|unavailable| unavailable.to_string())?;
-    let name = match source {
+    let name = match &source {
       Some(source) => {
         let name = source_name(path);
-        engine.sources.add_source(&name, source);
+        engine.sources.add_source(&name, source.clone());
         name
       }
       None => modules::normalize_name(path),
     };
-    installed(|installed| installed.loaded.insert(module, None)).map_err(|unavailable| unavailable.to_string())?;
+    let kept = Loaded {
+      engine: None,
+      path: path.to_owned(),
+      source,
+    };
+    installed(|installed| installed.loaded.insert(module, kept)).map_err(|unavailable| unavailable.to_string())?;
     // A name of its own, so that a module loaded again runs again.
     return loading(module, || import(&engine, &format!("{name}?load={module}"))).inspect_err(|_| unload(module));
   };
@@ -787,7 +880,14 @@ pub(crate) fn load(
     Rc::new(Engine::start(id, config, gifts, setup).map_err(|error| format!("QuickJS did not start: {error}"))?);
   installed(|installed| {
     installed.others.insert(id, engine.clone());
-    installed.loaded.insert(module, Some(id));
+    installed.loaded.insert(
+      module,
+      Loaded {
+        engine: Some(id),
+        path: String::new(),
+        source: None,
+      },
+    );
   })
   .map_err(|unavailable| unavailable.to_string())?;
   import(&engine, &name).inspect_err(|why| {
@@ -799,7 +899,7 @@ pub(crate) fn load(
 /// Unloads what `load` loaded as `module`: what it registered goes (its components show their fallbacks); a plugin's
 /// engine goes once none of its components is mounted, and with it its timers, its futures and its values.
 pub(crate) fn unload(module: u64) {
-  let Ok(Some(engine)) = installed(|installed| installed.loaded.remove(&module)) else {
+  let Ok(Some(Loaded { engine, .. })) = installed(|installed| installed.loaded.remove(&module)) else {
     return;
   };
   let Some(registry) = registry() else { return };
@@ -857,7 +957,7 @@ thread_local! {
 
 /// Who registers what JS of the engine `engine` registers now: its plugin, the module being loaded, or the app.
 pub(crate) fn owner_of(engine: u32) -> crate::registry::Owner {
-  if engine != MAIN {
+  if !is_main(engine) {
     return crate::registry::Owner::Plugin(engine);
   }
   match LOADING.with(Cell::get) {
