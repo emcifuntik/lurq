@@ -28,7 +28,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Not taken.** Every static family of the system at every weight: many more faces for cosmic-text to match each new
   style against, for fonts that are no fallback. With the fallback families alone the database of the Windows
   machine it was built on went from 169 faces to 301, filled in about 4 ms of a debug build.
-- **State.** In work on `fix/issue-382`.
+- **State.** In work on `fix/issue-382` (PR #384).
 
 ### JavaScript: everything of lurq from JS
 
