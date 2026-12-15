@@ -1903,7 +1903,7 @@ impl<C: Component> AnyComponent for ComponentWrapper<C> {
   }
 
   fn tag_name(&self) -> Arc<str> {
-    component_tag_name::<C>()
+    self.component.tag_name().unwrap_or_else(component_tag_name::<C>)
   }
 }
 

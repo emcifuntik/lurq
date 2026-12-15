@@ -235,6 +235,8 @@ pub struct JsComponent {
   owner: Owner,
   /// The engine it runs in.
   engine: u32,
+  /// Its name in JS: the function's, `component({ name })`'s, or the export's.
+  tag: Option<Arc<str>>,
 }
 
 struct Instance {
@@ -248,6 +250,10 @@ impl Component for JsComponent {
   fn create(ctx: &mut LurqCtx) -> Self {
     let props = ctx.props::<JsProps>().clone();
     let mut name = place(&props.source, None);
+    let mut tag: Option<Arc<str>> = match &props.source {
+      Source::Module { export, .. } => Some(export.clone()),
+      Source::Function(_) => None,
+    };
     let boundary = ctx.use_context::<native::Boundary>();
     let engine = props.source.engine();
     runtime::component_made(engine);
@@ -256,7 +262,11 @@ impl Component for JsComponent {
       native::creating(ctx, || {
         runtime::with_engine(props.source.engine(), |engine, js| {
           let component = component(engine, &js, &props.source)?;
-          name = place(&props.source, component.get::<_, Option<String>>("name").ok().flatten());
+          let called: Option<String> = component.get::<_, Option<String>>("name").ok().flatten();
+          if let Some(called) = called.as_deref().filter(|called| !called.is_empty()) {
+            tag = Some(called.into());
+          }
+          name = place(&props.source, called);
           let given = given(engine, &js, &props.given)?;
           let instance: Object = engine
             .internal(&js, "instantiate")
@@ -279,6 +289,7 @@ impl Component for JsComponent {
       boundary,
       owner,
       engine,
+      tag,
     };
     if let Err(why) = &component.instance {
       component.report(why);
@@ -316,6 +327,10 @@ impl Component for JsComponent {
 
   fn on_mounted(&self) {
     self.lifecycle("mounted");
+  }
+
+  fn tag_name(&self) -> Option<Arc<str>> {
+    self.tag.clone()
   }
 
   fn on_unmounted(&self) {

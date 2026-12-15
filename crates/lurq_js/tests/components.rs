@@ -488,3 +488,48 @@ fn every_handle_is_freed_when_nested_components_unmount() {
   tree.pass_headless(&mut app);
   assert_eq!(lurq_js::live_handles(), 0);
 }
+
+#[test]
+fn a_js_component_is_named_in_the_tree_by_its_js_name() {
+  fn tags(element: lurq::node::ElementRef<'_>, into: &mut Vec<String>) {
+    into.push(element.tag_name().to_owned());
+    for child in element.children() {
+      tags(child, into);
+    }
+  }
+  let mut app = lurq::app::App::new();
+  lurq_js::Runtime::new()
+    .module(
+      "screen.tsx",
+      r#"
+        import { Column, Text, component } from "lurq"
+        function Greeting() { return <Text>hi</Text> }
+        const Counter = component({ name: "Counter", render() { return <Text>0</Text> } })
+        export function Screen() { return <Column><Greeting /><Counter /></Column> }
+      "#,
+    )
+    .install(&mut app);
+  let mut tree = lurq::app::Tree::new();
+  tree.mount_root::<NamedRoot>(&mut app, ());
+  tree.pass_headless(&mut app);
+  let mut found = Vec::new();
+  tags(tree.root().expect("a root"), &mut found);
+  for name in ["Screen", "Greeting", "Counter"] {
+    assert!(found.iter().any(|tag| tag == name), "{name} in {found:?}");
+  }
+  assert!(!found.iter().any(|tag| tag == "JsComponent"), "{found:?}");
+}
+
+struct NamedRoot;
+
+impl lurq::app::component::Component for NamedRoot {
+  type Props = ();
+
+  fn create(_ctx: &mut lurq::app::ctx::Ctx) -> Self {
+    NamedRoot
+  }
+
+  fn render(&self, _ctx: &mut lurq::app::ctx::Ctx) -> impl Into<lurq::node::Element> {
+    lurq::components::Column::new().child(lurq_js::Js::new("screen.tsx", "Screen"))
+  }
+}
