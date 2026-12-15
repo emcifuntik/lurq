@@ -1095,3 +1095,93 @@ Found while building it:
 
 Still open: the iOS build of QuickJS needs a Mac (§13).
 
+## 19. Everything of lurq from JS
+
+Built on `feat/js`, 2026-12-15 to 16. Ivan asked whether every component and building block is exported. The answer
+was no: stage 7's coverage counted only what was annotated. About 30 components of `lurq::ui` had no generator at
+all, nor did lurq's own building blocks or most of `Ctx`. Ivan, 2026-12-15: "Так, робимо".
+
+**Coverage that sees everything.**
+- A test now finds every element of `lurq::ui` in its sources (`impl From<X> for Element`) rather than among what is
+  annotated. 181 elements, all built by name. The one left out is `ToastAction`, which is a `Button` or a `Link`,
+  each built by its own name.
+- Every setter is read, or skipped with its reason.
+- A second test holds lurq's building blocks to the same, each found by its name.
+
+**Generic components.**
+- `DynKey` (a string, a number, a boolean or `null`) is the type a choice is told apart by.
+- `#[dynamic_component(T = DynKey)]` takes an impl's type parameters. `M::Value` is qualified by `M`'s bound.
+- `#[dynamic_setters(T = .., V = ..; ..)]` reads a block of setters apart from the constructor's, and
+  `#[dynamic_component(.., setters)]` takes them.
+- Each constructor is an element of its own: `Listbox`, `ListboxOptional`, `ListboxMultiple`.
+
+**Signals of any value.**
+- `DynSignal::Value(Signal<DynData>)` is a signal of data. A JS signal of a list, `null` or an object is mirrored as
+  one and read as the prop's type.
+- A signal of any `T` that converts both ways (`FromDyn + ToDyn`) mirrors a binding's.
+- `ToDyn` is now asked of every signal's type. Where one was missing, the coverage test said so: dates, months,
+  times, shortcuts, a dock's state as its text (`#[dynamic_builder(text)]`).
+
+**Tables.** Rows are `DynData`, and columns are `TableColumn<DynData>`, whose functions are given the row. The types
+of sorts, filters, layouts, ranges, groups, edits and labels convert, through `#[derive(DynStruct)]`: a struct as a
+map of its fields.
+
+**What a JS function gets and answers.**
+- A JS function is given an event or a value by its prop's type. A table's row is not an event: before this it was
+  answered with an event's flags, not with what the function returned.
+- A JSX element a function returns is read as one. Elements carry a mark on their prototype.
+- An answer without a default reads what `null` reads as (a check passed).
+- `Fn(X) -> X` puts a binding's props on each `X` lurq makes (`DynApply`), and a value that does not fit is told,
+  not lost.
+- `FnMut` is read as `Fn`. A Rust function is given to JS as a callback (a playback's `seek`).
+
+**Values of Rust's JS carries.** `DynValue::Native` holds them, and `ctx` makes them:
+- a scroll state, for `ScrollArea`, `Sheet`, `SelectionMarquee`, `ZoomScroll` and `BackToTop`;
+- a text input's controller;
+- a link fetcher;
+- a form and its fields;
+- a canvas's 2D context.
+
+**Building blocks.**
+- `Grid`, `Pager`, `Popup` and `Svg` are generated.
+- The blocks made of props (`X::mount(ctx, props, child)`) are read from their props' builder and declared with
+  `Element::component` (`component_with` for a slot's content): `Draggable`, `DragContainer`, `PullToRefresh`,
+  `SwipeRow`, `ZoomScroll`, `Markdown`, `ActivityIndicator`, `Form` and its inputs.
+- `<VirtualizedList>`, `<Offstage>`, `<Router>`/`<Outlet>` and `<Canvas>` are lurq_js's own elements.
+
+**`ctx`.**
+- A JS render runs with its lurq `Ctx` at hand. In create or in a render:
+  - `t`, `breakpoint`, `reducedMotion`, `safeArea`, `appearance`, `paletteColor`;
+  - `window()`, `openUrl`, `share`;
+  - `scrollIntoView`, `scrollToTop`, `historyBack`, `onClickOutside`.
+- `persistent(key, initial)` is a signal kept on the disk as JSON. Its save holds the storage.
+- `router(routes)` makes routes of JS components, with guards, layouts and a fallback. `navigator()` moves it, and
+  `routePath`, `routeParams` and `routeQuery` read where a component is.
+- `form(options)` takes defaults, a check of each field, `onSubmit` and `onInvalid`. `submit()` sends the values as
+  the inputs would, a flag by being there.
+- `query(name, args, fetch)` is cached in the app's `QueryClient`, one fetch for everyone. `JsQuery`'s `Send`
+  future asks the UI thread to call the function and waits for its promise. `queries().invalidate(name)` uses
+  lurq's new `QueryWhere`, and a JS host gives a `QueryClient` where the app gives none.
+- A mutation is `futureAction` with an invalidation. `ctx.store` is a JS signal of a value.
+
+**Features.**
+- `router`, `form` and `query` are on by default, as they are in lurq.
+- `markdown` and `storage` are not.
+- The typings and CI are written and run with `markdown` and `storage`.
+
+**Still skipped, with their reasons.**
+- A tokenizer (`CodeBlock`, `InlineCode`): `language` names one lurq knows.
+- `Fieldset.field`: a `<Field>` is placed in the fieldset.
+- `LinkPreview.fetcher`: the same as `sharedFetcher`, which JS gives.
+- `Pagination.page_size`: a select control built in Rust.
+- `Form.submit_action`: a Rust `FutureAction`; JS submits by `onSubmit` with its own async work.
+- What only the engine holds on a node.
+- `GpuViewport`: frames a Rust renderer draws into a GPU slot. JS places a Rust component that has one
+  (`Runtime::component`).
+
+**Found while building it.**
+- The building blocks of props were missing from lurq's list of intrinsics, though their coverage passed: the test
+  now asks each by its name.
+- `Option<T>` was typed as `T`. It is `T | null` (`DynType::Nullable`).
+- The answer probes were in the wrong order of autoref: a `String` answer went the no-default way.
+

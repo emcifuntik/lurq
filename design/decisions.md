@@ -11,6 +11,20 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-15
 
+### JavaScript: everything of lurq from JS
+
+- **Question.** Is every component and building block exported to JS? It was not: about 30 components of
+  `lurq::ui`, lurq's building blocks and most of `Ctx`.
+- **Decision (Ivan: "Так, робимо").** All of it in `feat/js`, before the merge.
+- **Defaults taken.**
+  - One element per Rust constructor (`ListboxOptional`, `ListboxMultiple`).
+  - A choice's key is `DynKey`.
+  - Rows of a table are data.
+  - `router`, `form` and `query` are on by default.
+  - A JS host gives a `QueryClient` where the app gives none.
+  - A few setters stay skipped, each with a reason and an alternative.
+- **State.** [js-bindings.md](js-bindings.md) §19.
+
 ### JavaScript: stage 8 built
 
 - **State.** Built on `feat/js` (PR 378), with nothing released between the stages ("ми не будемо шипити

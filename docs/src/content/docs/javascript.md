@@ -61,7 +61,12 @@ fn main() {
 | `compiler` (default) | TypeScript, TSX and JSX compiled by oxc as they load. Without it, only JavaScript and [bundles](#release-builds) load. Needs Rust 1.98. |
 | `app` (default) | `lurq_js::App`, a window whose content is a JS component. |
 | `image` (default) | Pictures decoded for `<Picture>`. |
-| `svg` | SVG pictures. |
+| `router` (default) | lurq's router: `ctx.router`, `<Router>`, `<Outlet>`, `ctx.navigator()`. |
+| `form` (default) | lurq's forms: `ctx.form`, `<Form>` and the inputs of its fields. |
+| `query` (default) | lurq's queries: `ctx.query`, cached and shared. |
+| `svg` | SVG pictures, `<Svg>`, and `<Canvas>`. |
+| `markdown` | `<Markdown>` and `<RichTextEditor>`. |
+| `storage` | `ctx.persistent`: values kept on the disk. |
 | `media` | `<VideoPlayer>`, `<Video>`, `<AudioPlayer>`. |
 | `fetch` | `fetch` in JS. Each request runs on a thread of its own, and its promise is settled on the UI thread. |
 | `tokio` | The app's async functions run on the Tokio runtime it gives (`Runtime::tokio`). |
@@ -130,7 +135,7 @@ nothing is registered there.
 ## Elements
 
 `"lurq"` exports every element lurq builds by name: lurq's own (`Column`, `Row`, `Text`, `Scroll`, `Input`…) and
-every component of the [design system](../design-system/) (`Button`, `Card`, `Select`, `DataTable`, `DatePicker`,
+every component of the [design system](../design-system/) (`Button`, `Card`, `Select`, `Table`, `DatePicker`,
 `Tabs`, `Toast`…). Their props are read from the components' own constructors and setters. Each is typed in
 `lurq.d.ts`, with its Rust docs.
 
@@ -148,6 +153,46 @@ handler that returns `{ preventDefault: true }` or `{ stopPropagation: true }` d
 
 A value a control is bound to can be a signal, which the control sets, or a value with its `onChange`.
 
+### Choices, lists and tables
+
+A component that tells choices apart by a value takes keys: strings, numbers, booleans or `null`. A form with
+several constructors in Rust is an element for each: `Listbox`, `ListboxOptional` and `ListboxMultiple`, the same for
+`Accordion`, `ToggleGroup`, `ChipGroup`, `TreeSelect`, `TreeView`, `Cascader`, `DocumentTabs`, `WindowTabs` and the
+pickers (`DateFieldOptional`, `TimePickerOptional`…). A signal of a list, of `null` or of an object binds such a
+control as a signal of a number or a string does.
+
+```tsx
+const tab = ctx.signal("list")
+const picked = ctx.signal(["pear"])
+<Tabs value={tab} tabs={[{ value: "list", label: "List" }, { value: "table", label: "Table" }]} />
+<ListboxMultiple values={picked} options={[{ value: "pear", label: "Pear" }, { value: 7, label: "Seven" }]} />
+<Table
+  columns={[
+    { id: "name", title: "Name", text: (row) => row.name },
+    { id: "count", title: "Count", cell: (row) => <Text>{`${row.count}`}</Text>, sortKey: (row) => row.count },
+  ]}
+  rows={fruit}
+/>
+```
+
+A table's rows are JS's objects, and its columns' functions are given each row.
+
+### Building blocks
+
+lurq's own blocks are elements too:
+
+- `Grid`, `Pager`, `Popup`, `Svg` (SVG source), `Draggable`, `DragContainer`, `PullToRefresh`, `SwipeRow`,
+  `ZoomScroll`, `Markdown`, `ActivityIndicator`;
+- `<VirtualizedList items item keyOf height>` mounts only the rows in view, each `item` a JS component given
+  `{ item, index }`;
+- `<Offstage component props active>` keeps a JS component mounted while it is hidden;
+- `<Canvas paint={(c) => …}>` is drawn through `c`, a 2D context as a browser's: `c.fillStyle = "#f60"`,
+  `c.fillRect(..)`, `c.arc(..)`, `c.fill()`, `c.fillText(..)`.
+
+A value of Rust's that JS carries without reading it is made by `ctx`: `ctx.scrollState()` for `<ScrollArea
+scrollState>` and `<BackToTop scroll>`, `ctx.textInputController()` for `<TokenInput controller>`, and
+`ctx.linkFetcher(async (url) => ({ title, description, image }))` for `<LinkPreview sharedFetcher>`.
+
 ### Pictures, videos and sounds
 
 ```tsx
@@ -161,6 +206,62 @@ import lake from "./lake.jpg"   // a file in the module folder
 
 A source is a path from the module folder, an imported file, a URL with its headers, or bytes. `Runtime::asset`
 gives a file built into the app under a name.
+
+## What the app is now
+
+`ctx` reads the app in create or in a render, and a render that reads it renders again when it changes:
+
+- `ctx.t(key, args)` gives the app's words;
+- `ctx.breakpoint()`, `ctx.reducedMotion()`, `ctx.safeArea()` and `ctx.appearance()` give the screen;
+- `ctx.paletteColor("primary")` gives a color of the theme;
+- `ctx.window()` gives the window: its title, closing and the clipboard;
+- `ctx.openUrl(url)`, `ctx.share({ url })`, `ctx.scrollIntoView(ref)`, `ctx.scrollToTop()` and `ctx.historyBack()`
+  ask things of it;
+- `ctx.onClickOutside(ref, f)`, asked in each render, is told a press outside `ref`;
+- `ctx.persistent(key, initial)` (feature `storage`) is a signal kept on the disk.
+
+### Routes
+
+```tsx
+const router = ctx.router([
+  { path: "/", component: Home },
+  { path: "/notes/:id", component: Note, guard: () => signedIn() || "/login" },
+  { path: "/settings", component: Settings, children: [{ path: "profile", component: Profile }] },
+  { fallback: true, component: NotFound },
+])
+return () => <Router router={router} />
+```
+
+A layout draws its child route at `<Outlet />`. `ctx.navigator()` pushes, replaces and goes back.
+`ctx.routeParams()`, `ctx.routePath()` and `ctx.routeQuery()` read where a component is.
+
+### Forms
+
+```tsx
+const form = ctx.form({
+  defaults: { name: "", agree: false },
+  validate: { name: (value) => (value ? null : "A name is needed") },
+  onSubmit: (values) => save(values),
+})
+<Form form={form}>
+  <FormTextInput control={form.text("name")} label="Name" />
+  <FormCheckboxInput control={form.flag("agree")} label="I agree" />
+  <FormPrimaryButton label="Send" submit />
+</Form>
+```
+
+`form.values()`, `errors()`, `isDirty()`, `submit()` and `reset()` are JS's too.
+
+### Queries
+
+```tsx
+const user = ctx.query("user", [id], async (id) => (await fetch(`/users/${id}`)).json())
+if (user.loading) return <Spinner />
+```
+
+A query is cached by its name and its arguments in the app's `QueryClient`. Every component that asks for it shares
+one fetch. `ctx.queries().invalidate("user")` fetches it again. A JS host gives a `QueryClient` where the app gives
+none.
 
 ## What the app gives JS
 
