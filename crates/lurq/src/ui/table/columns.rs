@@ -7,7 +7,7 @@ use std::sync::Arc;
 use super::{ColumnPin, ExportFormat, ExportScope, HostState, SortDirection, TableColumn, TrackWidth};
 
 /// Where one column of a data grid is, as a person arranged it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, lurq_macros::DynStruct)]
 pub struct ColumnPlace {
   /// The column's id.
   pub id: Arc<str>,
@@ -25,7 +25,8 @@ pub struct ColumnPlace {
 /// width and its pin. The grid tells the whole of it, every column in it, at each change, so the app that stores
 /// it gives the grid back what a person left; a column it does not name stays as the app gave it, after the
 /// others.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct ColumnLayout {
   pub columns: Vec<ColumnPlace>,
 }
@@ -258,7 +259,8 @@ impl HostState {
 ///   ..ColumnMenuLabels::default()
 /// };
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct ColumnMenuLabels {
   pub sort_ascending: String,
   pub sort_descending: String,

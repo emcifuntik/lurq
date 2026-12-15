@@ -160,6 +160,122 @@ pub fn dynamic_builder(args: TokenStream, input: TokenStream) -> TokenStream {
     .into()
 }
 
+/// `lurq::dynamic::FromDyn` and `ToDyn` for a struct of named fields: a binding gives it as a map of its fields by
+/// their names, and is told it as one. `#[dyn_struct(default)]`: a field left out is the struct's default's;
+/// `#[dyn_struct(to)]`: told only (a struct that borrows). For lurq itself; under its feature `dynamic`.
+#[doc(hidden)]
+#[proc_macro_derive(DynStruct, attributes(dyn_struct))]
+pub fn derive_dyn_struct(input: TokenStream) -> TokenStream {
+  let input = parse_macro_input!(input as DeriveInput);
+  let (mut default, mut to_only) = (false, false);
+  for attribute in &input.attrs {
+    if !attribute.path().is_ident("dyn_struct") {
+      continue;
+    }
+    let parsed = attribute.parse_nested_meta(|meta| {
+      if meta.path.is_ident("default") {
+        default = true;
+      } else if meta.path.is_ident("to") {
+        to_only = true;
+      } else {
+        return Err(meta.error("#[dyn_struct] takes default or to"));
+      }
+      Ok(())
+    });
+    if let Err(error) = parsed {
+      return error.into_compile_error().into();
+    }
+  }
+  let name = &input.ident;
+  let Data::Struct(data) = &input.data else {
+    return syn::Error::new(proc_macro2::Span::call_site(), "DynStruct is for a struct")
+      .into_compile_error()
+      .into();
+  };
+  let Fields::Named(fields) = &data.fields else {
+    return syn::Error::new(
+      proc_macro2::Span::call_site(),
+      "DynStruct is for a struct of named fields",
+    )
+    .into_compile_error()
+    .into();
+  };
+  let idents: Vec<&syn::Ident> = fields.named.iter().filter_map(|field| field.ident.as_ref()).collect();
+  let keys: Vec<String> = idents.iter().map(|ident| ident.to_string()).collect();
+  let tys: Vec<&syn::Type> = fields.named.iter().map(|field| &field.ty).collect();
+  let type_params: Vec<&syn::Ident> = input.generics.type_params().map(|param| &param.ident).collect();
+  let (_, ty_generics, _) = input.generics.split_for_impl();
+  let params = &input.generics.params;
+  let to_bounds = type_params
+    .iter()
+    .map(|param| quote::quote!(#param: crate::dynamic::ToDyn));
+  let to_impl = quote::quote! {
+    #[cfg(feature = "dynamic")]
+    impl<#params> crate::dynamic::ToDyn for #name #ty_generics where #(#to_bounds),* {
+      const TY: crate::dynamic::DynType =
+        crate::dynamic::DynType::Struct(&[#((#keys, <#tys as crate::dynamic::ToDyn>::TY)),*]);
+
+      fn to_dyn(&self) -> crate::dynamic::DynValue {
+        crate::dynamic::DynValue::map([#((#keys, crate::dynamic::ToDyn::to_dyn(&self.#idents))),*])
+      }
+    }
+  };
+  if to_only {
+    return to_impl.into();
+  }
+  let expected = format!("a map of {name}'s fields");
+  let from_bounds = type_params
+    .iter()
+    .map(|param| quote::quote!(#param: crate::dynamic::FromDyn));
+  let build = if default {
+    quote::quote! {
+      let mut made: Self = ::std::default::Default::default();
+      #(
+        if let ::std::option::Option::Some(value) = fields.take::<#tys>(#keys)? {
+          made.#idents = value;
+        }
+      )*
+    }
+  } else {
+    // A field of an `Option` left out is none.
+    let reads = idents.iter().zip(&keys).zip(&tys).map(|((ident, key), ty)| {
+      let optional =
+        matches!(ty, syn::Type::Path(path) if path.path.segments.last().is_some_and(|last| last.ident == "Option"));
+      if optional {
+        quote::quote!(#ident: fields.take::<#ty>(#key)?.flatten(),)
+      } else {
+        quote::quote! {
+          #ident: fields.take::<#ty>(#key)?.ok_or_else(|| crate::dynamic::DynError::Value {
+            modifier: #key.to_owned(),
+            expected: ::std::format!("a value ({} needs it)", ::std::stringify!(#name)),
+            got: "nothing".to_owned(),
+          })?,
+        }
+      }
+    });
+    quote::quote! {
+      let made = Self { #(#reads)* };
+    }
+  };
+  quote::quote! {
+    #to_impl
+
+    #[cfg(feature = "dynamic")]
+    impl<#params> crate::dynamic::FromDyn for #name #ty_generics where #(#from_bounds),* {
+      const TY: crate::dynamic::DynType =
+        crate::dynamic::DynType::Struct(&[#((#keys, <#tys as crate::dynamic::FromDyn>::TY)),*]);
+
+      fn from_dyn(arg: crate::dynamic::Arg) -> ::std::result::Result<Self, crate::dynamic::DynError> {
+        let mut fields = crate::dynamic::Fields::of(arg, #expected)?;
+        #build
+        fields.done()?;
+        ::std::result::Result::Ok(made)
+      }
+    }
+  }
+  .into()
+}
+
 /// `lurq::dynamic::FromDyn` for an enum: a binding gives a variant without fields by its name in snake case
 /// (`InAHurry` is `in_a_hurry`). For lurq itself; under its feature `dynamic`.
 #[doc(hidden)]

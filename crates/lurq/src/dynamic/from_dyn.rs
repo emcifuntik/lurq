@@ -109,6 +109,83 @@ impl<T: FromDyn> FromDyn for Vec<T> {
   }
 }
 
+/// Any data: a table's row, a value a signal holds.
+impl FromDyn for super::DynData {
+  const TY: DynType = DynType::Data;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let error = arg.error("data: no function, element or signal in it");
+    super::DynData::of(arg.value()).ok_or(error)
+  }
+}
+
+/// How two rows compare: a number below 0, 0 or above 0, as a comparing function answers; nothing is equal.
+impl FromDyn for std::cmp::Ordering {
+  const TY: DynType = DynType::Number;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let error = arg.error("a number below 0, 0 or above 0");
+    match arg.into_value() {
+      DynValue::Null => Ok(std::cmp::Ordering::Equal),
+      DynValue::Number(number) if !number.is_nan() => Ok(number.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)),
+      _ => Err(error),
+    }
+  }
+}
+
+/// How a cell is edited: a map of one of `text`, `number`, `checkbox` (each a function of the row) or `choice`
+/// (`[choices, function of the row answering the place of its choice]`).
+impl FromDyn for crate::ui::CellEditor<super::DynData> {
+  const TY: DynType = DynType::Struct(&[
+    ("text", DynType::Handler(super::EventKind::Values(&[DynType::Data]))),
+    ("number", DynType::Handler(super::EventKind::Values(&[DynType::Data]))),
+    ("checkbox", DynType::Handler(super::EventKind::Values(&[DynType::Data]))),
+    (
+      "choice",
+      DynType::Args(&[
+        DynType::Strings,
+        DynType::Handler(super::EventKind::Values(&[DynType::Data])),
+      ]),
+    ),
+  ]);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    use super::DynData;
+    let error = arg.error("a map of one of text, number, checkbox or choice");
+    let DynValue::Map(entries) = arg.into_value() else {
+      return Err(error);
+    };
+    let mut entries = entries.into_iter();
+    let (Some((kind, value)), None) = (entries.next(), entries.next()) else {
+      return Err(error);
+    };
+    let call = |callback: &super::DynCallback, row: &DynData| callback.call(row.value());
+    match (&*kind, value) {
+      ("text", DynValue::Callback(callback)) => Ok(Self::text(move |row| {
+        String::from_dyn(Arg::new("text", call(&callback, row))).unwrap_or_default()
+      })),
+      ("number", DynValue::Callback(callback)) => Ok(Self::number(move |row| {
+        f64::from_dyn(Arg::new("number", call(&callback, row))).unwrap_or_default()
+      })),
+      ("checkbox", DynValue::Callback(callback)) => Ok(Self::checkbox(move |row| {
+        bool::from_dyn(Arg::new("checkbox", call(&callback, row))).unwrap_or_default()
+      })),
+      ("choice", DynValue::Array(parts)) => {
+        let mut parts = parts.into_iter();
+        let (Some(choices), Some(DynValue::Callback(callback)), None) = (parts.next(), parts.next(), parts.next())
+        else {
+          return Err(error);
+        };
+        let choices = Vec::<Arc<str>>::from_dyn(Arg::new("choice", choices))?;
+        Ok(Self::choice(choices, move |row| {
+          usize::from_dyn(Arg::new("choice", call(&callback, row))).unwrap_or_default()
+        }))
+      }
+      _ => Err(error),
+    }
+  }
+}
+
 /// A list, shared.
 impl<T: FromDyn> FromDyn for Arc<[T]> {
   const TY: DynType = DynType::List(&T::TY);

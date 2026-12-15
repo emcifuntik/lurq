@@ -260,3 +260,65 @@ mod tests {
     );
   }
 }
+
+/// Words a binding gives: one string for every number (`"{count} chosen"`), or a map of `one`, `two`, `few`, `many`
+/// and `other`, a form left out being `other`'s.
+#[cfg(feature = "dynamic")]
+mod dynamic {
+  use std::sync::Arc;
+
+  use super::Plural;
+  use crate::dynamic::{Arg, DynError, DynType, DynValue, Fields, FromDyn, ToDyn};
+
+  const FORMS: DynType = DynType::Struct(&[
+    ("one", DynType::String),
+    ("two", DynType::String),
+    ("few", DynType::String),
+    ("many", DynType::String),
+    ("other", DynType::String),
+  ]);
+
+  impl FromDyn for Plural {
+    const TY: DynType = FORMS;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      if let DynValue::String(text) = arg.value() {
+        let text = text.clone();
+        return Ok(Plural {
+          one: text.clone(),
+          two: text.clone(),
+          few: text.clone(),
+          many: text.clone(),
+          other: text,
+        });
+      }
+      let mut fields = Fields::of(arg, "a string, or a map of one, two, few, many and other")?;
+      let other: Arc<str> = fields.take::<Arc<str>>("other")?.unwrap_or_else(|| Arc::from(""));
+      let mut form =
+        |name| -> Result<Arc<str>, DynError> { Ok(fields.take::<Arc<str>>(name)?.unwrap_or_else(|| other.clone())) };
+      let (one, two, few, many) = (form("one")?, form("two")?, form("few")?, form("many")?);
+      fields.done()?;
+      Ok(Plural {
+        one,
+        two,
+        few,
+        many,
+        other,
+      })
+    }
+  }
+
+  impl ToDyn for Plural {
+    const TY: DynType = FORMS;
+
+    fn to_dyn(&self) -> DynValue {
+      DynValue::map([
+        ("one", DynValue::String(self.one.clone())),
+        ("two", DynValue::String(self.two.clone())),
+        ("few", DynValue::String(self.few.clone())),
+        ("many", DynValue::String(self.many.clone())),
+        ("other", DynValue::String(self.other.clone())),
+      ])
+    }
+  }
+}

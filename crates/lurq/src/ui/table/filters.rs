@@ -123,7 +123,6 @@ pub struct TableFilters {
 
 impl crate::app::component::DevtoolsInspectable for TableFilters {}
 
-#[lurq_macros::dynamic_builder]
 impl TableFilters {
   pub fn new() -> Self {
     Self::default()
@@ -186,7 +185,8 @@ impl TableFilters {
 /// What a grid over rows the app gives on demand asks for its rows by: their sort, the columns' filters and the
 /// search, which the app applies. The grid tells it each time a person changes one. Its text form and its storage
 /// are a column layout's.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct GridQuery {
   pub sort: Vec<super::TableSort>,
   pub filters: TableFilters,
@@ -327,5 +327,132 @@ mod tests {
       Test::new(&number, None, &ColumnFilter::contains("1")).is_none(),
       "a filter of another kind tests nothing"
     );
+  }
+}
+
+/// A column's filter, as a binding gives it: a map of one of `text` (`{ how, text }`), `number`
+/// (`{ at_least, at_most }`), `date` (`{ from, to }`), `set` (a list of values) or `bool`.
+#[cfg(feature = "dynamic")]
+mod dynamic {
+  use std::sync::Arc;
+
+  use super::{ColumnFilter, TableFilters, TextMatch};
+  use crate::{
+    core::Date,
+    dynamic::{Arg, DynError, DynType, DynValue, Fields, FromDyn, ToDyn},
+  };
+
+  const FILTER: DynType = DynType::Struct(&[
+    (
+      "text",
+      DynType::Struct(&[("how", <TextMatch as FromDyn>::TY), ("text", DynType::String)]),
+    ),
+    (
+      "number",
+      DynType::Struct(&[("at_least", DynType::Number), ("at_most", DynType::Number)]),
+    ),
+    (
+      "date",
+      DynType::Struct(&[("from", DynType::String), ("to", DynType::String)]),
+    ),
+    ("set", DynType::List(&DynType::String)),
+    ("bool", DynType::Bool),
+  ]);
+
+  impl FromDyn for ColumnFilter {
+    const TY: DynType = FILTER;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      let error = arg.error("a map of one of text, number, date, set or bool");
+      let DynValue::Map(mut entries) = arg.into_value() else {
+        return Err(error);
+      };
+      if entries.len() != 1 {
+        return Err(error);
+      }
+      let (kind, value) = entries.remove(0);
+      let part = |value: DynValue| Fields::of(Arg::new("filter", value), "the filter's fields");
+      Ok(match &*kind {
+        "text" => {
+          let mut fields = part(value)?;
+          let how = fields.take::<TextMatch>("how")?.unwrap_or_default();
+          let text = fields.take::<String>("text")?.unwrap_or_default();
+          fields.done()?;
+          ColumnFilter::Text { how, text }
+        }
+        "number" => {
+          let mut fields = part(value)?;
+          let at_least = fields.take::<f64>("at_least")?;
+          let at_most = fields.take::<f64>("at_most")?;
+          fields.done()?;
+          ColumnFilter::Number { at_least, at_most }
+        }
+        "date" => {
+          let mut fields = part(value)?;
+          let from = fields.take::<Date>("from")?;
+          let to = fields.take::<Date>("to")?;
+          fields.done()?;
+          ColumnFilter::Date { from, to }
+        }
+        "set" => ColumnFilter::Set(Vec::<String>::from_dyn(Arg::new("set", value))?),
+        "bool" => ColumnFilter::Bool(bool::from_dyn(Arg::new("bool", value))?),
+        _ => return Err(error),
+      })
+    }
+  }
+
+  impl ToDyn for ColumnFilter {
+    const TY: DynType = FILTER;
+
+    fn to_dyn(&self) -> DynValue {
+      let (kind, value) = match self {
+        ColumnFilter::Text { how, text } => ("text", DynValue::map([("how", how.to_dyn()), ("text", text.to_dyn())])),
+        ColumnFilter::Number { at_least, at_most } => (
+          "number",
+          DynValue::map([("at_least", at_least.to_dyn()), ("at_most", at_most.to_dyn())]),
+        ),
+        ColumnFilter::Date { from, to } => ("date", DynValue::map([("from", from.to_dyn()), ("to", to.to_dyn())])),
+        ColumnFilter::Set(values) => ("set", values.to_dyn()),
+        ColumnFilter::Bool(value) => ("bool", value.to_dyn()),
+      };
+      DynValue::map([(kind, value)])
+    }
+  }
+
+  /// The filters of a table: a map of each filtered column's id to its filter.
+  impl FromDyn for TableFilters {
+    const TY: DynType = DynType::Struct(&[]);
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      let error = arg.error("a map of each column's id to its filter");
+      match arg.into_value() {
+        DynValue::Null => Ok(TableFilters::default()),
+        DynValue::Map(entries) => {
+          let mut filters = Vec::with_capacity(entries.len());
+          for (column, value) in entries {
+            filters.push((
+              column.clone(),
+              ColumnFilter::from_dyn(Arg::new(column.to_string(), value))?,
+            ));
+          }
+          Ok(TableFilters { filters })
+        }
+        _ => Err(error),
+      }
+    }
+  }
+
+  impl ToDyn for TableFilters {
+    const TY: DynType = DynType::Struct(&[]);
+
+    fn to_dyn(&self) -> DynValue {
+      DynValue::Map(
+        self
+          .filters
+          .iter()
+          .map(|(column, filter): &(Arc<str>, ColumnFilter)| (column.clone(), filter.to_dyn()))
+          .collect(),
+      )
+    }
   }
 }

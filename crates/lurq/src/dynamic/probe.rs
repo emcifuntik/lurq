@@ -176,6 +176,49 @@ impl<R: FromDyn> AnswersOrNothing<R> for &Probe<R> {
   }
 }
 
+/// Puts the props a binding gave on each `X` lurq makes: `impl Fn(X) -> X`.
+pub trait Applies<X> {
+  fn applies(&self) -> Option<DynType>;
+  fn with(&self, arg: Arg) -> Result<std::sync::Arc<dyn Fn(X) -> X + Send + Sync>, super::DynError>;
+}
+
+impl<X: super::DynApply + 'static> Applies<X> for Probe<X> {
+  fn applies(&self) -> Option<DynType> {
+    Some(DynType::Props(super::PropsOf {
+      name: X::NAME,
+      props: X::dynamic_props,
+    }))
+  }
+
+  fn with(&self, arg: Arg) -> Result<std::sync::Arc<dyn Fn(X) -> X + Send + Sync>, super::DynError> {
+    let error = arg.error(&format!("a map of {}'s props", X::NAME));
+    let DynValue::Map(entries) = arg.into_value() else {
+      return Err(error);
+    };
+    let entries: Vec<(std::sync::Arc<str>, super::DynData)> = entries
+      .into_iter()
+      .map(|(key, value)| Some((key, super::DynData::of(&value)?)))
+      .collect::<Option<_>>()
+      .ok_or(error)?;
+    Ok(std::sync::Arc::new(move |given: X| {
+      let mut props = super::DynProps::new(entries.iter().map(|(key, value)| (key.clone(), value.value())));
+      X::dynamic_apply(given, &mut props)
+    }))
+  }
+}
+
+pub trait AppliesNot<X> {
+  fn applies(&self) -> Option<DynType> {
+    None
+  }
+
+  fn with(&self, _: Arg) -> Result<std::sync::Arc<dyn Fn(X) -> X + Send + Sync>, super::DynError> {
+    unreachable!("props are put only on a value that takes them")
+  }
+}
+
+impl<X> AppliesNot<X> for &Probe<X> {}
+
 pub trait AnswersNot<R> {
   fn answers(&self) -> bool {
     false
@@ -187,6 +230,14 @@ pub trait AnswersNot<R> {
 }
 
 impl<R> AnswersNot<R> for &&Probe<R> {}
+
+impl<T: ToDyn> ToDyn for std::sync::Arc<[T]> {
+  const TY: DynType = DynType::List(&T::TY);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::Array(self.iter().map(ToDyn::to_dyn).collect())
+  }
+}
 
 impl<T: ToDyn> ToDyn for [T] {
   const TY: DynType = DynType::List(&T::TY);
@@ -334,6 +385,15 @@ impl ToDyn for crate::app::events::ClipboardImage {
         ))),
       ),
     ])
+  }
+}
+
+/// Data as it was given.
+impl ToDyn for super::DynData {
+  const TY: DynType = DynType::Data;
+
+  fn to_dyn(&self) -> DynValue {
+    self.value()
   }
 }
 

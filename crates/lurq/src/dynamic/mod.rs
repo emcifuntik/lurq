@@ -24,11 +24,27 @@ mod value;
 use std::{fmt, sync::Arc};
 
 pub use clock::{arm, thread_frame, thread_timeout, timer_now};
+#[doc(hidden)]
+pub(crate) use from_dyn::Fields;
 pub use from_dyn::FromDyn;
 pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
 pub use key::{DynKey, OrderedNumber};
 pub use modifiers::modifiers;
 pub use probe::ToDyn;
+
+/// A value a binding's props are put on (`find_bar_with`): generated with a component's or a builder's table.
+#[doc(hidden)]
+pub trait DynApply: Sized {
+  const NAME: &'static str;
+  fn dynamic_props() -> &'static [Property];
+  fn dynamic_apply(component: Self, props: &mut DynProps) -> Self;
+}
+
+/// Tells a value a binding gave that does not fit where nothing can answer back: a log's warning.
+#[doc(hidden)]
+pub fn told_wrong(why: &DynError) {
+  tracing::warn!(target: "lurq::dynamic", "{why}");
+}
 pub use value::{Arg, Bound};
 
 use crate::{
@@ -340,6 +356,8 @@ pub enum DynType {
   Enum(&'static [&'static str]),
   /// A key a choice is told apart by: a string, a number, a boolean or nothing ([`DynKey`]).
   Key,
+  /// Any data, as the binding gives it: a table's row ([`DynData`]).
+  Data,
   /// A value of the kind, or a signal of it the control is bound to.
   Value(ValueKind),
   /// A signal of a value of this type, shared; or a value, which a signal of the component's own starts at.

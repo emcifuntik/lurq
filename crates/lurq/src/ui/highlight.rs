@@ -512,7 +512,8 @@ impl Themed for Highlight {
 }
 
 /// How a search matches its query: a find bar's options.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct FindOptions {
   /// The case of the query's letters counts: "The" does not match "the".
   pub match_case: bool,

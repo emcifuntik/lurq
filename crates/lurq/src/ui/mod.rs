@@ -776,6 +776,8 @@ inspectable!(
 #[cfg(feature = "dynamic")]
 pub(crate) fn dynamic_intrinsics() -> Vec<crate::dynamic::Intrinsic> {
   [
+    <Table<crate::dynamic::DynData, usize>>::dynamic_intrinsic(),
+    <DataGrid<crate::dynamic::DynData, usize>>::dynamic_intrinsic(),
     <Calendar<crate::core::Date>>::dynamic_intrinsic(),
     <DateField<crate::core::Date>>::dynamic_intrinsic(),
     <DateField<Option<crate::core::Date>>>::dynamic_intrinsic(),
@@ -1004,6 +1006,18 @@ pub(crate) fn dynamic_intrinsics() -> Vec<crate::dynamic::Intrinsic> {
 #[cfg(feature = "dynamic")]
 pub fn dynamic_coverage() -> Vec<(&'static str, bool, Vec<&'static str>, Vec<(&'static str, &'static str)>)> {
   [
+    (
+      "Table",
+      <Table<crate::dynamic::DynData, usize>>::dynamic_intrinsic().is_some(),
+      <Table<crate::dynamic::DynData, usize>>::dynamic_left_out(),
+      <Table<crate::dynamic::DynData, usize>>::dynamic_skipped(),
+    ),
+    (
+      "DataGrid",
+      <DataGrid<crate::dynamic::DynData, usize>>::dynamic_intrinsic().is_some(),
+      <DataGrid<crate::dynamic::DynData, usize>>::dynamic_left_out(),
+      <DataGrid<crate::dynamic::DynData, usize>>::dynamic_skipped(),
+    ),
     (
       "Calendar",
       <Calendar<crate::core::Date>>::dynamic_intrinsic().is_some(),

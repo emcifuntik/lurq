@@ -42,7 +42,8 @@ impl SummaryKind {
 
 /// The words of a data grid's summary rows, each the app says otherwise: the app's locale's
 /// ([`Locale::data`](crate::core::Locale::data)) unless told.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct SummaryLabels {
   pub sum: String,
   pub average: String,

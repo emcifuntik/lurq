@@ -16,14 +16,13 @@ use crate::{
 /// A group of rows: the values of the columns grouped by, from the first to the group's own. The rows whose
 /// status is "Failed" are `["Failed"]`; grouped by the status and then the owner, those of Ada among them are
 /// `["Failed", "Ada"]`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, lurq_macros::DynStruct)]
 pub struct GroupKey {
   pub values: Vec<String>,
 }
 
 impl crate::app::component::DevtoolsInspectable for GroupKey {}
 
-#[lurq_macros::dynamic_builder]
 impl GroupKey {
   pub fn new<S: AsRef<str>>(values: impl IntoIterator<Item = S>) -> Self {
     Self {

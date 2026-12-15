@@ -78,7 +78,8 @@ pub enum ExportScope {
 }
 
 /// A grid's rows written out from its menu: what is told to [`DataGrid::on_export`](crate::ui::DataGrid::on_export).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(to)]
 pub struct GridExport {
   pub format: ExportFormat,
   pub scope: ExportScope,
@@ -98,7 +99,8 @@ pub struct GridExport {
 ///   ..ExportLabels::default()
 /// };
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct ExportLabels {
   /// The menu of the export, in a column's menu.
   pub export: String,
@@ -195,7 +197,8 @@ pub fn to_tsv<'a, R: 'a>(columns: &[TableColumn<R>], rows: impl IntoIterator<Ite
 ///   ..GridBarLabels::default()
 /// };
 /// ```
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct GridBarLabels {
   /// The bar's name to what reads the tree.
   pub bar: String,

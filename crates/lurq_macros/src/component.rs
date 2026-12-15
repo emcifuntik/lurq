@@ -31,6 +31,8 @@ enum Param {
   Str,
   /// `impl FnOnce(S) -> S`: an `S`, given back.
   Answer(Type),
+  /// `impl Fn(X) -> X`: props a binding gives, put on each `X` lurq makes (`find_bar_with`).
+  With(Type),
   /// `impl IntoXxxHandler`.
   Handler(syn::Ident),
   /// `impl Fn(A, ..) [-> R]`: a function of the binding's, called with the arguments.
@@ -165,6 +167,15 @@ fn param_of(ty: &Type) -> Option<Param> {
             };
             return (quote!(#input).to_string() == quote!(#output).to_string()).then(|| Param::Answer(input.clone()));
           }
+          ("Fn", PathArguments::Parenthesized(arguments))
+            if arguments.inputs.len() == 1
+              && matches!(&arguments.output, ReturnType::Type(_, output) if quote!(#output).to_string() == {
+                let input = &arguments.inputs[0];
+                quote!(#input).to_string()
+              }) =>
+          {
+            return Some(Param::With(arguments.inputs[0].clone()));
+          }
           ("Fn", PathArguments::Parenthesized(arguments)) => {
             return Some(Param::Callback {
               args: arguments.inputs.iter().cloned().collect(),
@@ -222,19 +233,19 @@ fn read(param: &Param, arg: &syn::Ident, value: &syn::Ident, prop: &str) -> (Tok
         .clone()
         .unwrap_or_else(|| syn::parse_quote!(::std::sync::Arc<str>));
       let lend_a = if first.is_none() {
-        quote!(firsts.iter().map(|text| &**text))
+        quote!(#value.0.iter().map(|text| &**text))
       } else {
-        quote!(firsts.into_iter())
+        quote!(#value.0.into_iter())
       };
       let lend_b = if second.is_none() {
-        quote!(seconds.iter().map(|text| &**text))
+        quote!(#value.1.iter().map(|text| &**text))
       } else {
-        quote!(seconds.into_iter())
+        quote!(#value.1.into_iter())
       };
       (
         quote!((&crate::dynamic::probe::Probe::<::std::vec::Vec<(#a, #b)>>::new()).ty()),
         quote! {
-          let (firsts, seconds): (::std::vec::Vec<#a>, ::std::vec::Vec<#b>) =
+          let #value: (::std::vec::Vec<#a>, ::std::vec::Vec<#b>) =
             (&crate::dynamic::probe::Probe::<::std::vec::Vec<(#a, #b)>>::new()).read(#arg)?.into_iter().unzip();
         },
         quote!(#lend_a.zip(#lend_b)),
@@ -254,6 +265,11 @@ fn read(param: &Param, arg: &syn::Ident, value: &syn::Ident, prop: &str) -> (Tok
         };
       },
       quote!(#value),
+    ),
+    Param::With(ty) => (
+      quote!((&crate::dynamic::probe::Probe::<#ty>::new()).applies()),
+      quote!(let #value = (&crate::dynamic::probe::Probe::<#ty>::new()).with(#arg)?;),
+      quote!(move |given: #ty| (#value)(given)),
     ),
     Param::Handler(handler) => (
       quote!(::std::option::Option::Some(crate::dynamic::handlers::types::#handler)),
@@ -839,6 +855,7 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
   let skipped_names: Vec<&String> = skipped.iter().map(|(name, _)| name).collect();
   let skipped_whys: Vec<&String> = skipped.iter().map(|(_, why)| why).collect();
   let mut applies = Vec::new();
+  let mut lenient_applies: Vec<TokenStream> = Vec::new();
   let mut left_out = Vec::new();
   for setter in &setters {
     // A setter of a name `new` takes is that prop: `new` gives it.
@@ -888,6 +905,42 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
         }
       }},
     };
+    let values: Vec<syn::Ident> = (0..count).map(|index| format_ident!("value{index}")).collect();
+    let lenient = match count {
+      0 => quote! {
+        match arg.bool() {
+          ::std::result::Result::Ok(true) => component = component.#method(),
+          ::std::result::Result::Ok(false) => {}
+          ::std::result::Result::Err(why) => crate::dynamic::told_wrong(&why),
+        }
+      },
+      _ => {
+        let parts = if count > 1 {
+          quote!(let mut parts = arg.parts(#count)?.into_iter();)
+        } else {
+          quote!()
+        };
+        quote! {
+          let read = (move || -> ::std::result::Result<_, crate::dynamic::DynError> {
+            #parts
+            #(#body)*
+            ::std::result::Result::Ok((#(#values,)*))
+          })();
+          match read {
+            ::std::result::Result::Ok((#(#values,)*)) => component = component.#method(#(#setter_passes),*),
+            ::std::result::Result::Err(why) => crate::dynamic::told_wrong(&why),
+          }
+        }
+      }
+    };
+    lenient_applies.push(quote! {
+      #(#cfgs)*
+      if (#ty).is_some() {
+        if let ::std::option::Option::Some(arg) = props.take(#prop) {
+          #lenient
+        }
+      }
+    });
     let apply = match count {
       0 => quote! {
         if arg.bool()? {
@@ -964,7 +1017,7 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
         /// The setters of this block a binding cannot give yet.
         #[doc(hidden)]
         pub(crate) fn dynamic_setters_left_out() -> ::std::vec::Vec<&'static str> {
-          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _, Applies as _, AppliesNot as _};
           let mut left: ::std::vec::Vec<&'static str> = ::std::vec![#(#unread),*];
           #(#left_out)*
           left
@@ -972,7 +1025,7 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
 
         #[doc(hidden)]
         pub(crate) fn dynamic_setter_props() -> &'static [crate::dynamic::Property] {
-          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _, Applies as _, AppliesNot as _};
           static TABLE: ::std::sync::OnceLock<::std::vec::Vec<crate::dynamic::Property>> = ::std::sync::OnceLock::new();
           TABLE.get_or_init(|| {
             let mut table = ::std::vec::Vec::new();
@@ -987,9 +1040,20 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
           mut component: Self,
           props: &mut crate::dynamic::DynProps,
         ) -> ::std::result::Result<Self, crate::dynamic::DynError> {
-          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _, Applies as _, AppliesNot as _};
           #(#applies)*
           Ok(component)
+        }
+
+        /// Each setter of this block a binding gave, a value that does not fit told and left out.
+        #[doc(hidden)]
+        pub(crate) fn dynamic_apply_setters_leniently(
+          mut component: Self,
+          props: &mut crate::dynamic::DynProps,
+        ) -> Self {
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _, Applies as _, AppliesNot as _};
+          #(#lenient_applies)*
+          component
         }
 
         #[doc(hidden)]
@@ -1030,6 +1094,11 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
     )
   } else {
     (quote!(), quote!(), quote!(), quote!())
+  };
+  let setters_lenient = if with_setters {
+    quote!(component = Self::dynamic_apply_setters_leniently(component, props);)
+  } else {
+    quote!()
   };
   // A value whose `new` takes one text: the text alone stands for it (`"Home"` for `{ label: "Home" }`).
   let shorthand = match needed.as_slice() {
@@ -1076,7 +1145,7 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
         /// `None` where its `new` takes what lurq cannot read from a binding.
         #[doc(hidden)]
         pub(crate) fn dynamic_intrinsic() -> ::std::option::Option<crate::dynamic::Intrinsic> {
-          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _, Applies as _, AppliesNot as _};
           let needed: ::std::vec::Vec<::std::option::Option<crate::dynamic::DynType>> = ::std::vec![#(#needed_tys),*];
           if !needed.iter().all(::std::option::Option::is_some) {
             return ::std::option::Option::None;
@@ -1121,7 +1190,7 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
       /// The setters a binding cannot give yet: their types have no conversion.
       #[doc(hidden)]
       pub(crate) fn dynamic_left_out() -> ::std::vec::Vec<&'static str> {
-        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
+        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _, Applies as _, AppliesNot as _};
         let mut left: ::std::vec::Vec<&'static str> = ::std::vec![#(#unread),*];
         #(#left_out)*
         #setters_left_out
@@ -1129,7 +1198,7 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
       }
 
       pub(crate) fn dynamic_props() -> &'static [crate::dynamic::Property] {
-        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
+        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _, Applies as _, AppliesNot as _};
         static TABLE: ::std::sync::OnceLock<::std::vec::Vec<crate::dynamic::Property>> = ::std::sync::OnceLock::new();
         TABLE.get_or_init(|| {
           let mut table = ::std::vec::Vec::new();
@@ -1143,12 +1212,30 @@ fn expand_inner(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result
       pub(crate) fn dynamic_make(
         props: &mut crate::dynamic::DynProps,
       ) -> ::std::result::Result<Self, crate::dynamic::DynError> {
-        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _};
+        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _, Applies as _, AppliesNot as _};
         #(#reads)*
         let mut component = Self::#constructor_ident(#(#passes),*);
         #(#applies)*
         #setters_apply
         Ok(component)
+      }
+    }
+
+    #[cfg(feature = "dynamic")]
+    #[allow(clippy::all, unused_imports, unused_mut, unused_variables, unreachable_code)]
+    impl crate::dynamic::DynApply for #self_ty {
+      const NAME: &'static str = #type_label;
+
+      fn dynamic_props() -> &'static [crate::dynamic::Property] {
+        Self::dynamic_props()
+      }
+
+      /// Each setter a binding gave, a value that does not fit told and left out.
+      fn dynamic_apply(mut component: Self, props: &mut crate::dynamic::DynProps) -> Self {
+        use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersOrNothing as _, AnswersNot as _, Applies as _, AppliesNot as _};
+        #(#lenient_applies)*
+        #setters_lenient
+        component
       }
     }
 

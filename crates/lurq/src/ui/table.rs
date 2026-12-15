@@ -265,7 +265,7 @@ pub enum SortDirection {
 
 /// A column the rows of a table are sorted by, and which way. The rows are sorted by a list of them: by the first,
 /// rows equal in it by the second, and so on.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, lurq_macros::DynStruct)]
 pub struct TableSort {
   /// The id of the column.
   pub column: Arc<str>,
@@ -487,6 +487,7 @@ impl<R> Clone for TableColumn<R> {
   }
 }
 
+#[lurq_macros::dynamic_builder(R = crate::dynamic::DynData, O = crate::dynamic::DynKey)]
 impl<R: 'static> TableColumn<R> {
   /// A column of `id`, under the header `title`, that takes a share of the room the others leave, and whose
   /// cells are empty until it is told what to build them from.
@@ -767,7 +768,8 @@ type SlotsLink = (
 
 /// What the footer's count of a table says it of: how many rows it shows, how many there are, and how many are
 /// selected where it selects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, lurq_macros::DynStruct)]
+#[dyn_struct(to)]
 pub struct TableCount {
   /// The rows shown: those its filters let through, every row where it has none.
   pub shown: usize,
@@ -815,7 +817,8 @@ struct Words {
 }
 
 /// The words of a grid over rows the app gives on demand: what a row whose range failed says, and its button.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, lurq_macros::DynStruct)]
+#[dyn_struct(default)]
 pub struct SourceLabels {
   pub failed: String,
   pub retry: String,
@@ -1090,6 +1093,7 @@ impl<R, K: Clone> Clone for Table<R, K> {
   }
 }
 
+#[lurq_macros::dynamic_component(R = crate::dynamic::DynData, setters)]
 impl<R: Send + Sync + 'static> Table<R, usize> {
   /// A table of `rows` in `columns`, each row told apart by where it is until the app gives it a key
   /// ([`Table::row_key`]): none selected, and sorted by nothing.
@@ -1270,6 +1274,7 @@ impl<R: Send + Sync + 'static> Table<R, usize> {
   }
 }
 
+#[lurq_macros::dynamic_setters(R = crate::dynamic::DynData, K = usize)]
 impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Table<R, K> {
   /// What the rows are sorted by: the signal's list of columns, the first first, which a press of a sortable
   /// header sets to that column alone (ascending, descending, then none) and a press with Shift adds the column
@@ -5114,7 +5119,8 @@ pub enum CellValue {
 
 /// An edit a person committed in a cell: which row (its key), which column (its id), and the new value. The app
 /// that takes it changes its rows, and the grid shows them at the next render.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, lurq_macros::DynStruct)]
+#[dyn_struct(to)]
 pub struct CellEdit<'a, K> {
   pub row: &'a K,
   pub column: &'a str,
