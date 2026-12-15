@@ -295,6 +295,7 @@ impl Pagination {
   /// pagination is then as wide as what holds it, with the select at one end
   /// and the pages at the other. The select is the app's, bound to its own
   /// signal; the pagination sizes its trigger.
+  #[dynamic(skip = "a select control built in Rust")]
   pub fn page_size(mut self, label: &str, select: impl Into<AnySelect>) -> Self {
     self.page_size = Some((Arc::from(label), Arc::new(Mutex::new(Some(select.into())))));
     self

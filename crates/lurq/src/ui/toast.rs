@@ -196,7 +196,6 @@ pub enum ToastAction {
   Link(Link),
 }
 
-#[lurq_macros::dynamic_component]
 impl ToastAction {
   /// The action with `press` called on a press of it too.
   fn also(self, press: impl Fn() + Send + Sync + 'static) -> Self {

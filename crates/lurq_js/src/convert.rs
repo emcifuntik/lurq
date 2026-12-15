@@ -52,6 +52,11 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
   if value.is_null() || value.is_undefined() {
     return Ok(DynValue::Null);
   }
+  // A signal's prop given a value: the value, read as the signal's.
+  let ty = match ty {
+    Some(DynType::Signal(inner)) => Some(*inner),
+    other => other,
+  };
   if matches!(ty, Some(DynType::Source)) {
     return source(engine, value).map(DynValue::Source);
   }

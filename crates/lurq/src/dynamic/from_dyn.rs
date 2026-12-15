@@ -657,8 +657,6 @@ mod ui_types {
       ctx::{CollisionStrategy, Placement},
       theme::{ControlSize, Density, IconSize, MotionDuration},
     },
-    core::Signal,
-    dynamic::{DynSignal, ValueKind},
     ui::{IconChoice, Length, TransitionDuration},
   };
 
@@ -742,25 +740,6 @@ mod ui_types {
       Duration::from_dyn(arg).map(TransitionDuration::Set)
     }
   }
-
-  macro_rules! signal_from_dyn {
-    ($($ty:ty => $kind:ident, $value:ident);*) => {$(
-      /// The signal a binding shares: the same one, set by both sides.
-      impl FromDyn for Signal<$ty> {
-        const TY: DynType = DynType::Signal(ValueKind::$value);
-
-        fn from_dyn(arg: Arg) -> Result<Self, DynError> {
-          let error = arg.error(concat!("a signal of ", stringify!($ty)));
-          match arg.into_value() {
-            DynValue::Signal(DynSignal::$kind(signal)) => Ok(signal),
-            _ => Err(error),
-          }
-        }
-      }
-    )*};
-  }
-
-  signal_from_dyn!(bool => Flag, Flag; f64 => Number, Number; String => Text, Text);
 }
 
 /// Signals of the kinds a binding has not, mirrored both ways from one it has: a number's as an `f32`'s or an
@@ -768,10 +747,9 @@ mod ui_types {
 mod mirrors {
   use std::{any::Any, cell::RefCell, collections::HashMap};
 
-  use super::*;
   use crate::{
     core::{Signal, signal::SignalValue},
-    dynamic::{DynSignal, ValueKind},
+    dynamic::DynSignal,
   };
 
   /// The mirrors held, by their source's id and their kind: each a `WeakSignal` of the mirror.
@@ -826,49 +804,332 @@ mod mirrors {
     target
   }
 
-  fn number(arg: Arg, expected: &str) -> Result<Signal<f64>, DynError> {
-    let error = arg.error(expected);
-    match arg.into_value() {
-      DynValue::Signal(DynSignal::Number(signal)) => Ok(signal),
-      _ => Err(error),
+  /// A signal a binding gave, of `T`: the same one where it is of `T`, or a mirror of a number's as an `f32`'s, an
+  /// index's or an optional index's (below 0 for none).
+  pub(super) fn shared<T: 'static>(given: &DynSignal) -> Option<Signal<T>> {
+    use std::any::TypeId;
+    let any: Box<dyn Any> = match given {
+      DynSignal::Number(signal) => {
+        let wanted = TypeId::of::<T>();
+        if wanted == TypeId::of::<f32>() {
+          Box::new(mirror(
+            signal.clone(),
+            "f32",
+            |value| *value as f32,
+            |value| f64::from(*value),
+          ))
+        } else if wanted == TypeId::of::<usize>() {
+          Box::new(mirror(
+            signal.clone(),
+            "usize",
+            |value| value.max(0.0) as usize,
+            |value| *value as f64,
+          ))
+        } else if wanted == TypeId::of::<Option<usize>>() {
+          Box::new(mirror(
+            signal.clone(),
+            "option_usize",
+            |value| (*value >= 0.0).then_some(*value as usize),
+            |value| value.map_or(-1.0, |value| value as f64),
+          ))
+        } else {
+          Box::new(signal.clone())
+        }
+      }
+      DynSignal::Text(signal) => Box::new(signal.clone()),
+      DynSignal::Flag(signal) => Box::new(signal.clone()),
+    };
+    any.downcast::<Signal<T>>().ok().map(|signal| *signal)
+  }
+}
+
+/// A signal of a `T`: the one a binding shares (a number's, a text's, a flag's, or a mirror of a number's), or, given a
+/// value, a signal of the component's own that starts there.
+impl<T> FromDyn for crate::core::Signal<T>
+where
+  T: FromDyn + crate::core::signal::SignalValue + Clone + PartialEq + Send + Sync + 'static,
+{
+  const TY: DynType = DynType::Signal(&T::TY);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    if let DynValue::Signal(given) = arg.value() {
+      let error = arg.error(&format!("a signal of {}", std::any::type_name::<T>()));
+      return mirrors::shared::<T>(given).ok_or(error);
+    }
+    T::from_dyn(arg).map(crate::core::Signal::new)
+  }
+}
+
+/// A pair, as a list of two.
+impl<A: FromDyn, B: FromDyn> FromDyn for (A, B) {
+  const TY: DynType = DynType::Args(&[A::TY, B::TY]);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let mut parts = arg.parts(2)?.into_iter();
+    let first = A::from_dyn(parts.next().expect("two parts"))?;
+    let second = B::from_dyn(parts.next().expect("two parts"))?;
+    Ok((first, second))
+  }
+}
+
+/// `[start, end]`.
+impl FromDyn for std::ops::Range<usize> {
+  const TY: DynType = DynType::Args(&[DynType::Number, DynType::Number]);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    <(usize, usize)>::from_dyn(arg).map(|(start, end)| start..end)
+  }
+}
+
+/// `"2026-12-15"`.
+impl FromDyn for crate::core::Date {
+  const TY: DynType = DynType::String;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    let error = arg.error("a date as YYYY-MM-DD");
+    let text = arg.string()?;
+    let mut parts = text.splitn(3, '-');
+    let (Some(year), Some(month), Some(day)) = (parts.next(), parts.next(), parts.next()) else {
+      return Err(error);
+    };
+    let (Ok(year), Ok(month), Ok(day)) = (year.parse::<i32>(), month.parse::<u8>(), day.parse::<u8>()) else {
+      return Err(error);
+    };
+    crate::core::Date::new(year, month, day).ok_or(error)
+  }
+}
+
+/// `[start, end]`, dates.
+impl FromDyn for crate::core::DateRange {
+  const TY: DynType = DynType::Args(&[DynType::String, DynType::String]);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    <(crate::core::Date, crate::core::Date)>::from_dyn(arg).map(|(start, end)| crate::core::DateRange::new(start, end))
+  }
+}
+
+impl FromDyn for crate::resources::Source {
+  const TY: DynType = DynType::Source;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    arg.source()
+  }
+}
+
+mod more_ui {
+  use super::*;
+  use crate::{
+    components::{ChromeBorderPolicy, ResizeHandlePolicy, SheetDetent, WindowChromeMode},
+    files::FileSource,
+    ui::{BreadcrumbSeparator, Button, InputAddon, LinkImage, Mention, MentionSource, SpinMotion, ToolbarItem},
+  };
+
+  enum_from_dyn! {
+    WindowChromeMode { "platform_default" => WindowChromeMode::PlatformDefault, "custom_desktop" => WindowChromeMode::CustomDesktop,
+      "always_custom" => WindowChromeMode::AlwaysCustom, "disabled" => WindowChromeMode::Disabled }
+  }
+
+  #[cfg(feature = "media")]
+  enum_from_dyn! {
+    crate::media::Priority { "low" => crate::media::Priority::Low, "normal" => crate::media::Priority::Normal,
+      "high" => crate::media::Priority::High }
+  }
+
+  /// Files, the photo library, or (on a phone) the camera.
+  impl FromDyn for FileSource {
+    const TY: DynType = DynType::Enum(&["files", "photo_library", "camera"]);
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      arg.one_of(&[
+        ("files", FileSource::Files),
+        ("photo_library", FileSource::PhotoLibrary),
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        ("camera", FileSource::Camera),
+      ])
     }
   }
 
-  impl FromDyn for Signal<f32> {
-    const TY: DynType = DynType::Signal(ValueKind::Number);
+  /// A text, or `{ icon }`.
+  impl FromDyn for BreadcrumbSeparator {
+    const TY: DynType = DynType::String;
 
     fn from_dyn(arg: Arg) -> Result<Self, DynError> {
-      let source = number(arg, "a signal of a number")?;
-      Ok(mirror(source, "f32", |value| *value as f32, |value| f64::from(*value)))
+      if let DynValue::Map(_) = arg.value() {
+        let mut fields = Fields::of(arg, "a text, or { icon }")?;
+        let icon: crate::app::theme::RoleName = fields.take("icon")?.ok_or_else(|| DynError::Value {
+          modifier: "separator".into(),
+          expected: "{ icon }".into(),
+          got: "a map without icon".into(),
+        })?;
+        fields.done()?;
+        return Ok(BreadcrumbSeparator::Icon(icon));
+      }
+      arg.string().map(BreadcrumbSeparator::Text)
     }
   }
 
-  impl FromDyn for Signal<usize> {
-    const TY: DynType = DynType::Signal(ValueKind::Number);
+  /// `"smooth"`, or steps a second.
+  impl FromDyn for SpinMotion {
+    const TY: DynType = DynType::Number;
 
     fn from_dyn(arg: Arg) -> Result<Self, DynError> {
-      let source = number(arg, "a signal of a whole number")?;
-      Ok(mirror(
-        source,
-        "usize",
-        |value| value.max(0.0) as usize,
-        |value| *value as f64,
-      ))
+      match arg.value() {
+        DynValue::Number(steps) => Ok(SpinMotion::stepped(*steps as u32)),
+        _ => arg.one_of(&[("smooth", SpinMotion::SMOOTH)]),
+      }
     }
   }
 
-  /// A signal of a number, `-1` (or any number below 0) for none.
-  impl FromDyn for Signal<Option<usize>> {
-    const TY: DynType = DynType::Signal(ValueKind::Number);
+  /// `"medium"`, `"large"`, `"content"`, `{ fraction }` or `{ height }`.
+  impl FromDyn for SheetDetent {
+    const TY: DynType = DynType::Enum(&["medium", "large", "content"]);
 
     fn from_dyn(arg: Arg) -> Result<Self, DynError> {
-      let source = number(arg, "a signal of a whole number, -1 for none")?;
-      Ok(mirror(
-        source,
-        "option_usize",
-        |value| (*value >= 0.0).then_some(*value as usize),
-        |value| value.map_or(-1.0, |value| value as f64),
-      ))
+      if let DynValue::Map(_) = arg.value() {
+        let mut fields = Fields::of(arg, "{ fraction } or { height }")?;
+        let fraction: Option<f32> = fields.take("fraction")?;
+        let height: Option<f32> = fields.take("height")?;
+        fields.done()?;
+        return Ok(match (fraction, height) {
+          (Some(fraction), _) => SheetDetent::Fraction(fraction),
+          (None, Some(height)) => SheetDetent::Height(height),
+          (None, None) => SheetDetent::Content,
+        });
+      }
+      arg.one_of(&[
+        ("medium", SheetDetent::Medium),
+        ("large", SheetDetent::Large),
+        ("content", SheetDetent::Content),
+      ])
+    }
+  }
+
+  /// `"platform_default"`, `"disabled"`, or the handles' size.
+  impl FromDyn for ResizeHandlePolicy {
+    const TY: DynType = DynType::Enum(&["platform_default", "disabled"]);
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      if let DynValue::Number(size) = arg.value() {
+        return Ok(ResizeHandlePolicy::Enabled { size: *size as f32 });
+      }
+      arg.one_of(&[
+        ("platform_default", ResizeHandlePolicy::PlatformDefault),
+        ("disabled", ResizeHandlePolicy::Disabled),
+      ])
+    }
+  }
+
+  /// `"platform_default"`, `"hidden"`, or `{ size, color }`.
+  impl FromDyn for ChromeBorderPolicy {
+    const TY: DynType = DynType::Enum(&["platform_default", "hidden"]);
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      if let DynValue::Map(_) = arg.value() {
+        let mut fields = Fields::of(arg, "{ size, color }")?;
+        let size: f32 = fields.take("size")?.unwrap_or(1.0);
+        let color: BackgroundColor = fields
+          .take("color")?
+          .unwrap_or_else(|| BackgroundColor::from(Color::new(0, 0, 0, 64)));
+        fields.done()?;
+        return Ok(ChromeBorderPolicy::Visible { size, color });
+      }
+      let error = arg.error("platform_default, hidden, or { size, color }");
+      match &*arg.string()? {
+        "platform_default" => Ok(ChromeBorderPolicy::PlatformDefault),
+        "hidden" => Ok(ChromeBorderPolicy::Hidden),
+        _ => Err(error),
+      }
+    }
+  }
+
+  /// A text, `{ icon }`, or `{ button }` (a button's props).
+  impl FromDyn for InputAddon {
+    const TY: DynType = DynType::String;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      if let DynValue::Map(_) = arg.value() {
+        let mut fields = Fields::of(arg, "a text, { icon } or { button }")?;
+        let icon: Option<crate::app::theme::RoleName> = fields.take("icon")?;
+        let button: Option<Button> = fields.take("button")?;
+        fields.done()?;
+        return match (icon, button) {
+          (Some(icon), _) => Ok(InputAddon::Icon(icon)),
+          (None, Some(button)) => Ok(InputAddon::Button(button)),
+          (None, None) => Err(DynError::Value {
+            modifier: "addon".into(),
+            expected: "{ icon } or { button }".into(),
+            got: "neither".into(),
+          }),
+        };
+      }
+      arg.string().map(InputAddon::Text)
+    }
+  }
+
+  impl FromDyn for LinkImage {
+    const TY: DynType = DynType::Source;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      crate::resources::Source::from_dyn(arg).map(LinkImage::Source)
+    }
+  }
+
+  /// An element, or a button's props.
+  impl FromDyn for ToolbarItem {
+    const TY: DynType = DynType::Element;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      match arg.value() {
+        DynValue::Element(_) => arg.element().map(ToolbarItem::from),
+        _ => Button::from_dyn(arg).map(ToolbarItem::from),
+      }
+    }
+  }
+
+  /// The mentions to offer: a list of them.
+  impl FromDyn for MentionSource {
+    const TY: DynType = <Vec<Mention> as FromDyn>::TY;
+
+    fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+      <Vec<Mention>>::from_dyn(arg).map(MentionSource::List)
+    }
+  }
+}
+
+/// A toast's action: a button's props, or `{ link }` with a link's.
+impl FromDyn for crate::ui::ToastAction {
+  const TY: DynType = <crate::ui::Button as FromDyn>::TY;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    if let DynValue::Map(entries) = arg.value()
+      && entries.iter().any(|(key, _)| &**key == "link")
+    {
+      let mut fields = Fields::of(arg, "{ link } with a link's props")?;
+      let link: crate::ui::Link = fields.take("link")?.expect("it has a link");
+      fields.done()?;
+      return Ok(crate::ui::ToastAction::from(link));
+    }
+    crate::ui::Button::from_dyn(arg).map(crate::ui::ToastAction::from)
+  }
+}
+
+/// `"smooth"`, or steps a second; `{ steps, period }` with the period in milliseconds.
+impl FromDyn for crate::ui::SkeletonMotion {
+  const TY: DynType = DynType::Number;
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    use crate::ui::SkeletonMotion;
+    match arg.value() {
+      DynValue::Number(steps) => Ok(SkeletonMotion::stepped(*steps as u32)),
+      DynValue::Map(_) => {
+        let mut fields = Fields::of(arg, "{ steps, period }")?;
+        let steps: Option<u32> = fields.take("steps")?;
+        let period: Option<std::time::Duration> = fields.take("period")?;
+        fields.done()?;
+        let motion = steps.map_or(SkeletonMotion::SMOOTH, SkeletonMotion::stepped);
+        Ok(period.map_or(motion, |period| motion.period(period)))
+      }
+      _ => arg.one_of(&[("smooth", SkeletonMotion::SMOOTH)]),
     }
   }
 }

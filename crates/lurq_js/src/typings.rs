@@ -100,7 +100,14 @@ fn ts(ty: DynType, named: &mut Named) -> String {
       .collect::<Vec<_>>()
       .join(" | "),
     DynType::Value(kind) => format!("{0} | Signal<{0}>", kind_ts(kind)),
-    DynType::Signal(kind) => format!("Signal<{}>", kind_ts(kind)),
+    DynType::Signal(inner) => {
+      let inner = ts(*inner, named);
+      if inner.contains(' ') {
+        format!("({inner}) | Signal<{inner}>")
+      } else {
+        format!("{inner} | Signal<{inner}>")
+      }
+    }
     DynType::Ref => "ElementRef".into(),
     DynType::Options => "Option[]".into(),
     DynType::Handler(kind) => match kind {

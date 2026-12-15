@@ -797,7 +797,7 @@ macro_rules! as_slider {
   };
 }
 
-#[lurq_macros::dynamic_component]
+#[lurq_macros::dynamic_component(T = f32)]
 impl RangeSlider {
   /// A range slider bound to `values`, the low one first: of whole numbers (`Signal<(i32, i32)>`), from 0 to 100
   /// in steps of 1, or of fractions (`Signal<(f32, f32)>`), from 0 to 1 in steps of a hundredth.

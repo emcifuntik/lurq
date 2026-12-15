@@ -48,16 +48,27 @@ pub fn dynamic_table(args: TokenStream, input: TokenStream) -> TokenStream {
 #[doc(hidden)]
 #[proc_macro_attribute]
 pub fn dynamic_component(args: TokenStream, input: TokenStream) -> TokenStream {
-  let name = if args.is_empty() {
-    None
-  } else {
-    match syn::parse::<syn::LitStr>(args) {
-      Ok(name) => Some(name.value()),
-      Err(error) => return error.into_compile_error().into(),
+  // `name = "X"`, `new = constructor`, and `T = f32` for a type parameter the generator cannot tell.
+  let mut options = component::Options::default();
+  let parser = syn::meta::parser(|meta| {
+    if meta.path.is_ident("name") {
+      options.name = Some(meta.value()?.parse::<syn::LitStr>()?.value());
+    } else if meta.path.is_ident("skip") {
+      options.skip = Some(meta.value()?.parse::<syn::LitStr>()?.value());
+    } else if meta.path.is_ident("new") {
+      options.constructor = Some(meta.value()?.parse::<syn::Ident>()?);
+    } else if let Some(ident) = meta.path.get_ident() {
+      options
+        .concrete
+        .push((ident.clone(), meta.value()?.parse::<syn::Type>()?));
+    } else {
+      return Err(meta.error("#[dynamic_component] takes name = \"X\", new = f, or T = Type"));
     }
-  };
+    Ok(())
+  });
+  parse_macro_input!(args with parser);
   let item = parse_macro_input!(input as syn::ItemImpl);
-  component::expand(name, item, component::Kind::Component)
+  component::expand(options, item, component::Kind::Component)
     .unwrap_or_else(syn::Error::into_compile_error)
     .into()
 }
@@ -73,7 +84,7 @@ pub fn dynamic_builder(args: TokenStream, input: TokenStream) -> TokenStream {
       .into();
   }
   let item = parse_macro_input!(input as syn::ItemImpl);
-  component::expand(None, item, component::Kind::Builder)
+  component::expand(component::Options::default(), item, component::Kind::Builder)
     .unwrap_or_else(syn::Error::into_compile_error)
     .into()
 }

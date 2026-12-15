@@ -361,6 +361,7 @@ impl CodeBlock {
   /// });
   /// let session = CodeBlock::new("> help\nusage: ...").tokenizer(prompts.clone());
   /// ```
+  #[dynamic(skip = "a tokenizer is Rust code: `language` names one lurq knows")]
   pub fn tokenizer(mut self, tokenizer: impl Into<CodeTokenizer>) -> Self {
     self.tokenizer = Some(tokenizer.into());
     self
@@ -394,6 +395,7 @@ impl CodeBlock {
   ///   .style("comment", CodeStyle::new().foreground(Color::from_hex("#a8a29e")).italic());
   /// let block = CodeBlock::new("fn main() {} // the start").language("rust").code_scheme(ember);
   /// ```
+  #[dynamic(skip = "the code's colors are the theme's, set in Rust")]
   pub fn code_scheme(mut self, scheme: CodeScheme) -> Self {
     self.scheme = Some(Arc::new(scheme));
     self

@@ -125,7 +125,7 @@ pub struct BackToTop {
   focusable: bool,
 }
 
-#[lurq_macros::dynamic_component]
+#[lurq_macros::dynamic_component(skip = "it follows a scroll state Rust holds")]
 impl BackToTop {
   /// A button that takes the container `scroll` is the state of back to its top.
   pub fn new(scroll: &ScrollState) -> Self {

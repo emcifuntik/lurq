@@ -833,6 +833,7 @@ impl VideoPlayer {
   /// ```
   ///
   /// It lies over the layers given with [`child`](Self::child), in the order it was added among its like.
+  #[dynamic(skip = "a layer Rust draws from the playback")]
   pub fn child_with<E: Into<Element>>(mut self, mut layer: impl FnMut(&VideoPlayback) -> E + Send + 'static) -> Self {
     let build: Box<dyn FnMut(&VideoPlayback) -> Element + Send> = Box::new(move |playback| layer(playback).into());
     self.layers.push(Arc::new(Mutex::new(build)));

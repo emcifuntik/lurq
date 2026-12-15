@@ -435,26 +435,30 @@ fn every_modifier_of_lurqs_nodes_is_in_the_table_generated_from_them() {
 #[test]
 fn the_design_systems_components_are_built_by_name_from_their_own_setters() {
   let coverage = lurq::ui::dynamic_coverage();
-  let built: Vec<&str> = coverage
-    .iter()
-    .filter(|(_, built, _)| *built)
-    .map(|(name, ..)| *name)
-    .collect();
-  let left: usize = coverage.iter().map(|(_, _, left)| left.len()).sum();
   let mut report = String::new();
-  for (name, built, left) in &coverage {
-    report.push_str(&format!(
-      "{name}{}: {}\n",
-      if *built { "" } else { " (not built)" },
-      left.join(", ")
-    ));
+  let mut skipped = 0;
+  for (name, generated, left, skips) in &coverage {
+    // Built by name: generated from its setters, or written in lurq::dynamic (a control bound to a signal).
+    let built = *generated || dynamic::intrinsic(name).is_some();
+    skipped += skips.len();
+    let whole = skips.iter().any(|(setter, _)| *setter == "new");
+    // A component written in lurq::dynamic reads what it reads: its generated table is not the one used.
+    let left: Vec<&str> = if *generated { left.clone() } else { Vec::new() };
+    if !(built || whole) || !left.is_empty() {
+      report.push_str(&format!(
+        "{name}{}: {}\n",
+        if built || whole { "" } else { " (not built)" },
+        left.join(", ")
+      ));
+    }
   }
   println!(
-    "{} of {} components built by name, {left} setters left out\n{report}",
-    built.len(),
+    "{} components, {skipped} setters skipped with their reasons",
     coverage.len()
   );
-  for name in ["Badge", "Alert", "Avatar", "Tag", "Spinner", "Progress"] {
-    assert!(dynamic::intrinsic(name).is_some(), "{name} is built by name\n{report}");
-  }
+  assert!(
+    report.is_empty(),
+    "every component is built by name and every setter is read or skipped with why; a setter whose types have no \
+     conversion is left out until one is written (lurq::dynamic::FromDyn, ToDyn):\n{report}"
+  );
 }

@@ -21,6 +21,12 @@ enum Param {
   Value { ty: Type, by_ref: bool },
   /// `&[T]`: read as a `Vec<T>`, passed as a slice of it.
   Slice(Type),
+  /// `Option<&str>`.
+  OptStr,
+  /// `&[&str]`.
+  StrSlice,
+  /// `impl IntoIterator<Item = (A, B)>` where `A` or `B` is `&str`: read as pairs, the texts lent for the call.
+  Pairs { first: Option<Type>, second: Option<Type> },
   /// `&str`.
   Str,
   /// `impl FnOnce(S) -> S`: an `S`, given back.
@@ -49,10 +55,33 @@ fn element_items(arguments: &PathArguments) -> Option<Type> {
   None
 }
 
+fn is_str_ref(ty: &Type) -> bool {
+  matches!(ty, Type::Reference(reference) if matches!(&*reference.elem, Type::Path(path) if path.path.is_ident("str")))
+}
+
+/// `Option<&str>`.
+fn is_option_str(ty: &Type) -> bool {
+  let Type::Path(path) = ty else { return false };
+  let Some(last) = path.path.segments.last() else {
+    return false;
+  };
+  if last.ident != "Option" {
+    return false;
+  }
+  let PathArguments::AngleBracketed(arguments) = &last.arguments else {
+    return false;
+  };
+  matches!(arguments.args.first(), Some(GenericArgument::Type(inner)) if is_str_ref(inner))
+}
+
 fn param_of(ty: &Type) -> Option<Param> {
+  if is_option_str(ty) {
+    return Some(Param::OptStr);
+  }
   match ty {
     Type::Reference(reference) => match &*reference.elem {
       Type::Path(path) if path.path.is_ident("str") => Some(Param::Str),
+      Type::Slice(slice) if is_str_ref(&slice.elem) => Some(Param::StrSlice),
       Type::Slice(slice) => Some(Param::Slice((*slice.elem).clone())),
       elem => Some(Param::Value {
         ty: elem.clone(),
@@ -73,8 +102,33 @@ fn param_of(ty: &Type) -> Option<Param> {
               });
             }
           }
+          ("Display" | "ToString", _) => {
+            return Some(Param::Value {
+              ty: syn::parse_quote!(::std::sync::Arc<str>),
+              by_ref: false,
+            });
+          }
           ("IntoIterator", arguments) => {
             let item = element_items(arguments)?;
+            // Pairs with a text: `(&str, V)`, `(&str, &str)`.
+            if let Type::Tuple(tuple) = &item {
+              if tuple.elems.len() == 2 && tuple.elems.iter().any(is_str_ref) {
+                let side = |ty: &Type| -> Option<Option<Type>> {
+                  if is_str_ref(ty) {
+                    Some(None)
+                  } else {
+                    match param_of(ty)? {
+                      Param::Value { ty, .. } => Some(Some(ty)),
+                      _ => None,
+                    }
+                  }
+                };
+                return Some(Param::Pairs {
+                  first: side(&tuple.elems[0])?,
+                  second: side(&tuple.elems[1])?,
+                });
+              }
+            }
             // `impl Into<Element>` items, or items of a type.
             let item = match &item {
               Type::ImplTrait(inner) => match param_of(&Type::ImplTrait(inner.clone()))? {
@@ -134,6 +188,42 @@ fn read(param: &Param, arg: &syn::Ident, value: &syn::Ident, prop: &str) -> (Tok
       quote!(let #value = <::std::sync::Arc<str> as crate::dynamic::FromDyn>::from_dyn(#arg)?;),
       quote!(&*#value),
     ),
+    Param::OptStr => (
+      quote!(::std::option::Option::Some(crate::dynamic::DynType::String)),
+      quote!(let #value = <::std::option::Option<::std::sync::Arc<str>> as crate::dynamic::FromDyn>::from_dyn(#arg)?;),
+      quote!(#value.as_deref()),
+    ),
+    Param::StrSlice => (
+      quote!(::std::option::Option::Some(crate::dynamic::DynType::Strings)),
+      quote!(let #value = <::std::vec::Vec<::std::sync::Arc<str>> as crate::dynamic::FromDyn>::from_dyn(#arg)?;),
+      quote!(&#value.iter().map(|text| &**text).collect::<::std::vec::Vec<&str>>()),
+    ),
+    Param::Pairs { first, second } => {
+      let a = first
+        .clone()
+        .unwrap_or_else(|| syn::parse_quote!(::std::sync::Arc<str>));
+      let b = second
+        .clone()
+        .unwrap_or_else(|| syn::parse_quote!(::std::sync::Arc<str>));
+      let lend_a = if first.is_none() {
+        quote!(firsts.iter().map(|text| &**text))
+      } else {
+        quote!(firsts.into_iter())
+      };
+      let lend_b = if second.is_none() {
+        quote!(seconds.iter().map(|text| &**text))
+      } else {
+        quote!(seconds.into_iter())
+      };
+      (
+        quote!((&crate::dynamic::probe::Probe::<::std::vec::Vec<(#a, #b)>>::new()).ty()),
+        quote! {
+          let (firsts, seconds): (::std::vec::Vec<#a>, ::std::vec::Vec<#b>) =
+            (&crate::dynamic::probe::Probe::<::std::vec::Vec<(#a, #b)>>::new()).read(#arg)?.into_iter().unzip();
+        },
+        quote!(#lend_a.zip(#lend_b)),
+      )
+    }
     Param::Slice(item) => (
       quote!((&crate::dynamic::probe::Probe::<::std::vec::Vec<#item>>::new()).ty()),
       quote!(let #value = (&crate::dynamic::probe::Probe::<::std::vec::Vec<#item>>::new()).read(#arg)?;),
@@ -248,11 +338,14 @@ fn is_setter_shaped(function: &ImplItemFn) -> bool {
 
 /// What each type parameter of a function stands for: `S: Into<X>` is `X`, `S: AsRef<str>` is `Arc<str>`. `None`
 /// where one is anything else.
-fn generics_of(generics: &syn::Generics) -> Option<Vec<(syn::Ident, Type)>> {
+fn generics_of(generics: &syn::Generics, concrete: &[(syn::Ident, Type)]) -> Option<Vec<(syn::Ident, Type)>> {
   let mut map = Vec::new();
   for param in &generics.params {
-    let syn::GenericParam::Type(param) = param else {
-      return None;
+    let param = match param {
+      syn::GenericParam::Type(param) => param,
+      // A lifetime is the borrow's: the values are the generated code's own.
+      syn::GenericParam::Lifetime(_) => continue,
+      syn::GenericParam::Const(_) => return None,
     };
     let mut bounds: Vec<&TypeParamBound> = param.bounds.iter().collect();
     if let Some(clause) = &generics.where_clause {
@@ -263,6 +356,10 @@ fn generics_of(generics: &syn::Generics) -> Option<Vec<(syn::Ident, Type)>> {
           }
         }
       }
+    }
+    if let Some((_, ty)) = concrete.iter().find(|(ident, _)| *ident == param.ident) {
+      map.push((param.ident.clone(), ty.clone()));
+      continue;
     }
     let mut stands_for = None;
     for bound in bounds {
@@ -275,6 +372,10 @@ fn generics_of(generics: &syn::Generics) -> Option<Vec<(syn::Ident, Type)>> {
           }
         }
         ("AsRef", _) => stands_for = Some(syn::parse_quote!(::std::sync::Arc<str>)),
+        ("IntoIterator", arguments) => {
+          let item = element_items(arguments)?;
+          stands_for = Some(syn::parse_quote!(::std::vec::Vec<#item>));
+        }
         ("Send" | "Sync" | "Clone" | "Debug", _) => {}
         _ => return None,
       }
@@ -330,6 +431,9 @@ fn substitute_in(ty: &mut Type, map: &[(syn::Ident, Type)]) {
                 for input in &mut arguments.inputs {
                   substitute_in(input, map);
                 }
+                if let ReturnType::Type(_, output) = &mut arguments.output {
+                  substitute_in(output, map);
+                }
               }
               PathArguments::None => {}
             }
@@ -348,11 +452,11 @@ fn substitute_in(ty: &mut Type, map: &[(syn::Ident, Type)]) {
   }
 }
 
-fn setter_of(function: &ImplItemFn) -> Option<Setter> {
+fn setter_of(function: &ImplItemFn, concrete: &[(syn::Ident, Type)]) -> Option<Setter> {
   if !matches!(function.vis, syn::Visibility::Public(_)) {
     return None;
   }
-  let generics = generics_of(&function.sig.generics)?;
+  let generics = generics_of(&function.sig.generics, concrete)?;
   if !matches!(function.sig.inputs.first(), Some(FnArg::Receiver(receiver)) if receiver.reference.is_none()) {
     return None;
   }
@@ -395,7 +499,78 @@ pub enum Kind {
   Builder,
 }
 
-pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<TokenStream> {
+/// `#[dynamic(skip = "why")]`: taken off the function, with its reason.
+fn skip_of(attributes: &mut Vec<Attribute>) -> syn::Result<Option<String>> {
+  let mut reason = None;
+  let mut kept = Vec::new();
+  for attribute in attributes.drain(..) {
+    if !attribute.path().is_ident("dynamic") {
+      kept.push(attribute);
+      continue;
+    }
+    attribute.parse_nested_meta(|meta| {
+      if meta.path.is_ident("skip") {
+        let why: syn::LitStr = meta.value()?.parse()?;
+        reason = Some(why.value());
+        Ok(())
+      } else {
+        Err(meta.error("#[dynamic] on a component's setter takes skip = \"why\""))
+      }
+    })?;
+  }
+  *attributes = kept;
+  Ok(reason)
+}
+
+/// What the attribute is told: the element's name, its constructor, and types for type parameters.
+#[derive(Default)]
+pub struct Options {
+  pub name: Option<String>,
+  /// The component is not built by name, and why: its `new` takes a handle of Rust's.
+  pub skip: Option<String>,
+  pub constructor: Option<syn::Ident>,
+  pub concrete: Vec<(syn::Ident, Type)>,
+}
+
+pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<TokenStream> {
+  let Options {
+    name,
+    skip,
+    constructor: constructor_name,
+    concrete,
+  } = options;
+  if let Some(why) = skip {
+    let self_ty = &item.self_ty;
+    return Ok(quote! {
+      #item
+      #[cfg(feature = "dynamic")]
+      impl #self_ty {
+        #[doc(hidden)]
+        pub(crate) fn dynamic_intrinsic() -> ::std::option::Option<crate::dynamic::Intrinsic> {
+          ::std::option::Option::None
+        }
+
+        #[doc(hidden)]
+        pub(crate) fn dynamic_left_out() -> ::std::vec::Vec<&'static str> {
+          ::std::vec::Vec::new()
+        }
+
+        #[doc(hidden)]
+        pub(crate) fn dynamic_skipped() -> ::std::vec::Vec<(&'static str, &'static str)> {
+          ::std::vec![("new", #why)]
+        }
+      }
+    });
+  }
+  // What a binding is not to give, with why: a handle of Rust's, a closure over Rust's state.
+  let mut skipped: Vec<(String, String)> = Vec::new();
+  for impl_item in &mut item.items {
+    if let ImplItem::Fn(function) = impl_item {
+      if let Some(why) = skip_of(&mut function.attrs)? {
+        skipped.push((function.sig.ident.to_string(), why));
+      }
+    }
+  }
   if !item.generics.params.is_empty() || item.trait_.is_some() {
     return Err(syn::Error::new(
       item.span(),
@@ -415,13 +590,23 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
   let mut unread: Vec<String> = Vec::new();
   for impl_item in &item.items {
     let ImplItem::Fn(function) = impl_item else { continue };
-    if function.sig.ident == "new"
+    if skipped.iter().any(|(skip, _)| function.sig.ident == skip) {
+      continue;
+    }
+    let is_constructor = match &constructor_name {
+      Some(constructor) => function.sig.ident == *constructor,
+      None => function.sig.ident == "new",
+    };
+    // A constructor of some builds alone (`#[cfg]`) is not one the element is built by.
+    let configured = function.attrs.iter().any(|attribute| attribute.path().is_ident("cfg"));
+    if is_constructor
+      && !configured
       && matches!(function.vis, syn::Visibility::Public(_))
-      && generics_of(&function.sig.generics).is_some()
+      && generics_of(&function.sig.generics, &concrete).is_some()
       && !matches!(function.sig.inputs.first(), Some(FnArg::Receiver(_)))
     {
       constructor = Some(function);
-    } else if let Some(setter) = setter_of(function) {
+    } else if let Some(setter) = setter_of(function, &concrete) {
       setters.push(setter);
     } else if is_setter_shaped(function) {
       unread.push(function.sig.ident.to_string());
@@ -442,13 +627,19 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
         pub(crate) fn dynamic_left_out() -> ::std::vec::Vec<&'static str> {
           ::std::vec!["new"]
         }
+
+        #[doc(hidden)]
+        pub(crate) fn dynamic_skipped() -> ::std::vec::Vec<(&'static str, &'static str)> {
+          ::std::vec::Vec::new()
+        }
       }
     });
   };
 
   // `new`'s parameters, by name.
   let mut needed = Vec::new();
-  let constructor_generics = generics_of(&constructor.sig.generics).unwrap_or_default();
+  let constructor_generics = generics_of(&constructor.sig.generics, &concrete).unwrap_or_default();
+  let constructor_ident = constructor.sig.ident.clone();
   for input in &constructor.sig.inputs {
     let FnArg::Typed(typed) = input else { continue };
     let Pat::Ident(pattern) = &*typed.pat else {
@@ -468,6 +659,11 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
           #[doc(hidden)]
           pub(crate) fn dynamic_left_out() -> ::std::vec::Vec<&'static str> {
             ::std::vec!["new"]
+          }
+
+          #[doc(hidden)]
+          pub(crate) fn dynamic_skipped() -> ::std::vec::Vec<(&'static str, &'static str)> {
+            ::std::vec::Vec::new()
           }
         }
       });
@@ -524,6 +720,8 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
     passes.push(pass);
   }
 
+  let skipped_names: Vec<&String> = skipped.iter().map(|(name, _)| name).collect();
+  let skipped_whys: Vec<&String> = skipped.iter().map(|(_, why)| why).collect();
   let mut applies = Vec::new();
   let mut left_out = Vec::new();
   for setter in &setters {
@@ -628,7 +826,12 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
   let doc = format!("lurq::ui's {name}, built from its own setters.");
   let expected = format!("a map of {name}'s props");
   let type_label = match &**self_ty {
-    Type::Path(path) => path.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default(),
+    Type::Path(path) => path
+      .path
+      .segments
+      .last()
+      .map(|segment| segment.ident.to_string())
+      .unwrap_or_default(),
     _ => String::new(),
   };
   // A value whose `new` takes one text: the text alone stands for it (`"Home"` for `{ label: "Home" }`).
@@ -686,6 +889,12 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
     #[cfg(feature = "dynamic")]
     #[allow(clippy::all, unused_imports, unused_mut, unused_variables, unreachable_code)]
     impl #self_ty {
+      /// The setters a binding is not to give, each with why.
+      #[doc(hidden)]
+      pub(crate) fn dynamic_skipped() -> ::std::vec::Vec<(&'static str, &'static str)> {
+        ::std::vec![#((#skipped_names, #skipped_whys)),*]
+      }
+
       /// The setters a binding cannot give yet: their types have no conversion.
       #[doc(hidden)]
       pub(crate) fn dynamic_left_out() -> ::std::vec::Vec<&'static str> {
@@ -711,7 +920,7 @@ pub fn expand(name: Option<String>, item: ItemImpl, kind: Kind) -> syn::Result<T
       ) -> ::std::result::Result<Self, crate::dynamic::DynError> {
         use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
         #(#reads)*
-        let mut component = Self::new(#(#passes),*);
+        let mut component = Self::#constructor_ident(#(#passes),*);
         #(#applies)*
         Ok(component)
       }

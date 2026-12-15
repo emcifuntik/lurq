@@ -1221,7 +1221,7 @@ declare module "lurq" {
   /** lurq::ui's ActionSheet, built from its own setters. */
   export interface ActionSheetProps extends Omit<Modifiers, "id"> {
     /** What `ActionSheet` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What `ActionSheet` needs: its `items`. */
     items?: MenuItemOptions | MenuItemOptions[]
     /** One more option, after the others. */
@@ -1308,7 +1308,7 @@ declare module "lurq" {
   /** lurq::ui's AngleSlider, built from its own setters. */
   export interface AngleSliderProps extends Omit<Modifiers, "wrap" | "disabled" | "id" | "focusable"> {
     /** What `AngleSlider` needs: its `angle`. */
-    angle?: Signal<number>
+    angle?: number | Signal<number>
     /** The least angle: 0 unless told. */
     min?: number
     /** The greatest angle: 360 unless told. A range of more than a turn is turned round more than once. */
@@ -1358,7 +1358,7 @@ declare module "lurq" {
   /** lurq::ui's AudioQueue, built from its own setters. */
   export interface AudioQueueProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
     /** What `AudioQueue` needs: its `current`. */
-    current?: Signal<number>
+    current?: number | Signal<number>
     /** What `AudioQueue` needs: its `items`. */
     items?: AudioQueueItemOptions | AudioQueueItemOptions[]
     /** Adds a track at the end. */
@@ -1392,8 +1392,6 @@ declare module "lurq" {
     name?: string
     /** The letters the face shows, in place of the initials it takes from the name: the app's own way of making them ("Ada Lovelace" as "AL" where the first two words give them, a project's one letter). The name stays what tooling that reads the tree calls the avatar. Empty letters show the icon of a person, as a name with no letters does. */
     initials?: string
-    /** A picture of the person in place of the initials, which fills the avatar and is clipped to its shape: a `Picture` of pixels the app has, of a file or bytes it decodes, of a resource or an address the app's loader reads, with a cache key and a size to decode to where it wants them. While the picture is on its way, and when it did not come, the avatar shows its initials or its icon, and they go out over the picture when it is there. */
-    picture?: PictureOptions
     /** An icon in place of the initials, by its name in the theme: for what is not a person, a bot or a team. `None` is no icon at all, not even the person a name with no letters has. */
     icon?: string
     /** An `AvatarSize`, or a size the theme's recipe names. */
@@ -1591,8 +1589,10 @@ declare module "lurq" {
     label?: string
     /** What the ellipsis is called to what reads the tree: "Show the hidden steps" unless told otherwise. */
     moreLabel?: string
+    /** What stands between two steps: a chevron to the right unless it is given another. */
+    separator?: string
     /** Whether the menu of the hidden steps is open, and what it hangs from: the app's `Signal<bool>`, which a press of the ellipsis turns, and choosing a step, a press outside and Escape set to `false`. The anchor is the ellipsis's own: the app keeps it so that the menu stays the same menu while it is open. A mounted breadcrumb keeps its own where it is not given them; one built on its own without them opens nothing. */
-    menu?: [Signal<boolean>, ElementRef]
+    menu?: [boolean | Signal<boolean>, ElementRef]
     /** Whether the breadcrumb takes no input: no step is followed. */
     disabled?: boolean
     /** Whether Tab stops at the links of the steps and at the ellipsis; it does unless told otherwise. `false` is a breadcrumb the pointer and the app's own shortcuts reach: Tab passes them by, and a press of one follows it and leaves the focus where it was. A link the app focuses is followed by Enter and Space as before, and they are the same to what reads the tree. */
@@ -1696,7 +1696,7 @@ declare module "lurq" {
     /** One more slide, after the others. */
     slide?: Child
     /** Which slide the carousel is at, counted from 0, to read and to set: the first one shown, where it shows several. Without it the carousel keeps it, and starts at the first. */
-    index?: Signal<number>
+    index?: number | Signal<number>
     /** Which slide the carousel is at, as the app says it each time: the carousel asks for another with `on_change` and shows what it is told. */
     indexControlled?: [number, (value0: number) => any]
     /** Called when the carousel comes to another slide, with the one it is. */
@@ -1746,6 +1746,8 @@ declare module "lurq" {
     orientation?: "horizontal" | "vertical"
     /** The size of the chart it stands in, which the items one under another follow: 7 apart with names of 12 in `Sm`, 8 apart with names of 13 in `Md`. */
     size?: "sm" | "md"
+    /** The series hidden, by their names: those the signal has. A press of an item hides its series, or shows it again. */
+    hidden?: (string | string[]) | Signal<string | string[]>
     /** The series hidden, as the app holds them: `on_change` is told the next after each press. */
     hiddenControlled?: [string | string[], (value0: string | string[]) => any]
     /** Called with the series hidden after each press that changes them, bound or not. A second handler is called after the first. */
@@ -1786,7 +1788,7 @@ declare module "lurq" {
     /** Whether the card is checked: its box is, and its edge is the primary color. */
     checked?: boolean
     /** Checked while `checked` is true, which a press turns. Handlers of `CheckboxCard::on_change` are told of a press after the signal is set, and not when the app sets it. */
-    bind?: Signal<boolean>
+    bind?: boolean | Signal<boolean>
     /** Called on a press, with what the card is to be: checked if it was not. A second handler is called after the first. */
     onChange?: (value0: boolean) => any
     /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
@@ -1804,7 +1806,7 @@ declare module "lurq" {
     /** Whether the chip is chosen. */
     selected?: boolean
     /** Chosen while `selected` is true, which a press turns. */
-    bind?: Signal<boolean>
+    bind?: boolean | Signal<boolean>
     /** Whether the chip takes no input. */
     disabled?: boolean
     /** Puts the chip in a state the theme's recipe names, or takes it out. */
@@ -1854,7 +1856,7 @@ declare module "lurq" {
     /** Whether a block that folds starts with all its lines shown, its button saying `show_less_text`: a block at rest in its shown state. Folded unless told. Mounted, the block keeps what the person made it after that. */
     foldOpen?: boolean
     /** Whether the block is folded, held by the app: `true` folded, `false` all its lines shown. A press of its button sets it; the app sets it to fold or unfold the block, and keeps it across a block mounted again. In place of `fold_open` and of the state the block keeps itself. */
-    folded?: Signal<boolean>
+    folded?: boolean | Signal<boolean>
     /** Told whether the block is folded after a press of its button: `true` folded, `false` unfolded. */
     onFold?: (value0: boolean) => any
     /** Whether the button under a folded block has a chevron after its text (`CodeBlockPart::FoldIcon`): down while the block is folded, up once it is unfolded. Off unless told. */
@@ -1907,7 +1909,7 @@ declare module "lurq" {
     /** Whether what it holds is shown. */
     open?: boolean
     /** Open while `open` is true, which a press of the header turns. The handlers of `on_open_change` are told of a press after the signal is set; a value the app sets is told to none of them. */
-    bind?: Signal<boolean>
+    bind?: boolean | Signal<boolean>
     /** Whether the header takes no input. */
     disabled?: boolean
     /** The icon of the chevron, by its name in the theme's set, in place of `chevrons-vertical`; or none, `icon(None)`, and the header has no chevron. */
@@ -1927,6 +1929,55 @@ declare module "lurq" {
     children?: string | number | (string | number)[]
   }
   export const Collapsible: (props: CollapsibleProps) => LurqElement
+
+  /** lurq::ui's ColorPicker, built from its own setters. */
+  export interface ColorPickerProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
+    /** What `ColorPicker` needs: its `value`. */
+    value?: string | Signal<string>
+    /** Whether the button that picks a color from the screen stands at the end of the fields, where the platform can pick (`EyeDropper::is_supported`); it is never shown where it cannot. On by default. */
+    eyedropper?: boolean
+    /** What the eyedropper is called, to what reads the tree. "Pick a color from the screen". */
+    eyedropperLabel?: string
+    /** Whether it has a rail of alpha, over a checkerboard, and the fields say the alpha. Without it the alpha of the color is kept as it is. */
+    alpha?: boolean
+    /** The fields shown: one of hex (the default, the board's), or one of each channel of RGB or HSL. */
+    format?: "hex" | "rgb" | "hsl"
+    /** The fields a person switches between with a button before them, in order, starting at `ColorPicker::format` where it is among them. One or none: no button. */
+    formats?: ("hex" | "rgb" | "hsl") | ("hex" | "rgb" | "hsl")[]
+    /** A swatch of `color` after those it has: a press of it makes the color it. */
+    swatch?: string
+    /** Swatches after those it has, in a row between the rails and the fields. */
+    swatches?: string | string[]
+    /** What the picker is called, to what reads the tree: a group of its sliders and fields. */
+    label?: string
+    /** Whether it takes no input: dimmed, and nothing in it is pressed, dragged or typed in. */
+    disabled?: boolean
+    /** Whether it is drawn without its panel: the room inside it is kept, its fill, edge, corners and shadow are not. What a popover that holds it has. */
+    bare?: boolean
+    /** The word for saturation in what the area says to tooling. "Saturation". */
+    saturationLabel?: string
+    /** The word for brightness in what the area says to tooling. "Brightness". */
+    brightnessLabel?: string
+    /** The name of the rail of hue. "Hue". */
+    hueLabel?: string
+    /** The name of the rail of alpha. "Alpha". */
+    alphaLabel?: string
+    /** The name of the button that switches the fields. "Format". */
+    formatLabel?: string
+    /** Called with the color each time a person changes it: as a thumb moves, as a key steps, as a swatch is pressed, as a field is committed. Not called for what is so already, nor when the app sets the color. Each call adds a handler. */
+    onChange?: (value0: string) => any
+    /** Called with the color when a change is over, where it is another than it was as the change began: a drag let go, a key's step, a swatch's press, a field committed. Each call adds a handler. */
+    onChangeEnd?: (value0: string) => any
+    /** Puts the picker in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this picker over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the panel. The area is `{id}-area`, the rails `{id}-hue` and `{id}-alpha`, the hex field `{id}-hex`, the swatches `{id}-swatch-0` and on, the button of the fields `{id}-format`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const ColorPicker: (props: ColorPickerProps) => LurqElement
 
   /** lurq::ui's ColorSwatch, built from its own setters. */
   export interface ColorSwatchProps extends Omit<Modifiers, "size" | "disabled" | "onClick" | "id" | "focusable"> {
@@ -1984,7 +2035,7 @@ declare module "lurq" {
   /** lurq::ui's CommandPalette, built from its own setters. */
   export interface CommandPaletteProps extends Omit<Modifiers, "placeholder" | "id"> {
     /** What `CommandPalette` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What the input says while nothing is typed. "Type a command or search" by default. */
     placeholder?: string
     /** A command with no group, after what the palette holds already. */
@@ -1996,7 +2047,7 @@ declare module "lurq" {
     /** Called with what the input will hold, each time it is edited: an app that fetches its commands asks for those of the new text, and gives the palette what it found. A second handler is called after the first. */
     onQuery?: (value0: string) => any
     /** The app's own signal for what is typed, in place of the palette's: to read it, or to open the palette with something typed already. */
-    query?: Signal<string>
+    query?: string | Signal<string>
     /** Whether more commands are on their way: the list ends with a spinner while they are. */
     loading?: boolean
     /** What the list says when nothing is found for what is typed. "No results" by default. */
@@ -2027,7 +2078,7 @@ declare module "lurq" {
   /** lurq::ui's ContextMenu, built from its own setters. */
   export interface ContextMenuProps extends Omit<Modifiers, "offset" | "disabled" | "id" | "focusable"> {
     /** What `ContextMenu` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What `ContextMenu` needs: its `target`. */
     target?: Child
     /** A command, after what the menu holds already. */
@@ -2071,8 +2122,12 @@ declare module "lurq" {
   export interface DataListProps extends Omit<Modifiers, "align" | "id"> {
     /** An item: `term`, and what the app puts as its value (a badge, a link, a row of tags). */
     item?: [string, Child]
+    /** Items of `(term, value)`, each as `item` adds it. */
+    items?: ([string, Child]) | ([string, Child])[]
     /** An item whose value is a text, in the value's type. */
     text?: [string, string]
+    /** Items whose values are texts, each as `text` adds it. */
+    texts?: ([string, string]) | ([string, string])[]
     /** Which way each term stands to its value: beside it (`Horizontal`, unless told otherwise), or over it (`Vertical`), for a narrow column. */
     orientation?: "horizontal" | "vertical"
     /** How a term and its value stand to each other across, side by side: `Center` (unless told), the term centered on its value's height; or `Start`, the term at the top of its value, where values wrap onto several lines or are elements of several lines. */
@@ -2088,10 +2143,36 @@ declare module "lurq" {
   }
   export const DataList: (props: DataListProps) => LurqElement
 
+  /** lurq::ui's DatePicker, built from its own setters. */
+  export interface DatePickerProps extends Omit<Modifiers, "focusable"> {
+    /** What `DatePicker` needs: its `value`. */
+    value?: string | Signal<string>
+    /** The other end of a range this picker's date is one end of, which its calendar marks while a person chooses this end: the date of the range's other picker. See `Calendar::other_end`. */
+    otherEnd?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const DatePicker: (props: DatePickerProps) => LurqElement
+
+  /** lurq::ui's DateRangePicker, built from its own setters. */
+  export interface DateRangePickerProps extends Omit<Modifiers, "focusable"> {
+    /** What `DateRangePicker` needs: its `value`. */
+    value?: ([string, string]) | Signal<[string, string]>
+    /** How many months the calendar shows side by side: one as the design draws it, or two. */
+    months?: number
+    /** A range offered beside the calendar under `label`, after those offered already: "Last 7 days", "This month". */
+    preset?: [string, [string, string]]
+    /** Ranges offered beside the calendar, each under its label, after those offered already. */
+    presets?: ([string, [string, string]]) | ([string, [string, string]])[]
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const DateRangePicker: (props: DateRangePickerProps) => LurqElement
+
   /** lurq::ui's Dialog, built from its own setters. */
   export interface DialogProps extends Omit<Modifiers, "size" | "width" | "id"> {
     /** What `Dialog` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What the dialog asks or says: "Delete workspace?". It is also what the dialog is called to tooling that reads the tree. */
     title?: string
     /** More of it, under the title, in the muted color. */
@@ -2155,10 +2236,57 @@ declare module "lurq" {
   }
   export const Dialog: (props: DialogProps) => LurqElement
 
+  /** lurq::ui's DockLayout, built from its own setters. */
+  export interface DockLayoutProps extends Omit<Modifiers, "id" | "focusable"> {
+    /** What `DockLayout` needs: its `state`. */
+    state?: DockStateOptions | Signal<DockStateOptions>
+    /** What `DockLayout` needs: its `panels`. */
+    panels?: DockPanelOptions | DockPanelOptions[]
+    /** A panel, after those it has. */
+    panel?: DockPanelOptions
+    /** Called with the id of a panel let go outside the window: the app may open it in a window of its own. The layout changes nothing by itself. Each call adds. */
+    onDetach?: (value0: string) => any
+    /** What the area of documents shows while no document is in it. */
+    empty?: Child
+    /** What the layout is called to tooling: "Dock layout" unless told. */
+    label?: string
+    /** The name of the button and the item that maximize a group: "Maximize". */
+    maximizeLabel?: string
+    /** The name of the button and the item that give a maximized group its place back: "Restore". */
+    restoreLabel?: string
+    /** The name of a panel's close control and its menu's item: "Close". */
+    closeLabel?: string
+    /** The name of a panel header's button that opens its menu: "More". */
+    moreLabel?: string
+    /** The menu's item that floats a panel: "Float". */
+    floatLabel?: string
+    /** The menu's item that hides a panel into a strip: "Hide". */
+    hideLabel?: string
+    /** The button and the item that put a hidden panel back in its group: "Put back". */
+    putBackLabel?: string
+    /** The menu's item that docks a panel along the left edge: "Move to the left". */
+    moveLeftLabel?: string
+    /** The menu's item that docks a panel along the right edge: "Move to the right". */
+    moveRightLabel?: string
+    /** The menu's item that docks a panel along the top: "Move to the top". */
+    moveTopLabel?: string
+    /** The menu's item that docks a panel along the bottom: "Move to the bottom". */
+    moveBottomLabel?: string
+    /** What a strip of hidden panels is called to tooling: "Hidden panels". */
+    stripLabel?: string
+    /** Styles one part of the layout over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the layout's root; its parts are found by ids after it: `{id}-tab-{panel}`, `{id}-group-{panel}` (a group by the first of its panels, and `{id}-body-{panel}` its body, which F6 focuses), `{id}-strip-{panel}`, `{id}-flyout-{panel}`, `{id}-float-{panel}` (a floating group by its first panel), `{id}-maximize-{panel}`, `{id}-close-{panel}`, and `{id}-split-{path}` a split, by the indices from the root (`root` for the root), whose dividers are `{id}-split-{path}-divider-{n}`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const DockLayout: (props: DockLayoutProps) => LurqElement
+
   /** lurq::ui's Drawer, built from its own setters. */
   export interface DrawerProps extends Omit<Modifiers, "width" | "height" | "id"> {
     /** What `Drawer` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** The side of the layout the drawer stands at. At the start or the end it opens with its width, at the top or the bottom with its height. */
     side?: "start" | "end" | "top" | "bottom"
     /** What the drawer is called to tooling that reads the tree: "Navigation". */
@@ -2198,6 +2326,8 @@ declare module "lurq" {
     multiple?: boolean
     /** The greatest size of a file it takes, in bytes. A file whose size is not known is taken. */
     maxSize?: number
+    /** Where its dialog chooses the files from, in place of what it accepts: see `FileDialog::sources`. */
+    sources?: ("files" | "photoLibrary" | "camera") | ("files" | "photoLibrary" | "camera")[]
     /** The most files it takes at once: those past it are refused as too many. */
     maxFiles?: number
     /** The icon over its words in place of the upload icon, or `None` for none. */
@@ -2218,6 +2348,10 @@ declare module "lurq" {
     invalid?: boolean
     /** Whether it takes no files: no drop, no press, dimmed. */
     disabled?: boolean
+    /** Called with the files it took from a drop or from its dialog, in their order. A second handler is called after the first. */
+    onFiles?: (value0: ({ name?: string; size?: number; path?: string }) | ({ name?: string; size?: number; path?: string })[]) => any
+    /** Called with the files of a drop or of its dialog it did not take, and why. A second handler is called after the first. */
+    onReject?: (value0: ({ file?: { name?: string; size?: number; path?: string }; reason?: string }) | ({ file?: { name?: string; size?: number; path?: string }; reason?: string })[]) => any
     /** Puts the zone in a state the theme's recipe names, or takes it out: `DragOver` and `Rejected` draw a drag with none, for a gallery or a test. */
     state?: [string, boolean]
     /** Styles one part of this zone over what the theme gives it. */
@@ -2232,13 +2366,13 @@ declare module "lurq" {
   /** lurq::ui's Editable, built from its own setters. */
   export interface EditableProps extends Omit<Modifiers, "placeholder" | "disabled" | "id" | "focusable"> {
     /** What `Editable` needs: its `value`. */
-    value?: Signal<string>
+    value?: string | Signal<string>
     /** Called with the new text when an edit that changed it is kept: by Enter, the button, or leaving the field. Bound, the signal is set first. Not when the app sets the signal, and not for an edit that changed nothing. */
     onChange?: (value0: string) => any
     /** Called when an edit is dropped: by Escape or the button. */
     onCancel?: () => any
     /** Whether it is being edited, in the app's signal: the app starts an edit by setting it, and it is set as a person starts one and as one ends. Without it a mounted editable keeps this itself. */
-    editing?: Signal<boolean>
+    editing?: boolean | Signal<boolean>
     /** Whether an editable that keeps this itself is being edited as it is first shown: a name just made. */
     defaultEditing?: boolean
     /** Called when a person starts an edit, with `true`, and when one ends, with `false`: after the signal is set, and after `on_change` or `on_cancel`. Not when the app sets the signal. */
@@ -2340,7 +2474,7 @@ declare module "lurq" {
     /** Whether what it opens is shown. */
     open?: boolean
     /** Open while `open` is true, which a press of the tile turns. The handlers of `on_open_change` are told of a press after the signal is set; a value the app sets is told to none of them. */
-    bind?: Signal<boolean>
+    bind?: boolean | Signal<boolean>
     /** Whether the tile takes no input. */
     disabled?: boolean
     /** Whether the tile is as wide as what holds it, in place of the design's 260. */
@@ -2429,10 +2563,65 @@ declare module "lurq" {
   }
   export const Fieldset: (props: FieldsetProps) => LurqElement
 
+  /** lurq::ui's FileUpload, built from its own setters. */
+  export interface FileUploadProps extends Omit<Modifiers, "maxSize" | "disabled" | "id" | "focusable"> {
+    /** What `FileUpload` needs: its `files`. */
+    files?: (UploadFileOptions | UploadFileOptions[]) | Signal<UploadFileOptions | UploadFileOptions[]>
+    /** The files it takes: as a drop zone's `accept`. */
+    accept?: string | string[]
+    /** Whether it takes more than one file: it does unless told. */
+    multiple?: boolean
+    /** The greatest size of a file it takes, in bytes. */
+    maxSize?: number
+    /** Where its dialog chooses the files from, in place of what it accepts: see `FileDialog::sources`. */
+    sources?: ("files" | "photoLibrary" | "camera") | ("files" | "photoLibrary" | "camera")[]
+    /** The most files its list holds: what would be past it is refused as too many. */
+    maxFiles?: number
+    /** Whether files are given by a drop zone over the list, in place of the button. */
+    zone?: boolean
+    /** The zone's title, where it has a zone, in place of "Drop files here". */
+    title?: string
+    /** The zone's description, where it has a zone, in place of "or click to browse". */
+    description?: string
+    /** What the button says, in place of "Choose files". */
+    chooseLabel?: string
+    /** What a file's remove control is called before its name, in place of "Remove". */
+    removeLabel?: string
+    /** What a failed file's retry control is called before its name, in place of "Retry". */
+    retryLabel?: string
+    /** How a file's size is said, in place of "4 KB", "1.2 MB". */
+    sizeText?: (value0: number) => any
+    /** What it is called to what reads the tree, and the title of its dialog. */
+    label?: string
+    /** Whether what was given is wrong: the button's or the zone's edge in the destructive color. */
+    invalid?: boolean
+    /** Whether it takes no files, and no file is removed or sent again. */
+    disabled?: boolean
+    /** Called with the whole new list when a person gives or removes files; bound, after the signal is set. A second handler is called after the first. */
+    onChange?: (value0: ({ id?: string; file?: { name?: string; size?: number; path?: string }; state?: string; progress?: number; error?: string }) | ({ id?: string; file?: { name?: string; size?: number; path?: string }; state?: string; progress?: number; error?: string })[]) => any
+    /** Called with the files given, after the list: those to send. A second handler is called after the first. */
+    onFiles?: (value0: ({ name?: string; size?: number; path?: string }) | ({ name?: string; size?: number; path?: string })[]) => any
+    /** Called with the files it refused, and why. A second handler is called after the first. */
+    onReject?: (value0: ({ file?: { name?: string; size?: number; path?: string }; reason?: string }) | ({ file?: { name?: string; size?: number; path?: string }; reason?: string })[]) => any
+    /** Called with a file a person removed from the list, after the list: one being sent is to be stopped. A second handler is called after the first. */
+    onRemove?: (value0: { id?: string; file?: { name?: string; size?: number; path?: string }; state?: string; progress?: number; error?: string }) => any
+    /** Called with a failed file a person asked to send again; the app sets it uploading. A second handler is called after the first. */
+    onRetry?: (value0: { id?: string; file?: { name?: string; size?: number; path?: string }; state?: string; progress?: number; error?: string }) => any
+    /** Puts the upload in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this upload over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the upload's element. Its button or zone has the id `<id>-trigger`, each file `<id>-<file's id>`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const FileUpload: (props: FileUploadProps) => LurqElement
+
   /** lurq::ui's FindBar, built from its own setters. */
   export interface FindBarProps extends Omit<Modifiers, "disabled" | "placeholder" | "id" | "focusable"> {
     /** What `FindBar` needs: its `query`. */
-    query?: Signal<string>
+    query?: string | Signal<string>
     /** Called after each edit of the field, with what it holds then: where the app finds it again. */
     onQuery?: (value0: string) => any
     /** What going to the next match does: Enter in the field, F3, the down arrow. */
@@ -2444,33 +2633,33 @@ declare module "lurq" {
     /** What the bar says of the count, in place of "3 of 12" and "No results": told the current match and how many there are. */
     countText?: (value0: number, value1: number) => any
     /** Whether the search matches the case of what is typed, bound to the app's signal: with it the bar has the option "Aa" in its field. */
-    matchCase?: Signal<boolean>
+    matchCase?: boolean | Signal<boolean>
     /** Whether the search matches the case, held by the app: each press tells `on_change` the other value. */
     matchCaseControlled?: [boolean, (value0: boolean) => any]
     /** Called when a person turns matching the case on or off, after the signal is set. */
     onMatchCaseChange?: (value0: boolean) => any
     /** Whether the search matches whole words only, bound to the app's signal: with it the bar has the option "ab" in its field. */
-    wholeWord?: Signal<boolean>
+    wholeWord?: boolean | Signal<boolean>
     /** Whether the search matches whole words only, held by the app. */
     wholeWordControlled?: [boolean, (value0: boolean) => any]
     /** Called when a person turns matching whole words on or off, after the signal is set. */
     onWholeWordChange?: (value0: boolean) => any
     /** Whether what is typed is a regular expression, bound to the app's signal: with it the bar has the option ".*" in its field. */
-    regex?: Signal<boolean>
+    regex?: boolean | Signal<boolean>
     /** Whether what is typed is a regular expression, held by the app. */
     regexControlled?: [boolean, (value0: boolean) => any]
     /** Called when a person turns the regular expression on or off, after the signal is set. */
     onRegexChange?: (value0: boolean) => any
     /** What the matches are replaced with: with it the bar has the replace row under its field, with the buttons that replace the current match and all of them. */
-    replace?: Signal<string>
+    replace?: string | Signal<string>
     /** Whether the replace row is shown, bound to the app's signal: with it the bar has the chevron before its field that shows the row and hides it. Without it the row is always shown where there is a replace text. */
-    replaceOpen?: Signal<boolean>
+    replaceOpen?: boolean | Signal<boolean>
     /** What replacing the current match does, with the replace text: its button, and Enter in the replace field. */
     onReplace?: (value0: string) => any
     /** What replacing every match does, with the replace text. */
     onReplaceAll?: (value0: string) => any
     /** Whether the bar is open, bound to the app's signal, which Escape and the close button set to false. Without it the bar is always shown. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** Called when a person dismisses the bar, by Escape or its close button: after the signal is set. */
     onDismiss?: () => any
     /** Called with false when a person closes the bar, after `on_dismiss`. */
@@ -2523,7 +2712,7 @@ declare module "lurq" {
   export const FindBar: (props: FindBarProps) => LurqElement
 
   /** lurq::ui's FloatingPanel, built from its own setters. */
-  export interface FloatingPanelProps extends Omit<Modifiers, "id"> {
+  export interface FloatingPanelProps extends Omit<Modifiers, "size" | "minSize" | "id"> {
     /** What `FloatingPanel` needs: its `title`. */
     title?: string
     /** Free content of the panel, in order, after what it holds. */
@@ -2532,8 +2721,10 @@ declare module "lurq" {
     media?: Child
     /** A button of the title bar, after those it has and before its own: its icon, what it is called to tooling, and what a press runs. */
     button?: [string, string, () => any]
+    /** The menu the "more" button of its title bar opens: whether it is open is the app's, and `items` makes its items each time the panel is drawn. */
+    menu?: [boolean | Signal<boolean>, () => any]
     /** Whether it shows what it holds (`true`) or its title bar alone: the app's signal, which its collapse button turns. Without one the panel keeps its own. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** Whether it is open as it first shows, where the app gives no signal: it is unless told. */
     defaultOpen?: boolean
     /** Called with whether it is open when its collapse button turns it. Not when the app sets the signal. A second handler is called after the first. */
@@ -2548,6 +2739,24 @@ declare module "lurq" {
     closeButton?: boolean
     /** Whether Escape anywhere in it closes it, where it has `on_dismiss`: it does unless told. */
     dismissOnEscape?: boolean
+    /** Its place in the room it floats in, from its top start: the app's signal, which a drag and the keys set. Without one the panel keeps its own, 16 in from the top start unless `FloatingPanel::default_position` says. */
+    position?: ([number, number]) | Signal<[number, number]>
+    /** Its place, the app's to hold: `on_position_change` is told where a drag and the keys move it, and it stands where the app says next. */
+    positionControlled?: [[number, number], (value0: [number, number]) => any]
+    /** Where it first stands, where the app gives no place of its own. */
+    defaultPosition?: [number, number]
+    /** Called with its new place when a person moves it. Not when the app sets the signal. A second handler is called after the first. */
+    onPositionChange?: (value0: [number, number]) => any
+    /** Its size: the app's signal, which a person resizing it sets. `None` is the board's width of 240 and the height of what it holds; a size of its own makes what it holds scroll in it. Without a signal the panel keeps its own. */
+    size?: ([number, number]) | Signal<[number, number]>
+    /** Its size, the app's to hold: `on_size_change` is told the size a person resizes it to, and it has the size the app says next. */
+    sizeControlled?: [[number, number], (value0: [number, number]) => any]
+    /** The size it first has, where the app gives none of its own. */
+    defaultSize?: [number, number]
+    /** Called with its new size when a person resizes it. Not when the app sets the signal. A second handler is called after the first. */
+    onSizeChange?: (value0: [number, number]) => any
+    /** The least size a person resizes it to: 160 by 80 unless told. */
+    minSize?: [number, number]
     /** Whether its edges and its corner resize it: they do unless told. */
     resizable?: boolean
     /** What it is called to tooling: its title unless told. */
@@ -2629,6 +2838,10 @@ declare module "lurq" {
   export interface HighlightProps extends Omit<Modifiers, "id"> {
     /** What `Highlight` needs: its `text`. */
     text?: string
+    /** A mark on bytes `range` of the text, after the ones it has. */
+    mark?: [number, number]
+    /** Marks on ranges of the text, after the ones it has: the matches of a search. */
+    marks?: ([number, number]) | ([number, number])[]
     /** Which of the marks is the current one, by its index: drawn stronger, and brought into view where the highlight is mounted. `None` for none. */
     current?: number
     /** Whether the marks' words keep the text's weight, whatever the recipe gives a mark: the find in a text, which must not wrap again as the query is typed. The board's weight, 500, by default. */
@@ -2655,6 +2868,8 @@ declare module "lurq" {
     media?: Child
     /** Adds a fact under the description, after those it has: a short text, "Joined March 2024", and before it an icon of the theme's set by its name, or `None` for no icon. */
     fact?: [string, string]
+    /** Adds several facts, each its text and its icon or `None`. */
+    facts?: ([string, string]) | ([string, string])[]
     /** Adds several things the card holds. */
     children?: Child | Child[]
     /** Which side of what it is about the card is on, and which edge of it it lines up with: under it and centered (`Placement::Bottom`) by default. */
@@ -2698,6 +2913,8 @@ declare module "lurq" {
     color?: string
     /** Whether the icon turns, once in `SPIN_PERIOD`: a spinner. It turns as its `spin_motion` says, or the theme's (`Theme::spin_motion`). */
     spin?: boolean
+    /** How the icon turns where it spins, in place of the theme's motion: in steps, still where motion is reduced. */
+    spinMotion?: number
     /** Its `id`. */
     id?: string
   }
@@ -2757,6 +2974,10 @@ declare module "lurq" {
   export interface InputGroupProps extends Omit<Modifiers, "size" | "disabled" | "id" | "onInput"> {
     /** What `InputGroup` needs: its `input`. */
     input?: InputOptions
+    /** What stands before the input, after what stands there already: a text with `.leading("https://")`. */
+    leading?: string
+    /** What stands after the input, after what stands there already. */
+    trailing?: string
     /** An `InputSize`, or a size the theme's recipe names: the input's, and each button's and select's in the group. */
     size?: string
     /** Whether what the input holds is wrong: the box's edge is in the destructive color. */
@@ -2789,7 +3010,7 @@ declare module "lurq" {
   /** lurq::ui's InputOtp, built from its own setters. */
   export interface InputOtpProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
     /** What `InputOtp` needs: its `value`. */
-    value?: Signal<string>
+    value?: string | Signal<string>
     /** How many characters the code has: a cell for each. At least one. */
     length?: number
     /** How the cells are grouped, from the first: `3, 3` is three cells, a separator, and three more. Cells past the groups are a group of their own; groups past the length are left out. */
@@ -2852,93 +3073,6 @@ declare module "lurq" {
   }
   export const Kbd: (props: KbdProps) => LurqElement
 
-  /** lurq::ui's Lightbox, built from its own setters. */
-  export interface LightboxProps extends Omit<Modifiers, "wrap" | "width" | "height" | "id"> {
-    /** What `Lightbox` needs: its `open`. */
-    open?: Signal<boolean>
-    /** What `Lightbox` needs: its `pictures`. */
-    pictures?: PictureOptions | PictureOptions[]
-    /** One more picture, after the others. */
-    picture?: PictureOptions
-    /** Which picture is shown, counted from 0, to read and to set. Without it the lightbox keeps it, and starts at the first. */
-    index?: Signal<number>
-    /** Which picture is shown, as the app says it each time: the lightbox asks for another with `on_change` and shows what it is told. */
-    indexControlled?: [number, (value0: number) => any]
-    /** Called when another picture is turned to, with the one it is. */
-    onIndexChange?: (value0: number) => any
-    /** How close the picture is, 1 where it fits, to read and to set. Without it the lightbox keeps it. */
-    zoom?: Signal<number>
-    /** Called when the picture is brought closer or further, with how close it is. */
-    onZoomChange?: (value0: number) => any
-    /** How many pictures each way of the one shown are brought on once it is there, so that an arrow shows the next at once: 1 unless told, 0 for none. */
-    preload?: number
-    /** The closest the picture is brought, as a multiple of the size it fits at: 4 unless set. */
-    zoomMax?: number
-    /** Whether the strip of small pictures shows: with more than one picture unless told. */
-    filmstrip?: boolean
-    /** Whether the counter shows: with more than one picture unless told. */
-    counter?: boolean
-    /** What the counter says, from which picture is shown, counted from 1, and how many there are: "3 / 12" unless told. */
-    counterText?: (value0: number, value1: number) => any
-    /** Whether the first picture comes after the last, and the last before the first. */
-    wrap?: boolean
-    /** Shows the Download button, and is called with the picture shown when it is pressed. */
-    onDownload?: (value0: number) => any
-    /** Shows the Share button on a phone, and is called with the picture shown when it is pressed. */
-    onShare?: (value0: number) => any
-    /** An item of the menu behind More on a phone, after Download. More shows where the menu has an item. */
-    menuItem?: MenuItemOptions
-    /** Items of the menu behind More on a phone. */
-    menuItems?: MenuItemOptions | MenuItemOptions[]
-    /** The form (`LightboxVariant`): the phone's where the person points with a finger (`Pointer::Coarse`, `touch_form`), whatever the window's width and the theme's density, unless told. In a narrow window of a desktop it is the desktop's, laid out narrow. Open, it keeps the form it opened in until it closes (in a page, the one it was first shown in), so a finger that lands on it does not change it under itself; the app setting the pointer changes it at once. */
-    variant?: string
-    /** What Share is called: "Share" unless told. */
-    shareLabel?: string
-    /** What More is called: "More" unless told. */
-    moreLabel?: string
-    /** A button of the app's in the top row, before Download. */
-    action?: Child
-    /** Buttons of the app's in the top row. */
-    actions?: Child | Child[]
-    /** Stands in the page where it is declared, in place of over the window: open or not, it is there. */
-    inline?: boolean
-    /** How wide it is where it stands in a page: all the room unless told. */
-    width?: Length
-    /** How high it is where it stands in a page: all the room unless told. */
-    height?: Length
-    /** Called when it is dismissed: by Escape, by a press on what is around the picture, or by Close. */
-    onDismiss?: () => any
-    /** Whether Escape closes it: it does unless told. */
-    dismissOnEscape?: boolean
-    /** Whether a press on the room around the picture closes it: it does unless told. */
-    dismissOnVeil?: boolean
-    /** Whether it has a Close button: it has unless told. */
-    closeButton?: boolean
-    /** What it is called to tooling that reads the tree: "Pictures" unless told. */
-    label?: string
-    /** Its `close_label`. */
-    closeLabel?: string
-    /** Its `previous_label`. */
-    previousLabel?: string
-    /** Its `next_label`. */
-    nextLabel?: string
-    /** Its `zoom_in_label`. */
-    zoomInLabel?: string
-    /** Its `zoom_out_label`. */
-    zoomOutLabel?: string
-    /** Its `fit_label`. */
-    fitLabel?: string
-    /** Its `download_label`. */
-    downloadLabel?: string
-    /** Turns a state a recipe's rules name on or off. */
-    state?: [string, boolean]
-    /** The style of one part, over the theme's. */
-    style?: [string, PartStyleOptions]
-    /** Its `id`. */
-    id?: string
-  }
-  export const Lightbox: (props: LightboxProps) => LurqElement
-
   /** lurq::ui's LineChart, built from its own setters. */
   export interface LineChartProps extends Modifiers {
     /** What `LineChart` needs: its `categories`. */
@@ -2988,10 +3122,14 @@ declare module "lurq" {
     description?: string
     /** The name of the site, in place of the page's: "lurq.dev". Where neither says one, it is the domain of the address. */
     site?: string
+    /** The picture, in place of the page's: an address, a `Source`, or a `Picture` of the app's. */
+    image?: Source
     /** No picture, whatever the page has: the text alone. */
     noImage?: boolean
     /** No name of the site beside its icon: the title alone in a sentence. Tooling still reads it. */
     noSite?: boolean
+    /** The site's icon, in place of the page's: an address, a `Source`, or a `Picture`. */
+    icon?: Source
     /** No icon of the site's, whatever the page has: the link mark. */
     noIcon?: boolean
     /** The page is a video, `length` seconds long where that is known: the play mark and the length over its picture. */
@@ -3151,7 +3289,7 @@ declare module "lurq" {
   /** lurq::ui's MediaSpeedMenu, built from its own setters. */
   export interface MediaSpeedMenuProps extends Omit<Modifiers, "offset" | "id" | "focusable"> {
     /** What `MediaSpeedMenu` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What `MediaSpeedMenu` needs: its `anchor`. */
     anchor?: ElementRef
     /** What `MediaSpeedMenu` needs: its `rate`. */
@@ -3221,9 +3359,9 @@ declare module "lurq" {
   /** lurq::ui's MediaVolume, built from its own setters. */
   export interface MediaVolumeProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
     /** What `MediaVolume` needs: its `volume`. */
-    volume?: Signal<number>
+    volume?: number | Signal<number>
     /** Muted while `muted` is true, which a press of the button turns, and which dragging the slider up from nothing turns off. */
-    muted?: Signal<boolean>
+    muted?: boolean | Signal<boolean>
     /** Muted while `muted` is true, held by the app, which is told what a press makes it. */
     mutedControlled?: [boolean, (value0: boolean) => any]
     /** Called with the volume each time a person moves it. Bound, after the signal is set. A second handler is called after the first. */
@@ -3262,9 +3400,11 @@ declare module "lurq" {
   /** lurq::ui's Mentions, built from its own setters. */
   export interface MentionsProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "id" | "focusable"> {
     /** What `Mentions` needs: its `value`. */
-    value?: Signal<string>
+    value?: string | Signal<string>
     /** What `Mentions` needs: its `controller`. */
     controller?: MentionsControllerOptions
+    /** Offers `options` after `trigger`: a list of `Mention`s, narrowed to what is typed after the trigger, or a function of what is typed. */
+    trigger?: [string, MentionOptions | MentionOptions[]]
     /** Called with the text of an offer as it is chosen. */
     onMention?: (value0: string) => any
     /** Other tokens of the app's in the text, besides the mentions: how it finds them. */
@@ -3307,7 +3447,7 @@ declare module "lurq" {
   /** lurq::ui's Menu, built from its own setters. */
   export interface MenuProps extends Omit<Modifiers, "offset" | "id" | "focusable"> {
     /** What `Menu` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What `Menu` needs: its `anchor`. */
     anchor?: ElementRef
     /** Anything a menu holds, after what it holds already: an item, a separator, a heading, an element or a section that scrolls. */
@@ -3342,12 +3482,14 @@ declare module "lurq" {
     within?: ElementRef
     /** Places the menu by the box of `element` in place of its anchor's, as it was last laid out: at its placement of that box, `offset` away, and flipped and clamped there (`Overlay::placed_by`). The anchor stays what opens it and where the focus goes back. A menu at the end of a row that a button inside the row opens. */
     placedBy?: ElementRef
+    /** A point of the window, in logical pixels, that the menu stands at in place of its anchor: its corner there, `offset` away on both axes, opening down and toward the end, and the other way where the window has no room (`Overlay::at`). The placement is not used. The anchor is still what opens it. `None`, the default, places it by its anchor. */
+    at?: [number, number]
     /** Called when a person closes the menu other than by choosing: Escape, a press outside it, or Tab. Not when the app sets its signal. A second handler is called after the first. */
     onDismiss?: () => any
     /** Called with `false` when a person closes the menu: a choice, Escape, a press outside it, or Tab. The menu is opened by its anchor, which the app wires. A second handler is called after the first. */
     onOpenChange?: (value0: boolean) => any
     /** Which item's page the menu shows in its place, by the item's place among what the menu holds (items, separators and headings counted): `None` for the menu's own items. Choosing an item that has a `page` sets it, and so does Right on that item; the row at the top of the page, Left and a person closing the menu set it back to `None`. A menu whose items have pages is given this; without it a press of such an item shows nothing. */
-    page?: Signal<number>
+    page?: number | Signal<number>
     /** What the row that goes back from a page is called to what reads the tree, before the page's title: "Back" unless told. */
     backLabel?: string
     /** Whether Escape closes the menu. On by default. */
@@ -3420,7 +3562,7 @@ declare module "lurq" {
   /** lurq::ui's Menubar, built from its own setters. */
   export interface MenubarProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
     /** What `Menubar` needs: its `open`. */
-    open?: Signal<number>
+    open?: number | Signal<number>
     /** A menu, after the bar's others. */
     menu?: MenubarMenuOptions
     /** Menus, in order, after the bar's others. */
@@ -3443,7 +3585,7 @@ declare module "lurq" {
   /** lurq::ui's MessageBox, built from its own setters. */
   export interface MessageBoxProps extends Omit<Modifiers, "width" | "id"> {
     /** What `MessageBox` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** A `MessageBoxVariant`, or a variant the theme's recipe names: the icon and its colors. */
     variant?: string
     /** An icon of the theme's set in place of the variant's: `trash` for a question that deletes. `None` for no icon, and no mark it stands in. */
@@ -3455,11 +3597,11 @@ declare module "lurq" {
     /** What the message box is called to tooling that reads the tree, over its title. */
     label?: string
     /** A text a person opens to see more, under the description: what failed and where. It is open while `open` holds `true`, and its trigger turns it. */
-    detail?: [string, Signal<boolean>]
+    detail?: [string, boolean | Signal<boolean>]
     /** The label of what opens the detail: "Details" when not given. */
     detailLabel?: string
     /** A checkbox at the start of the footer, checked while `checked` holds `true`: "Don't ask again". */
-    checkbox?: [string, Signal<boolean>]
+    checkbox?: [string, boolean | Signal<boolean>]
     /** An answer: a button with `label`, which closes the message box and then runs `handler`. The plain answers stand at the start of the footer in the order they are given; at its end the cancel answer stands first and the others after it in their order. */
     answer?: [string, "default" | "cancel" | "destructive" | "plain", () => any]
     /** A width of its own over the board's 400: logical pixels, or any `Length`. */
@@ -3531,13 +3673,13 @@ declare module "lurq" {
     /** Whether it stays at the top of the page that scrolls it. */
     sticky?: boolean
     /** Which item's panel is open, by its index among the items: the app's (see `NavigationMenu::open`). */
-    open?: Signal<number>
+    open?: number | Signal<number>
     /** What hears a panel of its links open, another take its place, or the open one close (see `NavigationMenu::on_open_change`). */
     onOpenChange?: (value0: number) => any
     /** What hears the menu button open the links over the page, or close them. */
     onMenuOpenChange?: (value0: boolean) => any
     /** On a narrow window, whether the links are open over the page: the app's signal, which the menu button turns, and choosing a link, Escape and a press on the veil clear. Without one the bar keeps its own. */
-    menuOpen?: Signal<boolean>
+    menuOpen?: boolean | Signal<boolean>
     /** Whether its links are behind the menu button, whatever the window's width: they are below the `md` breakpoint unless told. */
     narrow?: boolean
     /** Puts the bar in a state the theme's recipe names, or takes it out. */
@@ -3581,7 +3723,7 @@ declare module "lurq" {
     /** Items, in order, after those it holds. */
     items?: NavItemOptions | NavItemOptions[]
     /** Which item's panel is open, by its index among the items: the app's, which a press, the pointer and the keys set, and Escape, a press outside, a choice and the pointer going clear. Without one the menu keeps its own. */
-    open?: Signal<number>
+    open?: number | Signal<number>
     /** What hears a panel open, another take its place, or the open one close: the index of the item whose panel is open now, `None` when none is. */
     onOpenChange?: (value0: number) => any
     /** How its items look: a `NavigationMenuVariant`, or a variant a theme's recipe names. `Menu` unless told. */
@@ -3649,7 +3791,7 @@ declare module "lurq" {
   /** lurq::ui's NotificationCenter, built from its own setters. */
   export interface NotificationCenterProps extends Omit<Modifiers, "offset" | "width" | "maxHeight" | "id"> {
     /** What `NotificationCenter` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What `NotificationCenter` needs: its `anchor`. */
     anchor?: ElementRef
     /** What opens and closes it: the bell, a `Button` or a `Badge` with its count on one. It is put before the panel, is its anchor, and a press of it turns the signal. It says to what reads the tree whether the panel is open. */
@@ -3708,7 +3850,7 @@ declare module "lurq" {
   /** lurq::ui's NumberInput, built from its own setters. */
   export interface NumberInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onBlur" | "id" | "focusable"> {
     /** What `NumberInput` needs: its `value`. */
-    value?: Signal<number>
+    value?: number | Signal<number>
     /** The least value. None where it is not given: Home then moves the caret, and a minus can be typed. */
     min?: number
     /** The greatest value. None where it is not given: End then moves the caret. */
@@ -3816,7 +3958,7 @@ declare module "lurq" {
   /** lurq::ui's Pagination, built from its own setters. */
   export interface PaginationProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
     /** What `Pagination` needs: its `page`. */
-    page?: Signal<number>
+    page?: number | Signal<number>
     /** What `Pagination` needs: its `pages`. */
     pages?: number
     /** The pages are those of `total` items, `page_size` to a page: in place of a number of pages, and with what the compact form says of them. */
@@ -3858,6 +4000,8 @@ declare module "lurq" {
     media?: Child
     /** A button at its end, after those it has: its icon, what it is called to tooling, and what a press runs. */
     button?: [string, string, () => any]
+    /** The menu its "more" button opens, after its buttons: whether it is open is the app's, and `items` makes its items. */
+    menu?: [boolean | Signal<boolean>, () => any]
     /** Called on a press of its close button, which it shows once this is given. A second handler is called after the first. */
     onClose?: () => any
     /** What its "more" button is called to tooling: "More" unless told. */
@@ -3879,7 +4023,7 @@ declare module "lurq" {
   /** lurq::ui's PasswordInput, built from its own setters. */
   export interface PasswordInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "id" | "focusable"> {
     /** What `PasswordInput` needs: its `value`. */
-    value?: Signal<string>
+    value?: string | Signal<string>
     /** What the input says while it is empty. */
     placeholder?: string
     /** A glyph of the theme's set at the start of the box: a lock. */
@@ -3889,7 +4033,7 @@ declare module "lurq" {
     /** Whether the password is shown as it is typed, in place of its mask. */
     reveal?: boolean
     /** Shown while `revealed` is true, which the button turns. */
-    bindReveal?: Signal<boolean>
+    bindReveal?: boolean | Signal<boolean>
     /** Called on a press of the button with whether the password is to be shown. A second handler is called after the first. */
     onReveal?: (value0: boolean) => any
     /** Whether the button that shows the password is drawn: it is unless the app says not. */
@@ -3936,9 +4080,11 @@ declare module "lurq" {
   /** lurq::ui's PathField, built from its own setters. */
   export interface PathFieldProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "id" | "focusable"> {
     /** What `PathField` needs: its `value`. */
-    value?: Signal<string>
+    value?: string | Signal<string>
     /** What the path is the path of: what the system's dialog chooses when the button of a mounted field opens it, and what the field takes of what is dropped on it (a folder, or a file). Without it the button opens nothing: it tells `on_browse`, and what is dropped is taken whatever it is. */
     picks?: "folder" | "file" | "saveFile"
+    /** The system's dialog as the button opens it: its title, the kinds of file it shows, the name a file to save starts with. It opens where the field's path is unless it is given a folder of its own. */
+    dialog?: FileDialogOptions
     /** What the field says while it is empty. */
     placeholder?: string
     /** The glyph at the start of the box, by its name in the theme's set, in place of the folder (the file, for a field that picks one); or none, `icon(None)`. */
@@ -4060,7 +4206,7 @@ declare module "lurq" {
   /** lurq::ui's Popconfirm, built from its own setters. */
   export interface PopconfirmProps extends Omit<Modifiers, "offset" | "width" | "id"> {
     /** What `Popconfirm` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What `Popconfirm` needs: its `anchor`. */
     anchor?: ElementRef
     /** What is pressed to ask: a button. It is put before the popconfirm, is its anchor, and a press of it turns the signal. */
@@ -4107,7 +4253,7 @@ declare module "lurq" {
   /** lurq::ui's Popover, built from its own setters. */
   export interface PopoverProps extends Omit<Modifiers, "offset" | "width" | "id"> {
     /** What `Popover` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What `Popover` needs: its `anchor`. */
     anchor?: ElementRef
     /** What opens and closes the popover: a button. It is put before the popover, is its anchor, and a press of it turns the signal. While another popup is open a press of it closes that one and opens this one. It says to what reads the tree whether the popover is open. */
@@ -4132,6 +4278,8 @@ declare module "lurq" {
     withinInset?: [ElementRef, Edges]
     /** Places the popover by the box of `element` in place of its anchor's, as it was last laid out: at its placement of that box, and flipped and clamped there. The anchor stays its trigger and where the focus goes back. A popover over a status bar and at its end, opened by an item of the bar (`Overlay::placed_by`). */
     placedBy?: ElementRef
+    /** A point of the window, in logical pixels, that the popover stands at in place of its anchor: down and toward the end from it, `offset` away on both axes, and on the other side where the window has no room (`Overlay::at`). The placement is not used. `None`, the default, places it by its anchor. */
+    at?: [number, number]
     /** How wide the panel is, in place of what the theme gives it. */
     width?: Length
     /** Whether the popover asks something that has to be answered: an `alertdialog`, and not a `dialog`, to tooling that reads the tree. */
@@ -4216,7 +4364,7 @@ declare module "lurq" {
   /** lurq::ui's ProgressDialog, built from its own setters. */
   export interface ProgressDialogProps extends Omit<Modifiers, "width" | "id"> {
     /** What `ProgressDialog` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** An icon of the theme's set before the title: what kind of work it is. */
     icon?: string
     /** What is being done: "Copying 128 items". It is also what the dialog is called to tooling that reads the tree. */
@@ -4234,7 +4382,7 @@ declare module "lurq" {
     /** What the app says of the rest of the work, under the end of the bar: "about 2 min left". */
     status?: string
     /** A text a person opens to see more, under the footer: the file being copied, a log. It is open while `open` holds `true`, and its trigger at the start of the footer turns it. */
-    detail?: [string, Signal<boolean>]
+    detail?: [string, boolean | Signal<boolean>]
     /** The label of what opens the detail: "Details" when not given. */
     detailLabel?: string
     /** Adds a button of the app's before the cancel one, after those already there: "Pause". It does not close the dialog. */
@@ -4336,6 +4484,8 @@ declare module "lurq" {
     whole?: boolean
     /** Whether the radio is its mark alone: the round mark with its dot while it is selected, in the recipe's parts and states, for a row that is pressed as a whole (a choice among grouped rows). It takes no press, no focus and no stop of Tab, has no label and no count, and is hidden from what reads the tree: the row around it is the control, and says that it is chosen. Its id and its element ref are on the mark, its dot `x-dot`. Not unless told. */
     markOnly?: boolean
+    /** A number after the label: how many things the choice holds. "24", "99+". */
+    count?: string
     /** Refers to the mark, what is pressed, once it is laid out: what a popup the radio opens hangs from. */
     elementRef?: ElementRef
     /** Whether the radio is the one of several that is selected. */
@@ -4371,6 +4521,17 @@ declare module "lurq" {
     children?: string | number | (string | number)[]
   }
   export const RadioCard: (props: RadioCardProps) => LurqElement
+
+  /** lurq::ui's RangeSlider, built from its own setters. */
+  export interface RangeSliderProps extends Modifiers {
+    /** What `RangeSlider` needs: its `values`. */
+    values?: ([number, number]) | Signal<[number, number]>
+    /** Called each time a person changes either value, with the two, the low one first: as a drag moves a thumb, a press on the track, a key. Not called when the app sets the signal. Each call adds a handler. */
+    onChange?: (value0: [number, number]) => any
+    /** Called when an interaction is over, with the two values as they then are, where they are others than they were as it began: the drag let go, the press on the track or the key's step made. Each call adds a handler. */
+    onChangeEnd?: (value0: [number, number]) => any
+  }
+  export const RangeSlider: (props: RangeSliderProps) => LurqElement
 
   /** lurq::ui's Reveal, built from its own setters. */
   export interface RevealProps extends Omit<Modifiers, "id" | "focusable"> {
@@ -4462,7 +4623,7 @@ declare module "lurq" {
   /** lurq::ui's SearchField, built from its own setters. */
   export interface SearchFieldProps extends Omit<Modifiers, "placeholder" | "refElement" | "onInput" | "size" | "disabled" | "id" | "focusable"> {
     /** What `SearchField` needs: its `value`. */
-    value?: Signal<string>
+    value?: string | Signal<string>
     /** What the field says while it is empty. */
     placeholder?: string
     /** The key that reaches the field, shown at its end while it is empty: `/`, `Ctrl K`. The app binds the key. */
@@ -4511,7 +4672,7 @@ declare module "lurq" {
   /** lurq::ui's SeekBar, built from its own setters. */
   export interface SeekBarProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
     /** What `SeekBar` needs: its `position`. */
-    position?: Signal<number>
+    position?: number | Signal<number>
     /** What `SeekBar` needs: its `duration`. */
     duration?: number
     /** How far what is played is loaded, in seconds from its start: drawn between what is played and the rest. */
@@ -4555,6 +4716,12 @@ declare module "lurq" {
   export interface SelectionMarqueeProps extends Omit<Modifiers, "disabled" | "id"> {
     /** What `SelectionMarquee` needs: its `child`. */
     child?: Child
+    /** Called once with the rectangle as a drag becomes a marquee: where the app keeps what was selected before it. A second handler is called after the first. */
+    onStart?: (value0: { x?: number; y?: number; width?: number; height?: number; mode?: string }) => any
+    /** Called with the rectangle each time it changes, after `on_start`: as the pointer moves, and as the surface scrolls under it. */
+    onChange?: (value0: { x?: number; y?: number; width?: number; height?: number; mode?: string }) => any
+    /** Called with the last rectangle when the button comes up. Not called for a marquee Escape ended. */
+    onChangeEnd?: (value0: { x?: number; y?: number; width?: number; height?: number; mode?: string }) => any
     /** Called when Escape ends a marquee: where the app puts back what was selected before it. */
     onCancel?: () => any
     /** Whether the surface takes no drag. */
@@ -4602,7 +4769,7 @@ declare module "lurq" {
     /** Whether the rows under the card's own row are shown. The card does not keep it: the app says so, and hears of a press with `on_open_change`. */
     open?: boolean
     /** Open while `open` is true, which a press of the card's own row turns. The handlers of `on_open_change` are told of a press after the signal is set; a value the app sets is told to none of them. */
-    bind?: Signal<boolean>
+    bind?: boolean | Signal<boolean>
     /** Whether the card starts open, where it keeps that itself: mounted, with neither `open` nor `bind`. */
     defaultOpen?: boolean
     /** Called on a press of the card's own row, with what the card is to be: open if it was closed. Not for what the app sets. A second handler is called after the first. */
@@ -4629,7 +4796,7 @@ declare module "lurq" {
   /** lurq::ui's Sheet, built from its own setters. */
   export interface SheetProps extends Omit<Modifiers, "size" | "id"> {
     /** What `Sheet` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** The edge of the window the sheet comes from. */
     side?: "start" | "end" | "top" | "bottom"
     /** What the sheet is: "Edit profile". It is also what the sheet is called to tooling that reads the tree. */
@@ -4656,8 +4823,10 @@ declare module "lurq" {
     dismissOnEscape?: boolean
     /** What runs when a person closes the sheet, after its signal is set to `false`: by a press on the veil, by its close button, by Escape wherever the focus is, and for a mounted sheet at the bottom by a finger that drags it down and away or taps beside it. A button of the app's that closes it, or the app setting the signal, does not run it. A second handler runs after the first. */
     onDismiss?: () => any
+    /** The heights a mounted sheet at the bottom stands at (`Sheet::mount`): it comes up at the first, and a finger moves it between them. Without them it stands at the height of its size, or of its content. */
+    detents?: ("medium" | "large" | "content") | ("medium" | "large" | "content")[]
     /** Which of the detents a mounted sheet is at, by its place in them: the sheet goes where the signal says, and says here where a finger put it. */
-    detent?: Signal<number>
+    detent?: number | Signal<number>
     /** Whether the body scrolls. It does unless told otherwise; one that does not is laid out in the room the panel has for it, at the start and the end the panel's height less the header and the footer, for what holds a scroll of its own with something that stays beside it: a sidebar with its header and its footer. */
     bodyScrolls?: boolean
     /** Draws the panel where the sheet is declared, whether or not it is open, without the veil and without taking the window: for a gallery, a screenshot, a test. */
@@ -4696,7 +4865,7 @@ declare module "lurq" {
     /** Whether it is the rail of the items' icons: the value of the app's `Signal<bool>` that `SidebarTrigger` turns, `collapsed.get()`. Its width moves between the two. */
     collapsed?: boolean
     /** On a narrow window, whether it is open over the page: the app's signal, which `SidebarTrigger` sets, and choosing an item, Escape and a press on the veil clear. Without one it keeps its own, which only it closes. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** Whether it lies over the page, whatever the window's width: a sidebar does below the `md` breakpoint unless told. */
     narrow?: boolean
     /** Puts the sidebar in a state the theme's recipe names, or takes it out. */
@@ -4745,9 +4914,9 @@ declare module "lurq" {
   /** lurq::ui's SidebarTrigger, built from its own setters. */
   export interface SidebarTriggerProps extends Omit<Modifiers, "id" | "focusable"> {
     /** What `SidebarTrigger` needs: its `collapsed`. */
-    collapsed?: Signal<boolean>
+    collapsed?: boolean | Signal<boolean>
     /** The signal of the sidebar over the page, which the button opens on a narrow window. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** Whether the window is narrow, as the sidebar is told: below the `md` breakpoint unless told. */
     narrow?: boolean
     /** What it is called while the sidebar is beside the page: "Collapse sidebar" unless told otherwise. */
@@ -4764,6 +4933,80 @@ declare module "lurq" {
     focusable?: boolean
   }
   export const SidebarTrigger: (props: SidebarTriggerProps) => LurqElement
+
+  /** lurq::ui's SignaturePad, built from its own setters. */
+  export interface SignaturePadProps extends Omit<Modifiers, "placeholder" | "disabled" | "width" | "height" | "id" | "focusable"> {
+    /** What `SignaturePad` needs: its `signature`. */
+    signature?: SignatureOptions | Signal<SignatureOptions>
+    /** Called with the signature after a stroke is drawn, after Undo and after Clear, once the signal it is bound to is set. Not while a stroke is drawn, nor when the app sets the signal. A second handler is called after the first. */
+    onChange?: (value0: { width?: number; height?: number; strokes?: number }) => any
+    /** What it is called to tooling: the locale's "Signature" unless told. A field gives it its label. */
+    label?: string
+    /** The words under the line: the locale's "Sign above the line" unless told. They stay once it is signed, as the board draws them. Empty (`placeholder("")`), there are none, and the line is alone. */
+    placeholder?: string
+    /** The name of the button that takes back the last stroke: the locale's "Undo" unless told. */
+    undoLabel?: string
+    /** The name of the button that takes back every stroke: the locale's "Clear" unless told. */
+    clearLabel?: string
+    /** What the pad says to tooling once it is signed: the locale's "Signed" unless told. */
+    signedText?: string
+    /** What the pad says to tooling while nothing is signed: the locale's "Not signed" unless told. */
+    emptyText?: string
+    /** Whether it shows the signature and takes nothing: no stroke, no buttons, no stop of Tab. */
+    readOnly?: boolean
+    /** Whether it takes no input: dimmed, no buttons, and no stop of Tab. */
+    disabled?: boolean
+    /** Whether what it holds is wrong: its edge in the destructive color. */
+    invalid?: boolean
+    /** Whether it is as wide as what holds it, in place of the board's 280. */
+    fullWidth?: boolean
+    /** Its width: the board's 280 unless given, and no wider than what holds it. */
+    width?: Length
+    /** Its height: the board's 124 unless given. */
+    height?: Length
+    /** Puts the pad in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this pad over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the pad: what takes the focus. Its surface is `<id>-surface`, its buttons `<id>-undo` and `<id>-clear`. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const SignaturePad: (props: SignaturePadProps) => LurqElement
+
+  /** lurq::ui's Skeleton, built from its own setters. */
+  export interface SkeletonProps extends Omit<Modifiers, "animation" | "width" | "height" | "minWidth" | "maxWidth" | "minHeight" | "maxHeight" | "flex" | "flexShrink" | "id"> {
+    /** How the skeleton moves while it waits, in place of the theme's (`Theme::skeleton_animation`), a pulse unless the theme says otherwise. */
+    animation?: "pulse" | "shimmer" | "none"
+    /** How it pulses or shimmers, in place of the theme's (`Theme::skeleton_motion`): smoothly, or in steps. */
+    motion?: number
+    /** How wide the skeleton is: a number of logical pixels, or `Length::Fill`. For a paragraph, the width of all of it. */
+    width?: Length
+    /** How high the skeleton is. For a paragraph, the height of each line. */
+    height?: Length
+    /** The least it is wide: `0.0` lets a line that shares a row with others give its room up. For a paragraph, of all of it. */
+    minWidth?: Length
+    /** The most it is wide, however much room it has. For a paragraph, all of it. */
+    maxWidth?: Length
+    /** The least it is high. For a paragraph, each line. */
+    minHeight?: Length
+    /** The most it is high. For a paragraph, each line. */
+    maxHeight?: Length
+    /** How round its corners are, in place of its shape's: a step of the theme's radii, or logical pixels. For a paragraph, each line's. */
+    radius?: number
+    /** Its share of the room left in the row or the column it is in, as an element's `flex` is. */
+    flex?: number
+    /** How much of its size it gives up where the row or the column it is in has too little room: `0.0` keeps it whole. */
+    flexShrink?: number
+    /** Puts the skeleton in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this skeleton over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the root. */
+    id?: string
+  }
+  export const Skeleton: (props: SkeletonProps) => LurqElement
 
   /** lurq::ui's Sparkline, built from its own setters. */
   export interface SparklineProps extends Omit<Modifiers, "width" | "height" | "id"> {
@@ -4796,6 +5039,8 @@ declare module "lurq" {
 
   /** lurq::ui's Spinner, built from its own setters. */
   export interface SpinnerProps extends Omit<Modifiers, "size" | "id"> {
+    /** How the ring, the dots or the bars move, in place of the theme's motion (`Theme::spin_motion`): in steps, still where motion is reduced. */
+    motion?: number
     /** What the spinner draws: a ring, dots or bars. */
     kind?: "ring" | "dots" | "bars"
     /** A `SpinnerVariant`, or a variant the theme's recipe names. */
@@ -4825,6 +5070,8 @@ declare module "lurq" {
     pane?: SplitterPaneOptions
     /** Adds panes after the others. */
     panes?: SplitterPaneOptions | SplitterPaneOptions[]
+    /** The sizes of the panes, the app's: a pixel length along the splitter for each pane, as a divider last left them (0 for a closed pane), which the splitter writes as a divider moves. Empty to begin with the sizes the panes were given. Set from a saved layout, a pane of pixels takes its pixels, and one of a share takes the share its pixels were of the room they were saved in. */
+    sizes?: (number | number[]) | Signal<number | number[]>
     /** Called with the sizes of the panes each time a divider moves: while it is dragged, and for each key that moves it. */
     onResize?: (value0: number | number[]) => any
     /** Called with the sizes of the panes once a divider has moved: when a drag that moved it is let go, and after a key, a double press or Enter moved it. */
@@ -4913,6 +5160,8 @@ declare module "lurq" {
     icon?: string
     /** Whether the icon turns, as a spinner does: what the label says is under way. It turns as the theme's `SpinMotion` says, or its own (`spin_motion`). */
     spin?: boolean
+    /** How the icon turns where it spins, in place of the theme's motion. */
+    spinMotion?: number
     /** A `StatusLabelVariant`, or a tone the theme's recipe names. */
     variant?: string
     /** A `StatusLabelSize`, or a size the theme's recipe names. */
@@ -4934,7 +5183,7 @@ declare module "lurq" {
   /** lurq::ui's Steps, built from its own setters. */
   export interface StepsProps extends Omit<Modifiers, "disabled" | "id" | "focusable"> {
     /** What `Steps` needs: its `current`. */
-    current?: Signal<number>
+    current?: number | Signal<number>
     /** What `Steps` needs: its `steps`. */
     steps?: StepOptions | StepOptions[]
     /** Which way the steps run: in a row, or in a column. */
@@ -4973,7 +5222,7 @@ declare module "lurq" {
     /** How far under the top of the container a section's top is when the section becomes the one being read: 24 unless told. More for a container whose top is under a bar that sticks over it. */
     readingLine?: number
     /** The entry marked, the app's: the list sets it as the page scrolls and as an entry is pressed, and marks what the app sets. Without it a mounted list keeps the entry itself. */
-    current?: Signal<number>
+    current?: number | Signal<number>
     /** Called when another section becomes the one being read, by the scroll or by a press, with its place in the list: after the signal is set where the list has one, and not when the app sets it. A second handler is called after the first. */
     onChange?: (value0: number) => any
     /** Called when an entry is pressed, with its place in the list, before the list goes to its section. A second handler is called after the first. */
@@ -5015,6 +5264,8 @@ declare module "lurq" {
     state?: [string, boolean]
     /** Called on a press of its remove button, which a tag with a handler has. */
     onRemove?: () => any
+    /** `on_remove` given what took the tag away: the press of its remove button or the key on it. A tag in a row a press opens stops it (`event.stop_propagation()`), so the row hears nothing. A second handler is called after the first, and with `on_remove`'s in the order they were given. */
+    onRemoveEvent?: (value0: { by?: string }) => any
     /** Styles one part of this tag over what the theme gives it. */
     style?: [string, PartStyleOptions]
     /** The id of the tag's root. */
@@ -5028,7 +5279,7 @@ declare module "lurq" {
   /** lurq::ui's TeachingTip, built from its own setters. */
   export interface TeachingTipProps extends Omit<Modifiers, "offset" | "width" | "id"> {
     /** What `TeachingTip` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What `TeachingTip` needs: its `anchor`. */
     anchor?: ElementRef
     /** What tooling calls it, in place of its title: for a tip with no title, or one whose title says too little alone. */
@@ -5085,7 +5336,9 @@ declare module "lurq" {
   /** lurq::ui's Textarea, built from its own setters. */
   export interface TextareaProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "onBlur" | "id" | "focusable"> {
     /** What `Textarea` needs: its `value`. */
-    value?: Signal<string>
+    value?: string | Signal<string>
+    /** Wavy lines in the destructive color under ranges of what it holds, bytes of its text: what a spelling checker of the app's marks. */
+    squiggles?: ([number, number]) | ([number, number])[]
     /** What it shows while it holds nothing. */
     placeholder?: string
     /** What it is called, to what reads the tree. It draws nothing: the label a person reads is the field's, above it, which gives the textarea this name unless it has its own. */
@@ -5133,6 +5386,8 @@ declare module "lurq" {
     variant?: string
     /** An icon of the theme's set in place of the variant's, which a neutral toast has none of, or none: `icon(None)`. */
     icon?: string
+    /** What can be done about it, before the close control: a `Button` or a `Link`. A toast shown by a `Toasts` leaves when it is pressed. It is the one action: a second takes its place. */
+    action?: ButtonOptions
     /** Whether the toast has its close control. It has unless told otherwise: what a toast is for is to be closed or to leave. */
     closeButton?: boolean
     /** What it is called to tooling that reads the tree, in place of its title. */
@@ -5174,7 +5429,7 @@ declare module "lurq" {
     /** Whether the toggle is on. */
     on?: boolean
     /** On while `on` is true, which a press turns. The handlers of `on_change` are called after the signal is set. */
-    bind?: Signal<boolean>
+    bind?: boolean | Signal<boolean>
     /** Whether the toggle takes no input. */
     disabled?: boolean
     /** Puts the toggle in a state the theme's recipe names, or takes it out. */
@@ -5237,13 +5492,13 @@ declare module "lurq" {
   /** lurq::ui's TokenInput, built from its own setters. */
   export interface TokenInputProps extends Omit<Modifiers, "placeholder" | "size" | "disabled" | "onInput" | "onBlur" | "id" | "focusable"> {
     /** What `TokenInput` needs: its `value`. */
-    value?: Signal<string>
+    value?: string | Signal<string>
     /** The characters that make an item of the draft as Enter does, in place of the comma: of a list (`TokenInput::list`). An item cannot hold one of them; with none, only Enter makes an item. */
     separators?: string | string[]
     /** Whether an item the list already has is not added again: of a list. What was typed is dropped. */
     unique?: boolean
     /** The signal that holds the draft, what is typed and is no item yet, of a list: the query the app reads for suggestions, as a `Combobox`'s is. What the app sets on it is what the input shows after its tokens. */
-    query?: Signal<string>
+    query?: string | Signal<string>
     /** Whether the draft becomes an item when the focus leaves the input, of a list. Otherwise it stays typed. */
     commitOnBlur?: boolean
     /** Called with the list when a person changed it: an item made of the draft, pasted, or taken away. Of a list. */
@@ -5291,6 +5546,10 @@ declare module "lurq" {
 
   /** lurq::ui's Toolbar, built from its own setters. */
   export interface ToolbarProps extends Omit<Modifiers, "size" | "disabled" | "id" | "focusable"> {
+    /** A thing of the bar, after the ones it has: a button, a toggle, a group of toggles, a select, a `ToolbarItem`, a `ToolbarGroup`, `Toolbar::separator`, `Toolbar::spacer`. */
+    item?: Child
+    /** Its `items`. */
+    items?: Child | Child[]
     /** A `ToolbarVariant`, or a variant the theme's recipe names. */
     variant?: string
     /** The size of the bar's buttons and toggles: a `ToolbarSize`, small by default, as the board draws the bar. The bar is as high as they are and its padding. */
@@ -5367,7 +5626,7 @@ declare module "lurq" {
   /** lurq::ui's Tour, built from its own setters. */
   export interface TourProps extends Omit<Modifiers, "offset" | "id"> {
     /** What `Tour` needs: its `current`. */
-    current?: Signal<number>
+    current?: number | Signal<number>
     /** Adds a step after those it has. */
     step?: TourStepOptions
     /** Adds several steps. */
@@ -5436,7 +5695,7 @@ declare module "lurq" {
     /** Adds several things of the app's own. */
     children?: Child | Child[]
     /** Shows the panel over the window beside `anchor` while `open` is `true`, in place of where it is declared: under it, its end at the anchor's end, 6 from it. */
-    anchored?: [Signal<boolean>, ElementRef]
+    anchored?: [boolean | Signal<boolean>, ElementRef]
     /** Which side of its anchor an anchored panel is on, and which edge of it it lines up with: `Placement::BottomEnd` by default, as under a menu bar; `Placement::TopEnd` over a taskbar. */
     placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
     /** How far an anchored panel is from its anchor, along the side it is on: 6 by default. */
@@ -5490,7 +5749,7 @@ declare module "lurq" {
   /** lurq::ui's Waveform, built from its own setters. */
   export interface WaveformProps extends Omit<Modifiers, "disabled" | "id"> {
     /** What `Waveform` needs: its `progress`. */
-    progress?: Signal<number>
+    progress?: number | Signal<number>
     /** What `Waveform` needs: its `peaks`. */
     peaks?: number | number[]
     /** Whether nothing of it was heard yet: every bar is then in the color of the part not played. */
@@ -5515,7 +5774,7 @@ declare module "lurq" {
   export const Waveform: (props: WaveformProps) => LurqElement
 
   /** lurq::ui's WindowChrome, built from its own setters. */
-  export interface WindowChromeProps extends Omit<Modifiers, "id"> {
+  export interface WindowChromeProps extends Omit<Modifiers, "border" | "id"> {
     /** Draws the bar as `platform` has it, in place of the platform the app runs on (`WindowPlatform::current`). */
     platform?: "windows" | "macos" | "gnome" | "kde"
     /** The app's icon in the bar, where the platform shows one (Windows and KDE): a name of the theme's icons, an image of the app's (`ImageData`, with the `raster` feature), or `None` for none. By default the window's own: the image the app set as the window's icon (`WindowHandle::set_icon` or the shell's `with_icon`), or a box where it has none. See `WindowChromeIcon`. */
@@ -5538,6 +5797,12 @@ declare module "lurq" {
     overlay?: Child
     /** Layers laid over the whole window, in order. */
     overlays?: Child | Child[]
+    /** When the app draws the window's chrome: the engine's `WindowChromeMode`. On Windows and macOS by default. */
+    mode?: "platformDefault" | "customDesktop" | "alwaysCustom" | "disabled"
+    /** The zones along the window's edges that resize it: the engine's `ResizeHandlePolicy`. */
+    resizeHandles?: "platformDefault" | "disabled"
+    /** The line around the window: the engine's `ChromeBorderPolicy`, in the theme's `Border` by default. */
+    border?: "platformDefault" | "hidden"
     /** Puts the chrome in a state the theme's recipe names, or takes it out: `WindowChromeState::Inactive` and `WindowChromeState::Maximized` for the still form, which has no window to read them from. */
     state?: [string, boolean]
     /** Styles one part of this chrome over what the theme gives it. */
@@ -5574,8 +5839,6 @@ declare module "lurq" {
     name?: string
     /** The letters the face shows, in place of the initials it takes from the name: the app's own way of making them ("Ada Lovelace" as "AL" where the first two words give them, a project's one letter). The name stays what tooling that reads the tree calls the avatar. Empty letters show the icon of a person, as a name with no letters does. */
     initials?: string
-    /** A picture of the person in place of the initials, which fills the avatar and is clipped to its shape: a `Picture` of pixels the app has, of a file or bytes it decodes, of a resource or an address the app's loader reads, with a cache key and a size to decode to where it wants them. While the picture is on its way, and when it did not come, the avatar shows its initials or its icon, and they go out over the picture when it is there. */
-    picture?: PictureOptions
     /** An icon in place of the initials, by its name in the theme: for what is not a person, a bot or a team. `None` is no icon at all, not even the person a name with no letters has. */
     icon?: string
     /** An `AvatarSize`, or a size the theme's recipe names. */
@@ -5769,6 +6032,40 @@ declare module "lurq" {
     /** The id of the row. */
     id?: string
   }
+  export interface DockPanelOptions {
+    /** What `DockPanel` needs: its `id`. */
+    id?: string
+    /** What `DockPanel` needs: its `title`. */
+    title?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+    /** The icon of the panel: on its button in a strip, and before its title in the documents' tabs. */
+    icon?: string
+    /** What the panel holds, after what it has. It is kept while the panel moves: what is typed in it, where it is scrolled, what is open in it. */
+    child?: Child
+    /** What the panel holds, after what it has. */
+    children?: Child | Child[]
+    /** Whether it has a close control, and its menu a Close: it has unless told. */
+    closeButton?: boolean
+    /** Whether it may float over the layout: let go over nothing, or from its menu. It may unless told. */
+    floatable?: boolean
+    /** Whether it may be hidden into a strip at an edge. It may unless told. */
+    hideable?: boolean
+    /** Whether a person may move it at all: drag it, float it, move it from its menu. It may unless told. */
+    movable?: boolean
+    /** The least size of the panel, which the splits that hold it keep: 120 by 80 unless told. */
+    minSize?: [number, number]
+    /** A count after its title in a tab of capitals (problems: 3); `None` shows none. */
+    count?: number
+    /** Whether what it holds has changes not saved: a dot on its tab in the area of documents. */
+    dirty?: boolean
+    /** What it is called to tooling: its title unless told. */
+    label?: string
+  }
+  export interface DockStateOptions {
+    /** The state brought to the rules (see `make_valid`). */
+    valid?: (value0: string) => any
+  }
   export interface FieldErrorOptions {
     /** What `FieldError` needs: its `label`. */
     label?: string
@@ -5779,11 +6076,25 @@ declare module "lurq" {
     /** A press of the line focuses `field`: the first element that takes the focus under the one the ref is on. A `Field`'s control is under the field's root, so a ref on a row around the field will do. */
     focuses?: ElementRef
   }
+  export interface FileDialogOptions {
+    /** Where the files are chosen from, in place of what the filters take. On a phone the menu before the dialog has these, of what the device has (the camera where it has one and the app's Info.plist says why it uses it), and one alone opens at once. On a desktop, which has no camera to choose from (`FileSource::Camera` is a phone's alone): on macOS the photo library of Photos where it is the one source, on Windows the dialog of files opened in the user's Pictures where the photo library is among them; the dialog of files otherwise. */
+    sources?: ("files" | "photoLibrary" | "camera") | ("files" | "photoLibrary" | "camera")[]
+    /** What its title bar says, where the system draws one. */
+    title?: string
+    /** A choice of the files it shows: `name` and the extensions it holds, without the dot. A second filter is another choice. */
+    filter?: [string, string | string[]]
+    /** Whether several files can be chosen at once. On a phone the camera then takes several photos before it closes (`FileSource::Camera`). */
+    multiple?: boolean
+    /** The name a dialog for where to save (`pick_save`) starts with, where the system follows it. */
+    fileName?: string
+  }
   export interface InputOptions {
     /** What `Input` needs: its `value`. */
-    value?: Signal<string>
+    value?: string | Signal<string>
     /** What would complete what is typed, drawn after it in the muted foreground while the input has the focus with the caret at its end: Tab puts it there, as an edit of the input's. The app gives the rest of the word or the line, for what the input holds now, and none (`""`) where it has nothing to offer. */
     completion?: string
+    /** Wavy lines in the destructive color under ranges of what the input holds, bytes of its text: what a spelling checker of the app's marks. */
+    squiggles?: ([number, number]) | ([number, number])[]
     /** What the input says while it is empty. */
     placeholder?: string
     /** A glyph of the theme's set at the start of the box: a search's magnifier. */
@@ -5911,6 +6222,20 @@ declare module "lurq" {
     /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
     focusable?: boolean
   }
+  export interface MentionOptions {
+    /** What `Mention` needs: its `label`. */
+    label?: string
+    /** The text the offer puts in the field, the trigger included: the app's text for it, which the field's value holds and tooling reads. */
+    text?: string
+    /** An avatar before the label: a person's. */
+    avatar?: AvatarOptions
+    /** An icon before the label, by its name in the theme's set, where the offer has no avatar. */
+    icon?: string
+    /** Whether the offer is shown dimmed and cannot be chosen: a click does nothing, and Up and Down pass it by. */
+    disabled?: boolean
+    /** The id of the offer's row in the list. */
+    id?: string
+  }
   export interface MentionsControllerOptions {
   }
   export interface MenuItemOptions {
@@ -5963,7 +6288,7 @@ declare module "lurq" {
   }
   export interface MenuOptions {
     /** What `Menu` needs: its `open`. */
-    open?: Signal<boolean>
+    open?: boolean | Signal<boolean>
     /** What `Menu` needs: its `anchor`. */
     anchor?: ElementRef
     /** Anything a menu holds, after what it holds already: an item, a separator, a heading, an element or a section that scrolls. */
@@ -5998,12 +6323,14 @@ declare module "lurq" {
     within?: ElementRef
     /** Places the menu by the box of `element` in place of its anchor's, as it was last laid out: at its placement of that box, `offset` away, and flipped and clamped there (`Overlay::placed_by`). The anchor stays what opens it and where the focus goes back. A menu at the end of a row that a button inside the row opens. */
     placedBy?: ElementRef
+    /** A point of the window, in logical pixels, that the menu stands at in place of its anchor: its corner there, `offset` away on both axes, opening down and toward the end, and the other way where the window has no room (`Overlay::at`). The placement is not used. The anchor is still what opens it. `None`, the default, places it by its anchor. */
+    at?: [number, number]
     /** Called when a person closes the menu other than by choosing: Escape, a press outside it, or Tab. Not when the app sets its signal. A second handler is called after the first. */
     onDismiss?: () => any
     /** Called with `false` when a person closes the menu: a choice, Escape, a press outside it, or Tab. The menu is opened by its anchor, which the app wires. A second handler is called after the first. */
     onOpenChange?: (value0: boolean) => any
     /** Which item's page the menu shows in its place, by the item's place among what the menu holds (items, separators and headings counted): `None` for the menu's own items. Choosing an item that has a `page` sets it, and so does Right on that item; the row at the top of the page, Left and a person closing the menu set it back to `None`. A menu whose items have pages is given this; without it a press of such an item shows nothing. */
-    page?: Signal<number>
+    page?: number | Signal<number>
     /** What the row that goes back from a page is called to what reads the tree, before the page's title: "Back" unless told. */
     backLabel?: string
     /** Whether Escape closes the menu. On by default. */
@@ -6239,104 +6566,6 @@ declare module "lurq" {
     /** What `PartTransition` needs: its `duration`. */
     duration?: "fast" | "base" | "slow" | "slower"
   }
-  export interface PictureOptions {
-    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
-    focusable?: boolean
-    /** The key a decoded picture's pixels are kept under, in place of the one its source makes: the same key is the same pixels. An app that stores a hash of what it shows gives it. */
-    cacheKey?: number
-    /** Decodes no larger than `width` by `height` pixels, keeping the ratio and never enlarging: a thumbnail of a large photo does not keep all of it. An SVG, which has no pixels of its own, is drawn as large as fits. */
-    downscaleTo?: [number, number]
-    /** What the picture is called: what it shows of itself where there are no pixels, and its name to tooling that reads the tree. An `alt` text. */
-    label?: string
-    /** Whether the picture says nothing the words around it do not: tooling that reads the tree passes it by. */
-    decorative?: boolean
-    /** The box's width. Not said, it follows the height by the pixels' ratio, or is the pixels' own. */
-    width?: Length
-    /** The box's height. Not said, it follows the width by the pixels' ratio, or is the pixels' own. */
-    height?: Length
-    /** A box of `width` by `height` pixels. */
-    sizePx?: [number, number]
-    /** The box's width over its height, which gives the side that is not said from the one that is, and with neither said makes the box as wide as its room. It holds the box of a picture whose pixels are not there yet. */
-    aspectRatio?: number
-    /** How the pixels fill the box: they cover it unless told. */
-    fit?: "cover" | "contain" | "fill" | "none"
-    /** Where the pixels are held in the box where they are cut or do not fill it: the middle unless told. */
-    anchor?: "topStart" | "topCenter" | "topEnd" | "centerStart" | "center" | "centerEnd" | "bottomStart" | "bottomCenter" | "bottomEnd"
-    /** Its `shape`. */
-    shape?: "rounded" | "circle"
-    /** The pixels alone: no fill of the box, no corners, no line around it. */
-    bare?: boolean
-    /** Which form it is drawn in, a `PictureSize`, in place of the one its width gives it. */
-    size?: string
-    /** What the box shows while the pixels are on their way. */
-    placeholder?: "skeleton" | "none"
-    /** Shows the box as it is while the pixels are on their way, whatever its source: for a picture the app is still fetching and has no source for yet. */
-    loading?: boolean
-    /** How far the load has come, of 1, where the app knows: a rail in the middle of the box in place of the sheen, and along the bottom edge of a small picture. `None` for a load that cannot tell. A picture the app's loader reads from an address shows it by itself where the server says how much there is. */
-    progress?: number
-    /** The line that says a picture did not load: "The picture didn't load." unless told. */
-    errorDescription?: string
-    /** The button that asks again for a picture that did not load: "Try again" unless told. */
-    retryLabel?: string
-    /** What the download button is called: "Download" unless told. */
-    downloadLabel?: string
-    /** What the button that opens the picture in its lightbox is called: "Open" unless told. */
-    openLabel?: string
-    /** What the menu's button is called: "More" unless told. */
-    moreLabel?: string
-    /** Called on a press of the button that asks again for a picture that did not load, before the picture asks. A second handler is called after the first. */
-    onRetry?: () => any
-    /** Called once the picture's pixels are there: once for a source, and again for one asked for anew. */
-    onLoad?: () => any
-    /** A caption under the picture, which makes it a figure: "Figure 1. The lake at dusk." */
-    caption?: string
-    /** The title in the bar over the picture's bottom edge. */
-    title?: string
-    /** The line under the title in the bar. */
-    description?: string
-    /** What stands at the top of the picture, at its start: a badge. */
-    badge?: Child
-    /** Called on a press of the download button, which the bar has once this is given. A second handler is called after the first. */
-    onDownload?: () => any
-    /** An item of the menu behind More, which the bar has once it has an item. The menu opens on a mounted picture. */
-    menuItem?: MenuItemOptions
-    /** Items of the menu behind More, in order. */
-    menuItems?: MenuItemOptions | MenuItemOptions[]
-    /** A button of the app's own in the bar, before the picture's: each call adds one. */
-    action?: Child
-    /** Buttons of the app's own in the bar, in order. */
-    actions?: Child | Child[]
-    /** Whether the bar is drawn. Without it the picture is its pixels, its badge and the app's layer. */
-    bar?: boolean
-    /** Shows the bar, and the ring of the mark of a picture that can be chosen, or hides the bar, whatever the pointer and the focus do: for a picture that always says what it is, and for a gallery's page of states. */
-    forceBarShown?: boolean
-    /** Things of the app's own over the picture, in order. */
-    children?: Child | Child[]
-    /** Called on a press of the picture: a click, or Enter or Space while it has the focus. A picture given one is pressed as a whole; a press of a button of its bar is that button's. */
-    onClick?: (event: MouseEvent) => void
-    /** Whether the picture can be chosen: a press chooses it, and the ring of its mark shows under the pointer. */
-    selectable?: boolean
-    /** Whether the picture is chosen: the mark at its top, and a line around it. The app says so; the picture tells `on_change` what a press would make it. */
-    selected?: boolean
-    /** Called on a press of a picture that can be chosen, with what it is to be. A second handler is called after the first. */
-    onChange?: (value0: boolean) => any
-    /** The form as a whole (`PictureVariant`): the phone's where the person points with a finger (`Pointer::Coarse`, `touch_form`), whatever the window's width and the theme's density, unless told. */
-    variant?: string
-    /** A press of the picture, or Enter or Space while it has the focus, opens it in a `Lightbox` over the window: the picture alone, whole, to bring closer. The lightbox shows its `title` and its `description`. The bar of a large picture has a button that opens it too, the last one: a picture that can be chosen is chosen by a press, and opened by that button. */
-    lightbox?: boolean
-    /** Whether its lightbox is open, to read and to set. Without it the picture keeps it. */
-    open?: Signal<boolean>
-    /** Called when its lightbox opens, and when it is closed. */
-    onOpenChange?: (value0: boolean) => any
-    /** Its `disabled`. */
-    disabled?: boolean
-    /** Puts the picture in a state the theme's recipe names, or takes it out. */
-    state?: [string, boolean]
-    /** Styles one part of this picture over what the theme gives it. */
-    style?: [string, PartStyleOptions]
-    /** The id of the picture's box; its parts are `{id}-retry`, `{id}-download`, `{id}-more`. */
-    id?: string
-  }
   export interface PropertyCategoryOptions {
     /** What `PropertyCategory` needs: its `title`. */
     title?: string
@@ -6445,7 +6674,15 @@ declare module "lurq" {
     /** The id of what is pressed. */
     id?: string
   }
+  export interface SignatureOptions {
+    /** What `Signature` needs: its `width`. */
+    width?: number
+    /** What `Signature` needs: its `height`. */
+    height?: number
+  }
   export interface SpinnerOptions {
+    /** How the ring, the dots or the bars move, in place of the theme's motion (`Theme::spin_motion`): in steps, still where motion is reduced. */
+    motion?: number
     /** What the spinner draws: a ring, dots or bars. */
     kind?: "ring" | "dots" | "bars"
     /** A `SpinnerVariant`, or a variant the theme's recipe names. */
@@ -6606,6 +6843,20 @@ declare module "lurq" {
     placement?: "topStart" | "top" | "topEnd" | "bottomStart" | "bottom" | "bottomEnd" | "leftStart" | "left" | "leftEnd" | "rightStart" | "right" | "rightEnd"
     /** The id of its tip's root while it shows, in place of the tour's. Its buttons are `<id>-primary` and `<id>-secondary`. */
     id?: string
+  }
+  export interface UploadFileOptions {
+    /** Being sent, `progress` of it (from 0 to 1). */
+    uploading?: number
+    /** Sent. */
+    done?: boolean
+    /** Not sent, because of `error`. */
+    failed?: string
+    /** Waiting to be sent again. */
+    waiting?: boolean
+    /** What the app finds it by, in place of its path or name. */
+    id?: string
+    /** Whether a person may not remove it nor send it again. */
+    disabled?: boolean
   }
   export interface WindowControlsOptions {
     /** Whether the window has a minimize control. On by default. */

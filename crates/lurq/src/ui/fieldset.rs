@@ -142,6 +142,7 @@ impl Fieldset {
   }
 
   /// Adds a field, as wide as the fieldset.
+  #[dynamic(skip = "a field is placed as an element: <Field> in the fieldset")]
   pub fn field(mut self, field: Field) -> Self {
     self.children.push(field.full_width(true).into());
     self

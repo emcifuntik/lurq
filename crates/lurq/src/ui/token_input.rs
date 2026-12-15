@@ -407,6 +407,7 @@ impl TokenInput {
 
   /// How the token of each item of a list is dressed: called with the item and its token, for a variant by what
   /// the item is, or a token without a cross.
+  #[dynamic(skip = "a function over Rust's tokens")]
   pub fn dress_token(mut self, dress: impl Fn(&str, Token) -> Token + Send + Sync + 'static) -> Self {
     if let Some(list) = &mut self.list {
       list.dress = Some(Arc::new(dress));
@@ -540,6 +541,7 @@ impl TokenInput {
 
   /// The controller the app keeps for this input, which reads its selection and puts text at it: a token
   /// chosen from a picker of the app's.
+  #[dynamic(skip = "a text input's controller Rust holds")]
   pub fn controller(mut self, controller: TextInputController) -> Self {
     self.controller = Some(controller);
     self

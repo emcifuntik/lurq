@@ -258,8 +258,8 @@ pub enum DynType {
   Enum(&'static [&'static str]),
   /// A value of the kind, or a signal of it the control is bound to.
   Value(ValueKind),
-  /// A signal of the kind, shared: what a component's `bind` and `new` take.
-  Signal(ValueKind),
+  /// A signal of a value of this type, shared; or a value, which a signal of the component's own starts at.
+  Signal(&'static DynType),
   /// What `ref_element` is given: an element ref.
   Ref,
   /// The options of a choice: a list of strings, or of maps of `value` and `label`.

@@ -423,6 +423,7 @@ impl CommandPalette {
 
   /// Which commands are shown while something is typed, in place of the palette's own filter
   /// ([`matches_every_word`]): a fuzzy match, or every command for an app that fetches its own ([`Self::on_query`]).
+  #[dynamic(skip = "a filter over the palette's Rust items: its own matching is used")]
   pub fn filter(mut self, filter: impl Fn(&CommandItem, &str) -> bool + Send + Sync + 'static) -> Self {
     self.filter = Some(Arc::new(filter));
     self

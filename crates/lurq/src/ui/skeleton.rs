@@ -290,7 +290,7 @@ pub struct Skeleton {
   key: Option<Arc<str>>,
 }
 
-#[lurq_macros::dynamic_component]
+#[lurq_macros::dynamic_component(new = line)]
 impl Skeleton {
   fn shaped(shape: SkeletonShape) -> Self {
     Self {

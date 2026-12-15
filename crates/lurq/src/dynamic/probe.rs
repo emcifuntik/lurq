@@ -234,3 +234,170 @@ impl ToDyn for crate::core::MediaError {
     ])
   }
 }
+
+impl<A: ToDyn, B: ToDyn> ToDyn for (A, B) {
+  const TY: DynType = DynType::Args(&[A::TY, B::TY]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::Array(vec![self.0.to_dyn(), self.1.to_dyn()])
+  }
+}
+
+/// An enum's variant by its name in snake case, for what has no `ToDyn` of its own.
+fn variant(value: &impl std::fmt::Debug) -> DynValue {
+  let debug = format!("{value:?}");
+  let bare = debug.split(['(', ' ', '{']).next().unwrap_or_default();
+  let mut snake = String::new();
+  for (index, letter) in bare.chars().enumerate() {
+    if letter.is_uppercase() && index > 0 {
+      snake.push('_');
+    }
+    snake.extend(letter.to_lowercase());
+  }
+  DynValue::string(snake)
+}
+
+fn number(value: impl Into<f64>) -> DynValue {
+  DynValue::Number(value.into())
+}
+
+impl ToDyn for crate::files::DroppedFile {
+  const TY: DynType = DynType::Struct(&[
+    ("name", DynType::String),
+    ("size", DynType::Number),
+    ("path", DynType::String),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("name", DynValue::string(self.name())),
+      ("size", self.size().map_or(DynValue::Null, |size| number(size as f64))),
+      (
+        "path",
+        self
+          .path()
+          .map_or(DynValue::Null, |path| DynValue::string(path.to_string_lossy())),
+      ),
+    ])
+  }
+}
+
+impl ToDyn for crate::ui::RejectedFile {
+  const TY: DynType = DynType::Struct(&[("file", crate::files::DroppedFile::TY), ("reason", DynType::String)]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([("file", self.file.to_dyn()), ("reason", variant(&self.reason))])
+  }
+}
+
+impl ToDyn for crate::ui::UploadFile {
+  const TY: DynType = DynType::Struct(&[
+    ("id", DynType::String),
+    ("file", crate::files::DroppedFile::TY),
+    ("state", DynType::String),
+    ("progress", DynType::Number),
+    ("error", DynType::String),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("id", DynValue::String(self.id.clone())),
+      ("file", self.file.to_dyn()),
+      ("state", variant(&self.state)),
+      ("progress", number(self.progress)),
+      ("error", self.error.clone().map_or(DynValue::Null, DynValue::String)),
+    ])
+  }
+}
+
+impl ToDyn for crate::ui::Marquee {
+  const TY: DynType = DynType::Struct(&[
+    ("x", DynType::Number),
+    ("y", DynType::Number),
+    ("width", DynType::Number),
+    ("height", DynType::Number),
+    ("mode", DynType::String),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("x", number(self.x)),
+      ("y", number(self.y)),
+      ("width", number(self.width)),
+      ("height", number(self.height)),
+      ("mode", variant(&self.mode)),
+    ])
+  }
+}
+
+impl ToDyn for crate::ui::TagRemoveEvent {
+  const TY: DynType = DynType::Struct(&[("by", DynType::String)]);
+
+  fn to_dyn(&self) -> DynValue {
+    let by = match self {
+      crate::ui::TagRemoveEvent::Press(_) => "press",
+      crate::ui::TagRemoveEvent::Key(_) => "key",
+    };
+    DynValue::map([("by", DynValue::string(by))])
+  }
+}
+
+impl ToDyn for crate::ui::PictureLoad {
+  const TY: DynType = DynType::Struct(&[
+    ("fraction", DynType::Number),
+    ("read", DynType::Number),
+    ("total", DynType::Number),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([
+      ("fraction", number(self.fraction)),
+      (
+        "read",
+        self.bytes.map_or(DynValue::Null, |(read, _)| number(read as f64)),
+      ),
+      (
+        "total",
+        self.bytes.map_or(DynValue::Null, |(_, total)| number(total as f64)),
+      ),
+    ])
+  }
+}
+
+impl ToDyn for crate::core::PictureError {
+  const TY: DynType = DynType::Struct(&[("kind", DynType::String), ("message", DynType::String)]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::map([("kind", variant(self)), ("message", DynValue::string(self.to_string()))])
+  }
+}
+
+#[cfg(feature = "canvas")]
+impl ToDyn for crate::ui::Signature {
+  const TY: DynType = DynType::Struct(&[
+    ("width", DynType::Number),
+    ("height", DynType::Number),
+    ("strokes", DynType::Number),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    let strokes = self
+      .strokes
+      .iter()
+      .map(|stroke| {
+        DynValue::Array(
+          stroke
+            .points
+            .iter()
+            .map(|point| DynValue::map([("x", number(point.x)), ("y", number(point.y))]))
+            .collect(),
+        )
+      })
+      .collect();
+    DynValue::map([
+      ("width", number(self.width)),
+      ("height", number(self.height)),
+      ("strokes", DynValue::Array(strokes)),
+    ])
+  }
+}

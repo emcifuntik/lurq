@@ -411,6 +411,7 @@ impl Sheet {
   /// The state of the body's scrolling, which the app keeps. A mounted sheet
   /// gives a finger that goes down on the body to the body while it has
   /// something above to show, and to the sheet once it is at its top.
+  #[dynamic(skip = "a scroll state Rust holds and reads")]
   pub fn scroll_state(mut self, scroll: ScrollState) -> Self {
     self.scroll_state = Some(scroll);
     self
