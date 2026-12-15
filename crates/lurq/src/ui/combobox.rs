@@ -874,6 +874,7 @@ pub struct Combobox<V = ()> {
 /// What is told of Enter in a combobox: what the box holds.
 pub(crate) type SubmitHandler = Arc<dyn Fn(&str) + Send + Sync>;
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T> Combobox<T>
 where
   T: Clone + PartialEq + Send + Sync + SignalValue + 'static,
@@ -902,6 +903,7 @@ where
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = optional, name = "ComboboxOptional", setters)]
 impl<T> Combobox<Option<T>>
 where
   T: Clone + PartialEq + Send + Sync + SignalValue + 'static,
@@ -916,6 +918,7 @@ where
   }
 }
 
+#[lurq_macros::dynamic_setters(V = crate::dynamic::DynKey; V = Option<crate::dynamic::DynKey>)]
 impl<V: 'static> Combobox<V> {
   fn of(choices: Box<dyn OneOf<V>>) -> Self {
     Self {

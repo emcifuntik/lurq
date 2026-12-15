@@ -469,6 +469,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> ChipGrou
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> ChipGroup<T, T> {
   /// A group of which exactly one chip is chosen: the one whose value the
   /// signal has. A press of another sets the signal.
@@ -491,6 +492,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ChipGroup<T, T> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = multiple, name = "ChipGroupMultiple", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> ChipGroup<T, [T]> {
   /// A group of which any number of chips are chosen: those whose values the
   /// signal has. A press adds a value, or takes it out.
@@ -513,6 +515,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> ChipGroup<T, [T]> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = crate::dynamic::DynKey, V = crate::dynamic::DynKey; T = crate::dynamic::DynKey, V = [crate::dynamic::DynKey])]
 impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> ChipGroup<T, V> {
   /// Called as a person changes what is chosen, after the handlers there
   /// are, with the new value: `&T` for a group of one, the whole new set

@@ -747,9 +747,10 @@ mod ui_types {
 mod mirrors {
   use std::{any::Any, cell::RefCell, collections::HashMap};
 
+  use super::{Arg, FromDyn};
   use crate::{
     core::{Signal, signal::SignalValue},
-    dynamic::DynSignal,
+    dynamic::{DynData, DynSignal, DynValue, ToDyn},
   };
 
   /// The mirrors held, by their source's id and their kind: each a `WeakSignal` of the mirror.
@@ -759,7 +760,14 @@ mod mirrors {
     static MIRRORS: RefCell<Mirrors> = RefCell::new(HashMap::new());
   }
 
-  fn mirror<A, B>(source: Signal<A>, kind: &'static str, to: fn(&A) -> B, from: fn(&B) -> A) -> Signal<B>
+  /// A signal of `B` that follows `source` and sets it back, one for each source and kind while it lives. A value
+  /// one side cannot be read as leaves the other as it was.
+  fn mirror<A, B>(
+    source: Signal<A>,
+    kind: &'static str,
+    to: fn(&A) -> Option<B>,
+    from: fn(&B) -> Option<A>,
+  ) -> Option<Signal<B>>
   where
     A: SignalValue + Clone + PartialEq + Send + Sync + 'static,
     B: SignalValue + Clone + PartialEq + Send + Sync + 'static,
@@ -773,23 +781,25 @@ mod mirrors {
         .and_then(crate::core::signal::WeakSignal::upgrade)
     });
     if let Some(held) = held {
-      return held;
+      return Some(held);
     }
-    let target = Signal::new(to(&source.get_untracked()));
+    let target = Signal::new(to(&source.get_untracked())?);
     let weak = target.downgrade();
     // Held as long as each signal is: the source's tells a target that may be gone, the target's keeps the source.
     std::mem::forget(source.subscribe(move |value| {
-      if let Some(target) = weak.upgrade() {
-        let mirrored = to(value);
-        if target.get_untracked() != mirrored {
-          target.set(mirrored);
-        }
+      if let Some(target) = weak.upgrade()
+        && let Some(mirrored) = to(value)
+        && target.get_untracked() != mirrored
+      {
+        target.set(mirrored);
       }
     }));
     let back = source.clone();
     std::mem::forget(target.subscribe(move |value| {
-      if to(&back.get_untracked()) != *value {
-        back.set(from(value));
+      if to(&back.get_untracked()).as_ref() != Some(value)
+        && let Some(value) = from(value)
+      {
+        back.set(value);
       }
     }));
     MIRRORS.with(|mirrors| {
@@ -801,55 +811,86 @@ mod mirrors {
       });
       mirrors.insert(key, Box::new(target.downgrade()));
     });
-    target
+    Some(target)
   }
 
-  /// A signal a binding gave, of `T`: the same one where it is of `T`, or a mirror of a number's as an `f32`'s, an
-  /// index's or an optional index's (below 0 for none).
-  pub(super) fn shared<T: 'static>(given: &DynSignal) -> Option<Signal<T>> {
-    use std::any::TypeId;
-    let any: Box<dyn Any> = match given {
-      DynSignal::Number(signal) => {
-        let wanted = TypeId::of::<T>();
-        if wanted == TypeId::of::<f32>() {
-          Box::new(mirror(
-            signal.clone(),
-            "f32",
-            |value| *value as f32,
-            |value| f64::from(*value),
-          ))
-        } else if wanted == TypeId::of::<usize>() {
-          Box::new(mirror(
-            signal.clone(),
-            "usize",
-            |value| value.max(0.0) as usize,
-            |value| *value as f64,
-          ))
-        } else if wanted == TypeId::of::<Option<usize>>() {
-          Box::new(mirror(
-            signal.clone(),
-            "option_usize",
-            |value| (*value >= 0.0).then_some(*value as usize),
-            |value| value.map_or(-1.0, |value| value as f64),
-          ))
-        } else {
-          Box::new(signal.clone())
-        }
-      }
+  fn read<T: FromDyn>(value: DynValue) -> Option<T> {
+    T::from_dyn(Arg::new("value", value)).ok()
+  }
+
+  fn number<T: FromDyn>(value: &f64) -> Option<T> {
+    read(DynValue::Number(*value))
+  }
+
+  fn text<T: FromDyn>(value: &String) -> Option<T> {
+    read(DynValue::string(value.as_str()))
+  }
+
+  fn flag<T: FromDyn>(value: &bool) -> Option<T> {
+    read(DynValue::Bool(*value))
+  }
+
+  fn any<T: FromDyn>(value: &DynData) -> Option<T> {
+    read(value.value())
+  }
+
+  fn to_number<T: ToDyn>(value: &T) -> Option<f64> {
+    match value.to_dyn() {
+      DynValue::Number(number) => Some(number),
+      _ => None,
+    }
+  }
+
+  fn to_text<T: ToDyn>(value: &T) -> Option<String> {
+    match value.to_dyn() {
+      DynValue::String(text) => Some(text.to_string()),
+      _ => None,
+    }
+  }
+
+  fn to_flag<T: ToDyn>(value: &T) -> Option<bool> {
+    match value.to_dyn() {
+      DynValue::Bool(flag) => Some(flag),
+      _ => None,
+    }
+  }
+
+  fn to_any<T: ToDyn>(value: &T) -> Option<DynData> {
+    DynData::of(&value.to_dyn())
+  }
+
+  /// A signal a binding gave, of `T`: the same one where it is of `T`, or a mirror read and set as `T`'s
+  /// conversions read and tell it (a number's as an `f32`'s or an index's, a list's as a list of keys').
+  pub(super) fn shared<T>(given: &DynSignal) -> Option<Signal<T>>
+  where
+    T: FromDyn + ToDyn + SignalValue + Clone + PartialEq + Send + Sync + 'static,
+  {
+    let same: Box<dyn Any> = match given {
+      DynSignal::Number(signal) => Box::new(signal.clone()),
       DynSignal::Text(signal) => Box::new(signal.clone()),
       DynSignal::Flag(signal) => Box::new(signal.clone()),
+      DynSignal::Value(signal) => Box::new(signal.clone()),
     };
-    any.downcast::<Signal<T>>().ok().map(|signal| *signal)
+    if let Ok(same) = same.downcast::<Signal<T>>() {
+      return Some(*same);
+    }
+    let kind = std::any::type_name::<T>();
+    match given {
+      DynSignal::Number(signal) => mirror(signal.clone(), kind, number::<T>, to_number::<T>),
+      DynSignal::Text(signal) => mirror(signal.clone(), kind, text::<T>, to_text::<T>),
+      DynSignal::Flag(signal) => mirror(signal.clone(), kind, flag::<T>, to_flag::<T>),
+      DynSignal::Value(signal) => mirror(signal.clone(), kind, any::<T>, to_any::<T>),
+    }
   }
 }
 
-/// A signal of a `T`: the one a binding shares (a number's, a text's, a flag's, or a mirror of a number's), or, given a
-/// value, a signal of the component's own that starts there.
+/// A signal of a `T`: the one a binding shares (the same, or a mirror read and set by `T`'s conversions), or, given a
+/// value, a signal of the component's own that starts at it.
 impl<T> FromDyn for crate::core::Signal<T>
 where
-  T: FromDyn + crate::core::signal::SignalValue + Clone + PartialEq + Send + Sync + 'static,
+  T: FromDyn + super::ToDyn + crate::core::signal::SignalValue + Clone + PartialEq + Send + Sync + 'static,
 {
-  const TY: DynType = DynType::Signal(&T::TY);
+  const TY: DynType = DynType::Signal(&<T as FromDyn>::TY);
 
   fn from_dyn(arg: Arg) -> Result<Self, DynError> {
     if let DynValue::Signal(given) = arg.value() {
@@ -857,6 +898,18 @@ where
       return mirrors::shared::<T>(given).ok_or(error);
     }
     T::from_dyn(arg).map(crate::core::Signal::new)
+  }
+}
+
+/// The choice of a radio group: a signal of the key chosen (or of nothing chosen yet), or the key it starts at.
+impl<T> FromDyn for crate::ui::RadioSelection<T>
+where
+  T: FromDyn + super::ToDyn + crate::core::signal::SignalValue + Clone + PartialEq + Send + Sync + 'static,
+{
+  const TY: DynType = DynType::Signal(&<T as FromDyn>::TY);
+
+  fn from_dyn(arg: Arg) -> Result<Self, DynError> {
+    crate::core::Signal::<T>::from_dyn(arg).map(Self::from)
   }
 }
 

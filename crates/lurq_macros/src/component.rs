@@ -102,6 +102,13 @@ fn param_of(ty: &Type) -> Option<Param> {
               });
             }
           }
+          ("AsRef", PathArguments::AngleBracketed(arguments)) if matches!(arguments.args.first(), Some(GenericArgument::Type(Type::Path(path))) if path.path.is_ident("str")) =>
+          {
+            return Some(Param::Value {
+              ty: syn::parse_quote!(::std::sync::Arc<str>),
+              by_ref: false,
+            });
+          }
           ("Display" | "ToString", _) => {
             return Some(Param::Value {
               ty: syn::parse_quote!(::std::sync::Arc<str>),
@@ -456,7 +463,9 @@ fn setter_of(function: &ImplItemFn, concrete: &[(syn::Ident, Type)]) -> Option<S
   if !matches!(function.vis, syn::Visibility::Public(_)) {
     return None;
   }
-  let generics = generics_of(&function.sig.generics, concrete)?;
+  let mut generics = generics_of(&function.sig.generics, concrete)?;
+  // The impl's own type parameters, as the attribute names them.
+  generics.extend(concrete.iter().cloned());
   if !matches!(function.sig.inputs.first(), Some(FnArg::Receiver(receiver)) if receiver.reference.is_none()) {
     return None;
   }
@@ -497,6 +506,19 @@ fn setter_of(function: &ImplItemFn, concrete: &[(syn::Ident, Type)]) -> Option<S
 pub enum Kind {
   Component,
   Builder,
+  /// The setters of a block that is not the constructor's (`impl<T, V> Listbox<T, V>`), for the constructor's block
+  /// (`#[dynamic_component(setters)]`) to take.
+  Setters,
+}
+
+/// Takes `#[dynamic(..)]` off every function of the block: what a block that several attributes read is emitted as.
+pub fn strip_dynamic(item: &mut ItemImpl) -> syn::Result<()> {
+  for impl_item in &mut item.items {
+    if let ImplItem::Fn(function) = impl_item {
+      skip_of(&mut function.attrs)?;
+    }
+  }
+  Ok(())
 }
 
 /// `#[dynamic(skip = "why")]`: taken off the function, with its reason.
@@ -530,6 +552,10 @@ pub struct Options {
   pub skip: Option<String>,
   pub constructor: Option<syn::Ident>,
   pub concrete: Vec<(syn::Ident, Type)>,
+  /// A builder's value is also given as its text and told as it.
+  pub text: bool,
+  /// The component also takes the setters of its type's other block (`#[dynamic_setters]`).
+  pub setters: bool,
 }
 
 pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<TokenStream> {
@@ -538,9 +564,12 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
     skip,
     constructor: constructor_name,
     concrete,
+    text,
+    setters: with_setters,
   } = options;
+  let concrete_self = substitute(&item.self_ty, &concrete);
   if let Some(why) = skip {
-    let self_ty = &item.self_ty;
+    let self_ty = &concrete_self;
     return Ok(quote! {
       #item
       #[cfg(feature = "dynamic")]
@@ -571,14 +600,25 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       }
     }
   }
-  if !item.generics.params.is_empty() || item.trait_.is_some() {
+  if item.trait_.is_some() {
     return Err(syn::Error::new(
       item.span(),
-      "#[dynamic_component] is for a component's own impl without generics",
+      "#[dynamic_component] is for a component's own impl",
     ));
   }
-  let self_ty = &item.self_ty;
-  let type_name = match &**self_ty {
+  for param in &item.generics.params {
+    let syn::GenericParam::Type(param) = param else {
+      continue;
+    };
+    if !concrete.iter().any(|(ident, _)| *ident == param.ident) {
+      return Err(syn::Error::new(
+        param.span(),
+        format!("the impl's {0} is given a type for bindings: {0} = Type", param.ident),
+      ));
+    }
+  }
+  let self_ty = &concrete_self;
+  let type_name = match &item.self_ty.as_ref() {
     Type::Path(path) => path.path.segments.last().map(|segment| segment.ident.to_string()),
     _ => None,
   }
@@ -612,7 +652,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       unread.push(function.sig.ident.to_string());
     }
   }
-  let Some(constructor) = constructor else {
+  if constructor.is_none() && kind != Kind::Setters {
     return Ok(quote! {
       #item
       #[cfg(feature = "dynamic")]
@@ -634,13 +674,16 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
         }
       }
     });
-  };
+  }
 
   // `new`'s parameters, by name.
   let mut needed = Vec::new();
-  let constructor_generics = generics_of(&constructor.sig.generics, &concrete).unwrap_or_default();
-  let constructor_ident = constructor.sig.ident.clone();
-  for input in &constructor.sig.inputs {
+  let mut constructor_generics = constructor
+    .and_then(|constructor| generics_of(&constructor.sig.generics, &concrete))
+    .unwrap_or_default();
+  constructor_generics.extend(concrete.iter().cloned());
+  let constructor_ident = constructor.map(|constructor| constructor.sig.ident.clone());
+  for input in constructor.iter().flat_map(|constructor| constructor.sig.inputs.iter()) {
     let FnArg::Typed(typed) = input else { continue };
     let Pat::Ident(pattern) = &*typed.pat else {
       return Err(syn::Error::new(typed.pat.span(), "a parameter of new is named"));
@@ -677,7 +720,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       (setter.name == "children" || setter.name == "child")
         && matches!(setter.params.as_slice(), [Param::Value { ty, .. }] if quote!(#ty).to_string().contains("Element"))
     })
-    .filter(|_| kind == Kind::Component);
+    .filter(|_| kind != Kind::Builder);
   let text_param = needed
     .iter()
     .map(|(name, _)| name.clone())
@@ -686,6 +729,14 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
   let children = match (children_setter, &text_param) {
     (Some(_), _) => quote!(crate::dynamic::Children::Elements),
     (None, Some(_)) => quote!(crate::dynamic::Children::Text),
+    // The other block's children setter, if it has one.
+    (None, None) if with_setters => quote! {
+      if Self::dynamic_setters_take_children() {
+        crate::dynamic::Children::Elements
+      } else {
+        crate::dynamic::Children::None
+      }
+    },
     (None, None) => quote!(crate::dynamic::Children::None),
   };
 
@@ -821,18 +872,99 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
         component = component.child(child);
       }
     },
+    None if with_setters => quote! {
+      component = Self::dynamic_apply_setter_children(component, children);
+    },
     None => quote!(let _ = children;),
   };
+  let takes_children = children_setter.is_some();
   let doc = format!("lurq::ui's {name}, built from its own setters.");
   let expected = format!("a map of {name}'s props");
-  let type_label = match &**self_ty {
-    Type::Path(path) => path
-      .path
-      .segments
-      .last()
-      .map(|segment| segment.ident.to_string())
-      .unwrap_or_default(),
-    _ => String::new(),
+  // What a binding's types call the value: the element's name (`ListboxMultiple` is not `Listbox`'s).
+  let type_label = name.clone();
+  let needed_names: Vec<&String> = needed.iter().map(|(prop, _)| prop).collect();
+  if kind == Kind::Setters {
+    let skipped_names: Vec<&String> = skipped.iter().map(|(name, _)| name).collect();
+    let skipped_whys: Vec<&String> = skipped.iter().map(|(_, why)| why).collect();
+    return Ok(quote! {
+      #[cfg(feature = "dynamic")]
+      #[allow(clippy::all, unused_imports, unused_mut, unused_variables, unreachable_code)]
+      impl #self_ty {
+        /// The setters of this block a binding is not to give, each with why.
+        #[doc(hidden)]
+        pub(crate) fn dynamic_setters_skipped() -> ::std::vec::Vec<(&'static str, &'static str)> {
+          ::std::vec![#((#skipped_names, #skipped_whys)),*]
+        }
+
+        /// The setters of this block a binding cannot give yet.
+        #[doc(hidden)]
+        pub(crate) fn dynamic_setters_left_out() -> ::std::vec::Vec<&'static str> {
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+          let mut left: ::std::vec::Vec<&'static str> = ::std::vec![#(#unread),*];
+          #(#left_out)*
+          left
+        }
+
+        #[doc(hidden)]
+        pub(crate) fn dynamic_setter_props() -> &'static [crate::dynamic::Property] {
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+          static TABLE: ::std::sync::OnceLock<::std::vec::Vec<crate::dynamic::Property>> = ::std::sync::OnceLock::new();
+          TABLE.get_or_init(|| {
+            let mut table = ::std::vec::Vec::new();
+            #(#entries)*
+            table
+          })
+        }
+
+        /// Each setter of this block a binding gave.
+        #[doc(hidden)]
+        pub(crate) fn dynamic_apply_setters(
+          mut component: Self,
+          props: &mut crate::dynamic::DynProps,
+        ) -> ::std::result::Result<Self, crate::dynamic::DynError> {
+          use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
+          #(#applies)*
+          Ok(component)
+        }
+
+        #[doc(hidden)]
+        pub(crate) fn dynamic_setters_take_children() -> bool {
+          #takes_children
+        }
+
+        #[doc(hidden)]
+        pub(crate) fn dynamic_apply_setter_children(
+          mut component: Self,
+          children: ::std::vec::Vec<crate::node::Element>,
+        ) -> Self {
+          #children_apply
+          component
+        }
+      }
+    });
+  }
+  let constructor_ident = constructor_ident.expect("a component's or a builder's block has its constructor");
+  let (setters_skipped, setters_left_out, setters_props, setters_apply) = if with_setters {
+    (
+      quote!(skipped.extend(Self::dynamic_setters_skipped());),
+      quote! {
+        left.extend(
+          Self::dynamic_setters_left_out()
+            .into_iter()
+            .filter(|setter| ![#(#needed_names),*].contains(setter)),
+        );
+      },
+      quote! {
+        for property in Self::dynamic_setter_props() {
+          if ![#(#needed_names),*].contains(&property.name) && !table.iter().any(|own: &crate::dynamic::Property| own.name == property.name) {
+            table.push(property.clone());
+          }
+        }
+      },
+      quote!(component = Self::dynamic_apply_setters(component, props)?;),
+    )
+  } else {
+    (quote!(), quote!(), quote!(), quote!())
   };
   // A value whose `new` takes one text: the text alone stands for it (`"Home"` for `{ label: "Home" }`).
   let shorthand = match needed.as_slice() {
@@ -845,6 +977,30 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       quote!(::std::option::Option::Some(#prop))
     }
     _ => quote!(::std::option::Option::None),
+  };
+  let (text_read, text_part) = if text {
+    let expected_text = format!("{name}'s text, or a map of its props");
+    (
+      quote! {
+        if let crate::dynamic::DynValue::String(given) = arg.value() {
+          let error = arg.error(#expected_text);
+          return given.parse::<Self>().map_err(|_| error);
+        }
+      },
+      quote! {
+        /// Told as its text, which it is also given as.
+        #[cfg(feature = "dynamic")]
+        impl crate::dynamic::ToDyn for #self_ty {
+          const TY: crate::dynamic::DynType = crate::dynamic::DynType::String;
+
+          fn to_dyn(&self) -> crate::dynamic::DynValue {
+            crate::dynamic::DynValue::string(self.to_string())
+          }
+        }
+      },
+    )
+  } else {
+    (quote!(), quote!())
   };
   let component_part = if kind == Kind::Component {
     quote! {
@@ -892,7 +1048,9 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       /// The setters a binding is not to give, each with why.
       #[doc(hidden)]
       pub(crate) fn dynamic_skipped() -> ::std::vec::Vec<(&'static str, &'static str)> {
-        ::std::vec![#((#skipped_names, #skipped_whys)),*]
+        let mut skipped: ::std::vec::Vec<(&'static str, &'static str)> = ::std::vec![#((#skipped_names, #skipped_whys)),*];
+        #setters_skipped
+        skipped
       }
 
       /// The setters a binding cannot give yet: their types have no conversion.
@@ -901,6 +1059,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
         use crate::dynamic::probe::{Reads as _, ReadsNot as _, Tells as _, TellsNot as _, Answers as _, AnswersNot as _};
         let mut left: ::std::vec::Vec<&'static str> = ::std::vec![#(#unread),*];
         #(#left_out)*
+        #setters_left_out
         left
       }
 
@@ -910,6 +1069,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
         TABLE.get_or_init(|| {
           let mut table = ::std::vec::Vec::new();
           #(#entries)*
+          #setters_props
           table
         })
       }
@@ -922,6 +1082,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
         #(#reads)*
         let mut component = Self::#constructor_ident(#(#passes),*);
         #(#applies)*
+        #setters_apply
         Ok(component)
       }
     }
@@ -931,6 +1092,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       const TY: crate::dynamic::DynType = crate::dynamic::DynType::Props(crate::dynamic::PropsOf { name: #type_label, props: Self::dynamic_props });
 
       fn from_dyn(arg: crate::dynamic::Arg) -> ::std::result::Result<Self, crate::dynamic::DynError> {
+        #text_read
         let (name, mut props) = crate::dynamic::DynProps::of(arg, #expected, #shorthand)?;
         let made = Self::dynamic_make(&mut props)?;
         props.done(&name)?;
@@ -938,6 +1100,7 @@ pub fn expand(options: Options, mut item: ItemImpl, kind: Kind) -> syn::Result<T
       }
     }
 
+    #text_part
     #component_part
   })
 }

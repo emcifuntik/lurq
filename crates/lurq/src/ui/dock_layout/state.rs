@@ -340,7 +340,7 @@ enum Location {
   Floating(usize),
 }
 
-#[lurq_macros::dynamic_builder]
+#[lurq_macros::dynamic_builder(text)]
 impl DockState {
   /// A state of `root` docked, nothing floating and nothing maximized.
   pub fn new(root: DockNode) -> Self {

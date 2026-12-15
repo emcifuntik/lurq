@@ -211,6 +211,7 @@ pub struct Tab<T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> Tab<T> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -711,6 +712,7 @@ pub struct Tabs<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Tabs<T> {
   fn of(selected: T, tabs: impl IntoIterator<Item = impl Into<Tab<T>>>, write: Option<Write<T>>) -> Self {
     Self {

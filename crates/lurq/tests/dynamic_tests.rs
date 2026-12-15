@@ -462,3 +462,69 @@ fn the_design_systems_components_are_built_by_name_from_their_own_setters() {
      conversion is left out until one is written (lurq::dynamic::FromDyn, ToDyn):\n{report}"
   );
 }
+
+/// What of the design system a binding does not build by name, and why: none but what Rust alone holds.
+const NOT_BUILT: &[(&str, &str)] = &[("BackToTop", "it follows a scroll state Rust holds")];
+
+/// Every type of `lurq::ui` that becomes an element, found in its source (`impl From<X> for Element`): what a binding
+/// builds by name. It is found from the files, not from what is annotated, so that a component nothing generates is
+/// seen.
+fn ui_elements() -> Vec<String> {
+  fn walk(dir: &std::path::Path, found: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).unwrap().flatten() {
+      let path = entry.path();
+      if path.is_dir() {
+        walk(&path, found);
+      } else if path.extension().is_some_and(|extension| extension == "rs") {
+        let text = std::fs::read_to_string(&path).unwrap();
+        for line in text.lines().filter(|line| line.starts_with("impl")) {
+          let Some((head, _)) = line.split_once(" for ") else {
+            continue;
+          };
+          let tail = &line[head.len() + 5..];
+          if !(tail.starts_with("Element ")
+            || tail.starts_with("crate::node::Element ")
+            || tail.starts_with("Element{"))
+          {
+            continue;
+          }
+          let Some(at) = head.rfind("From<") else { continue };
+          let name: String = head[at + 5..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+          if name.starts_with(|c: char| c.is_ascii_uppercase()) && !found.contains(&name) {
+            found.push(name);
+          }
+        }
+      }
+    }
+  }
+  let mut found = Vec::new();
+  walk(
+    &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui"),
+    &mut found,
+  );
+  found.sort();
+  found
+}
+
+#[test]
+fn every_element_of_the_design_system_is_built_by_name() {
+  let elements = ui_elements();
+  assert!(
+    elements.len() > 150,
+    "the scan found {} elements: {elements:?}",
+    elements.len()
+  );
+  let missing: Vec<&String> = elements
+    .iter()
+    .filter(|name| dynamic::intrinsic(name).is_none() && !NOT_BUILT.iter().any(|(skipped, _)| skipped == name))
+    .collect();
+  assert!(
+    missing.is_empty(),
+    "{} of the design system's {} elements are not built by name: {missing:?}",
+    missing.len(),
+    elements.len()
+  );
+}

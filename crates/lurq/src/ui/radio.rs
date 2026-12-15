@@ -709,6 +709,7 @@ pub struct RadioGroup<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> RadioGroup<T> {
   fn of(
     selected: Option<T>,

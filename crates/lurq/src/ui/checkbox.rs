@@ -768,6 +768,7 @@ pub struct CheckboxGroup<T = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> CheckboxGroup<T> {
   fn of(checked: Vec<T>, bound: Option<Turn<T>>, choices: impl IntoIterator<Item = impl Into<Choice<T>>>) -> Self {
     Self {

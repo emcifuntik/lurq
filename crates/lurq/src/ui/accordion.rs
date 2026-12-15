@@ -74,6 +74,7 @@ pub struct AccordionItem<T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> AccordionItem<T> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -212,6 +213,7 @@ pub struct Accordion<T = (), V: ?Sized = Option<T>> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = optional, name = "Accordion", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Accordion<T, Option<T>> {
   /// An accordion of which one item is open at a time: the one whose value
   /// the signal has, or none. A press of another opens it and closes the one
@@ -250,6 +252,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Accordion<T, Option<T>> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = multiple, name = "AccordionMultiple", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> Accordion<T, [T]> {
   /// An accordion of which any number of items are open: those whose values
   /// the signal has. A press opens an item, or closes it.
@@ -285,6 +288,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> Accordion<T, [T]> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = crate::dynamic::DynKey, V = Option<crate::dynamic::DynKey>; T = crate::dynamic::DynKey, V = [crate::dynamic::DynKey])]
 impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Accordion<T, V> {
   fn of(
     open: Vec<T>,

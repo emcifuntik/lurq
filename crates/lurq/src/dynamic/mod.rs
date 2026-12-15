@@ -15,6 +15,7 @@ mod events;
 mod from_dyn;
 pub mod handlers;
 mod intrinsics;
+mod key;
 mod media;
 pub(crate) mod modifiers;
 pub mod probe;
@@ -25,6 +26,7 @@ use std::{fmt, sync::Arc};
 pub use clock::{arm, thread_frame, thread_timeout, timer_now};
 pub use from_dyn::FromDyn;
 pub use intrinsics::{Children, Intrinsic, build, intrinsic, intrinsics};
+pub use key::{DynKey, OrderedNumber};
 pub use modifiers::modifiers;
 pub use probe::ToDyn;
 pub use value::{Arg, Bound};
@@ -59,6 +61,8 @@ pub enum DynSignal {
   Number(Signal<f64>),
   Text(Signal<String>),
   Flag(Signal<bool>),
+  /// A signal of any other value (a list, a map, nothing): read as the type a prop takes, and set as its value.
+  Value(Signal<DynData>),
 }
 
 impl DynSignal {
@@ -67,6 +71,7 @@ impl DynSignal {
       Self::Number(signal) => signal.id(),
       Self::Text(signal) => signal.id(),
       Self::Flag(signal) => signal.id(),
+      Self::Value(signal) => signal.id(),
     }
   }
 }
@@ -88,6 +93,28 @@ impl DynValue {
     }
   }
 
+  /// The value again, where it holds no element (an element is the tree's, once).
+  pub fn try_clone(&self) -> Option<Self> {
+    Some(match self {
+      Self::Null => Self::Null,
+      Self::Bool(value) => Self::Bool(*value),
+      Self::Number(value) => Self::Number(*value),
+      Self::String(text) => Self::String(text.clone()),
+      Self::Array(items) => Self::Array(items.iter().map(Self::try_clone).collect::<Option<_>>()?),
+      Self::Map(entries) => Self::Map(
+        entries
+          .iter()
+          .map(|(key, value)| Some((key.clone(), value.try_clone()?)))
+          .collect::<Option<_>>()?,
+      ),
+      Self::Callback(callback) => Self::Callback(callback.clone()),
+      Self::Element(_) => return None,
+      Self::Signal(signal) => Self::Signal(signal.clone()),
+      Self::Ref(element) => Self::Ref(element.clone()),
+      Self::Source(source) => Self::Source(source.clone()),
+    })
+  }
+
   /// What the value is, for a message: `a number`, `"left"`, `a map`.
   pub fn describe(&self) -> String {
     match self {
@@ -102,6 +129,7 @@ impl DynValue {
       Self::Signal(DynSignal::Number(_)) => "a signal of a number".into(),
       Self::Signal(DynSignal::Text(_)) => "a signal of a string".into(),
       Self::Signal(DynSignal::Flag(_)) => "a signal of a boolean".into(),
+      Self::Signal(DynSignal::Value(_)) => "a signal of a value".into(),
       Self::Ref(_) => "an element ref".into(),
       Self::Source(_) => "a source".into(),
     }
@@ -143,6 +171,60 @@ impl PartialEq for DynValue {
       (Self::Source(a), Self::Source(b)) => a.cache_key() == b.cache_key(),
       _ => false,
     }
+  }
+}
+
+/// A value of another language that is data alone (no function, element or signal): what a signal of a list, a map
+/// or nothing holds ([`DynSignal::Value`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum DynData {
+  Null,
+  Bool(bool),
+  Number(f64),
+  String(Arc<str>),
+  Array(Vec<DynData>),
+  Map(Vec<(Arc<str>, DynData)>),
+}
+
+impl DynData {
+  /// The value as data, where it is data alone.
+  pub fn of(value: &DynValue) -> Option<Self> {
+    Some(match value {
+      DynValue::Null => Self::Null,
+      DynValue::Bool(value) => Self::Bool(*value),
+      DynValue::Number(value) => Self::Number(*value),
+      DynValue::String(text) => Self::String(text.clone()),
+      DynValue::Array(items) => Self::Array(items.iter().map(Self::of).collect::<Option<_>>()?),
+      DynValue::Map(entries) => Self::Map(
+        entries
+          .iter()
+          .map(|(key, value)| Some((key.clone(), Self::of(value)?)))
+          .collect::<Option<_>>()?,
+      ),
+      _ => return None,
+    })
+  }
+
+  pub fn value(&self) -> DynValue {
+    match self {
+      Self::Null => DynValue::Null,
+      Self::Bool(value) => DynValue::Bool(*value),
+      Self::Number(value) => DynValue::Number(*value),
+      Self::String(text) => DynValue::String(text.clone()),
+      Self::Array(items) => DynValue::Array(items.iter().map(Self::value).collect()),
+      Self::Map(entries) => DynValue::Map(
+        entries
+          .iter()
+          .map(|(key, value)| (key.clone(), value.value()))
+          .collect(),
+      ),
+    }
+  }
+}
+
+impl crate::app::component::DevtoolsInspectable for DynData {
+  fn inspect(&self, formatter: &mut crate::app::component::DevtoolsFormatter<'_>) {
+    formatter.value("DynData", format!("{self:?}"));
   }
 }
 
@@ -256,6 +338,8 @@ pub enum DynType {
   Style,
   /// One of the names.
   Enum(&'static [&'static str]),
+  /// A key a choice is told apart by: a string, a number, a boolean or nothing ([`DynKey`]).
+  Key,
   /// A value of the kind, or a signal of it the control is bound to.
   Value(ValueKind),
   /// A signal of a value of this type, shared; or a value, which a signal of the component's own starts at.

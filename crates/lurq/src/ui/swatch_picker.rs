@@ -73,6 +73,7 @@ pub struct Swatch<T = Color> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder(setters)]
 impl Swatch<Color> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -90,6 +91,8 @@ impl Swatch<Color> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = Color; T = Option<Color>)]
+#[lurq_macros::dynamic_builder(T = Option<Color>, new = of, setters)]
 impl<T> Swatch<T> {
   /// A swatch of `color` whose value is the app's `value`: a name of the theme's palette, a tag's color.
   pub fn of(value: T, color: impl Into<Color>) -> Self {
@@ -199,6 +202,7 @@ pub struct SwatchPicker<T = Color> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = Color, setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> SwatchPicker<T> {
   fn of(chosen: Chosen<T>, swatches: impl IntoIterator<Item = impl Into<Swatch<T>>>) -> Self {
     Self {
@@ -240,6 +244,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SwatchPicker<T> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = Color, new = optional, name = "SwatchPickerOptional", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> SwatchPicker<Option<T>> {
   /// A picker bound to `value`, which may hold none: then no swatch is chosen, and Tab enters at the first.
   /// Choosing one sets the signal to it.
@@ -256,6 +261,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> SwatchPicker<Option<T>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = Color; T = Option<Color>)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> SwatchPicker<T> {
   /// Called as a person chooses another swatch, with its value (`|color: &Color| ..`). Not called where the app
   /// sets the signal, nor for the swatch chosen already. Each call adds a handler.

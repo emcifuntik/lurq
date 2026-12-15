@@ -57,6 +57,8 @@ pub fn dynamic_component(args: TokenStream, input: TokenStream) -> TokenStream {
       options.skip = Some(meta.value()?.parse::<syn::LitStr>()?.value());
     } else if meta.path.is_ident("new") {
       options.constructor = Some(meta.value()?.parse::<syn::Ident>()?);
+    } else if meta.path.is_ident("setters") {
+      options.setters = true;
     } else if let Some(ident) = meta.path.get_ident() {
       options
         .concrete
@@ -73,18 +75,81 @@ pub fn dynamic_component(args: TokenStream, input: TokenStream) -> TokenStream {
     .into()
 }
 
+/// The setters of a component's block that is not its constructor's (`impl<T, V> Listbox<T, V>`), for each of the
+/// types given (`T = DynKey, V = DynKey; T = DynKey, V = [DynKey]`), taken by the constructor's block with
+/// `#[dynamic_component(.., setters)]`. For lurq itself.
+#[doc(hidden)]
+#[proc_macro_attribute]
+pub fn dynamic_setters(args: TokenStream, input: TokenStream) -> TokenStream {
+  use syn::parse::Parser;
+  let sets = syn::punctuated::Punctuated::<Types, syn::Token![;]>::parse_terminated.parse(args);
+  let sets = match sets {
+    Ok(sets) => sets,
+    Err(error) => return error.into_compile_error().into(),
+  };
+  let mut item = parse_macro_input!(input as syn::ItemImpl);
+  let mut out = proc_macro2::TokenStream::new();
+  for set in sets {
+    let options = component::Options {
+      concrete: set.0,
+      ..component::Options::default()
+    };
+    match component::expand(options, item.clone(), component::Kind::Setters) {
+      Ok(tokens) => out.extend(tokens),
+      Err(error) => return error.into_compile_error().into(),
+    }
+  }
+  if let Err(error) = component::strip_dynamic(&mut item) {
+    return error.into_compile_error().into();
+  }
+  quote::quote!(#item #out).into()
+}
+
+/// `T = Type, V = Type`: the types of one instance of a generic block.
+struct Types(Vec<(syn::Ident, syn::Type)>);
+
+impl syn::parse::Parse for Types {
+  fn parse(input: syn::parse::ParseStream) -> syn::Result<Self> {
+    let mut types = Vec::new();
+    while !input.is_empty() && !input.peek(syn::Token![;]) {
+      let ident: syn::Ident = input.parse()?;
+      input.parse::<syn::Token![=]>()?;
+      let ty: syn::Type = input.parse()?;
+      types.push((ident, ty));
+      if input.peek(syn::Token![,]) {
+        input.parse::<syn::Token![,]>()?;
+      }
+    }
+    Ok(Self(types))
+  }
+}
+
 /// A builder of a value (a part's style) a binding gives as a map of its setters (`lurq::dynamic::FromDyn`),
 /// generated as `dynamic_component` generates a component's. For lurq itself.
 #[doc(hidden)]
 #[proc_macro_attribute]
 pub fn dynamic_builder(args: TokenStream, input: TokenStream) -> TokenStream {
-  if !args.is_empty() {
-    return syn::Error::new(proc_macro2::Span::call_site(), "#[dynamic_builder] takes nothing")
-      .into_compile_error()
-      .into();
-  }
+  // `text`: the value is also given as its text (`FromStr`), and told as it (`Display`); `T = Type` as for a component.
+  let mut options = component::Options::default();
+  let parser = syn::meta::parser(|meta| {
+    if meta.path.is_ident("text") {
+      options.text = true;
+    } else if meta.path.is_ident("setters") {
+      options.setters = true;
+    } else if meta.path.is_ident("new") {
+      options.constructor = Some(meta.value()?.parse::<syn::Ident>()?);
+    } else if let Some(ident) = meta.path.get_ident() {
+      options
+        .concrete
+        .push((ident.clone(), meta.value()?.parse::<syn::Type>()?));
+    } else {
+      return Err(meta.error("#[dynamic_builder] takes text, setters, new = f, or T = Type"));
+    }
+    Ok(())
+  });
+  parse_macro_input!(args with parser);
   let item = parse_macro_input!(input as syn::ItemImpl);
-  component::expand(component::Options::default(), item, component::Kind::Builder)
+  component::expand(options, item, component::Kind::Builder)
     .unwrap_or_else(syn::Error::into_compile_error)
     .into()
 }

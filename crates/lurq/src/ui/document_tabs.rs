@@ -160,6 +160,7 @@ pub struct DocumentTab<T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> DocumentTab<T> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -308,6 +309,7 @@ pub struct DocumentTabs<T = (), V: ?Sized = T> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> DocumentTabs<T, T> {
   /// Tabs of which the one whose value the signal has is shown. A press of another sets the signal.
   pub fn new(value: Signal<T>, tabs: impl IntoIterator<Item = impl Into<DocumentTab<T>>>) -> Self
@@ -340,6 +342,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> DocumentTabs<T, T> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = optional, name = "DocumentTabsOptional", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> DocumentTabs<T, Option<T>> {
   /// Tabs of which the one whose value the signal has is shown, or none: an editor with no document open, or none
   /// shown yet. A press of a tab sets the signal.
@@ -374,6 +377,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> DocumentTabs<T, Option<T>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = crate::dynamic::DynKey, V = crate::dynamic::DynKey; T = crate::dynamic::DynKey, V = Option<crate::dynamic::DynKey>)]
 impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> DocumentTabs<T, V> {
   fn of(
     tabs: impl IntoIterator<Item = impl Into<DocumentTab<T>>>,

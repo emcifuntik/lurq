@@ -57,6 +57,7 @@ pub struct SelectOption<T> {
   hidden: bool,
 }
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
 impl<T> SelectOption<T> {
   pub fn new(value: T, label: impl Into<Arc<str>>) -> Self {
     Self {

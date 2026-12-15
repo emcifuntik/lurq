@@ -203,6 +203,7 @@ pub struct MultiSelect<V = ()> {
   focusable: bool,
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T> MultiSelect<T>
 where
   T: Clone + PartialEq + Send + Sync + SignalValue + 'static,
@@ -233,6 +234,7 @@ where
   }
 }
 
+#[lurq_macros::dynamic_setters(V = crate::dynamic::DynKey)]
 impl<V: 'static> MultiSelect<V> {
   fn of(choices: Box<dyn ManyOf<V>>) -> Self {
     Self {

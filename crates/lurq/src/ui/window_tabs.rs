@@ -298,6 +298,8 @@ pub struct WindowTab<T> {
 /// What a tab says of itself to tooling, under a name.
 type Description = (Arc<str>, Arc<str>);
 
+#[lurq_macros::dynamic_builder(T = crate::dynamic::DynKey)]
+#[lurq_macros::dynamic_builder(T = Option<crate::dynamic::DynKey>)]
 impl<T> WindowTab<T> {
   /// Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus,
   /// by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does
@@ -645,6 +647,7 @@ fn writes<T: Clone + PartialEq + SignalValue + Send + Sync + 'static>(value: Sig
   })
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, setters)]
 impl<T: Clone + PartialEq + Send + Sync + SignalValue + 'static> WindowTabs<T> {
   /// Tabs whose selected tab is the one with the signal's value. Selecting another sets the signal.
   pub fn new(value: Signal<T>, tabs: impl IntoIterator<Item = impl Into<WindowTab<T>>>) -> Self {
@@ -653,6 +656,7 @@ impl<T: Clone + PartialEq + Send + Sync + SignalValue + 'static> WindowTabs<T> {
   }
 }
 
+#[lurq_macros::dynamic_component(T = crate::dynamic::DynKey, new = optional, name = "WindowTabsOptional", setters)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<Option<T>> {
   /// Tabs bound to `value`, which may hold no tab's value: with `None` no tab is selected (a window that shows
   /// nothing of its tabs: a start page). Selecting one sets the signal to `Some` of its value, and `on_change` is
@@ -678,6 +682,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<Option<T>> {
   }
 }
 
+#[lurq_macros::dynamic_setters(T = crate::dynamic::DynKey; T = Option<crate::dynamic::DynKey>)]
 impl<T: Clone + PartialEq + Send + Sync + 'static> WindowTabs<T> {
   fn of(selected: T, tabs: Vec<WindowTab<T>>, write: Option<Write<T>>) -> Self {
     Self {

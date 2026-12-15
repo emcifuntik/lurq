@@ -76,7 +76,7 @@ impl<T: ToDyn> ToDyn for Option<T> {
 }
 
 impl<T: ToDyn> ToDyn for Vec<T> {
-  const TY: DynType = DynType::Strings;
+  const TY: DynType = DynType::List(&T::TY);
 
   fn to_dyn(&self) -> DynValue {
     DynValue::Array(self.iter().map(ToDyn::to_dyn).collect())
@@ -173,6 +173,55 @@ impl<T: ToDyn> ToDyn for [T] {
 
   fn to_dyn(&self) -> DynValue {
     DynValue::Array(self.iter().map(ToDyn::to_dyn).collect())
+  }
+}
+
+/// A drag's place, where it started, how far it moved since the last one and in all, and whether it is out of the
+/// window.
+impl ToDyn for crate::app::events::DragEvent {
+  const TY: DynType = DynType::Struct(&[
+    ("x", DynType::Number),
+    ("y", DynType::Number),
+    ("start_x", DynType::Number),
+    ("start_y", DynType::Number),
+    ("delta_x", DynType::Number),
+    ("delta_y", DynType::Number),
+    ("total_delta_x", DynType::Number),
+    ("total_delta_y", DynType::Number),
+    ("outside_window", DynType::Bool),
+  ]);
+
+  fn to_dyn(&self) -> DynValue {
+    let number = |value: f32| DynValue::Number(f64::from(value));
+    DynValue::map([
+      ("x", number(self.x)),
+      ("y", number(self.y)),
+      ("start_x", number(self.start_x)),
+      ("start_y", number(self.start_y)),
+      ("delta_x", number(self.delta_x)),
+      ("delta_y", number(self.delta_y)),
+      ("total_delta_x", number(self.total_delta_x)),
+      ("total_delta_y", number(self.total_delta_y)),
+      ("outside_window", DynValue::Bool(self.outside_window)),
+    ])
+  }
+}
+
+/// `YYYY-MM-DD`, as a date is read.
+impl ToDyn for crate::core::Date {
+  const TY: DynType = DynType::String;
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::string(format!("{:04}-{:02}-{:02}", self.year(), self.month(), self.day()))
+  }
+}
+
+/// `[start, end]`, as a range of dates is read.
+impl ToDyn for crate::core::DateRange {
+  const TY: DynType = DynType::Args(&[DynType::String, DynType::String]);
+
+  fn to_dyn(&self) -> DynValue {
+    DynValue::Array(vec![self.start().to_dyn(), self.end().to_dyn()])
   }
 }
 
