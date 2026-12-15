@@ -1320,6 +1320,8 @@ pub struct MenuItem {
   id: Option<Arc<str>>,
   key: Option<Arc<str>>,
   focusable: bool,
+  label_ref: Option<ElementRef>,
+  tooltip_when_cut: bool,
 }
 
 impl MenuItem {
@@ -1356,7 +1358,39 @@ impl MenuItem {
       submenu_on_press: false,
       id: None,
       key: None,
+      label_ref: None,
+      tooltip_when_cut: true,
     }
+  }
+
+  /// Whether the item says its label whole in a tooltip while the menu cuts it with an ellipsis (issue #377). On by
+  /// default: a menu is at most 360 wide, and a long label, a path or a long step of a breadcrumb, cannot be read
+  /// whole otherwise. An item of the app's own [`content`](Self::content) draws no label, and has none.
+  ///
+  /// ```
+  /// use lurq::ui::MenuItem;
+  ///
+  /// let item = MenuItem::new("Decisions about retention and the deletion of customer data").tooltip_when_cut(false);
+  /// ```
+  pub fn tooltip_when_cut(mut self, tooltip: bool) -> Self {
+    self.tooltip_when_cut = tooltip;
+    self
+  }
+
+  /// Refers to the label's text once it is laid out: whether the last layout cut it
+  /// ([`ElementRef::text_cut`]), for a tooltip of the app's own (`Tooltip::when_cut(&label)`). The item's own
+  /// tooltip while it is cut ([`tooltip_when_cut`](Self::tooltip_when_cut)) reads it too. It is the text the
+  /// default label draws: a theme's renderer of the label builds its own.
+  ///
+  /// ```
+  /// use lurq::{core::ElementRef, ui::MenuItem};
+  ///
+  /// let label = ElementRef::new();
+  /// let item = MenuItem::new("projects/lurq/crates/lurq/src/ui").label_ref(label.clone());
+  /// ```
+  pub fn label_ref(mut self, label: ElementRef) -> Self {
+    self.label_ref = Some(label);
+    self
   }
 
   /// Whether choosing the item leaves its menu open: its handlers are called, and the menu, the focus in it and, in a
@@ -1632,8 +1666,20 @@ impl MenuItem {
       MenuItemState::Active,
       self.keys.as_ref().is_some_and(|keys| keys.active),
     );
+    // The whole label in a tooltip while it is cut: of a label that is drawn, in an item a component renders, which
+    // mounts the tooltip. An item built outside a render (the runtime's bar of editing commands) has none.
+    let says_cut = self.tooltip_when_cut
+      && self.content.is_none()
+      && !self.label.trim().is_empty()
+      && crate::router::navigator::in_render();
+    let label_ref = self.label_ref.or_else(|| says_cut.then(ElementRef::new));
+    let cut = label_ref
+      .clone()
+      .filter(|_| says_cut)
+      .map(|text| (self.label.clone(), text));
     let view = MenuItemView {
       label: self.label,
+      label_ref,
       icon: self.icon,
       icon_sided: self.icon_sided,
       leading: self.leading.map(|leading| *leading),
@@ -1665,9 +1711,17 @@ impl MenuItem {
       id: self.id,
       key: self.key,
     };
-    match theme.renderer::<MenuItem>() {
+    let item = match theme.renderer::<MenuItem>() {
       Some(renderer) => renderer(view),
       None => view.render(),
+    };
+    match cut {
+      // Beside the item, at its end, as a listbox's option says more: over none of the other items.
+      Some((label, text)) => super::Tooltip::new(&label)
+        .when_cut(&text)
+        .placement(crate::app::ctx::Placement::Right.toward_end(super::current_direction()))
+        .declared(item),
+      None => item,
     }
   }
 }
@@ -1682,6 +1736,9 @@ impl From<MenuItem> for Element {
 /// parts, and its behavior ready to be dressed.
 pub struct MenuItemView {
   pub label: Arc<str>,
+  /// The ref of the label's text ([`MenuItem::label_ref`]), given to the text [`label`](Self::label) draws: what says
+  /// whether the last layout cut it, which the item's tooltip while it is cut reads.
+  pub label_ref: Option<ElementRef>,
   /// The name of the icon before the label, if it has one.
   pub icon: Option<Name>,
   /// Whether the icon names a side of the screen ([`MenuItem::icon_sided`]).
@@ -1980,7 +2037,13 @@ impl MenuItemView {
       .flex_full(0.0, 1.0, None)
       .min_width(0.0)
       .part(&part)
-      .child(part.text(&self.label).nowrap().text_overflow(TextOverflow::Elipsis))
+      .child({
+        let text = part.text(&self.label).nowrap().text_overflow(TextOverflow::Elipsis);
+        match &self.label_ref {
+          Some(label) => text.ref_element(label.clone()),
+          None => text,
+        }
+      })
       .into()
   }
 

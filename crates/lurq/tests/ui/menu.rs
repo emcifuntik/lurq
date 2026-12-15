@@ -1430,3 +1430,62 @@ fn a_menu_is_moved_along_the_edge_of_its_anchor_as_far_as_told() {
   );
   assert_eq!(placed(Some(10.0)), (10.0, 4.0));
 }
+
+// Issue #377: an item whose label the menu cuts says it whole in a tooltip, and an app can read its label's cut by
+// a ref of its own; an item told not to says nothing, and one whose label fits neither.
+#[test]
+fn an_items_cut_label_is_said_whole_in_a_tooltip() {
+  use std::time::Duration;
+
+  const LONG: &str = "Decisions about retention and the deletion of customer data and of every backup of it";
+  let anchor = ElementRef::new();
+  let label = ElementRef::new();
+  let held = label.clone();
+  let mut stage = Stage::new(move |_| {
+    page(
+      anchor.clone(),
+      Menu::controlled(true, anchor.clone(), |_| {})
+        .id("menu")
+        // The first item takes the focus as the menu opens; the focus shows a cut label's tooltip as the pointer does.
+        .item(MenuItem::new("Page").id("short"))
+        .item(MenuItem::new(LONG).id("long").label_ref(held.clone()))
+        .item(MenuItem::new(LONG).id("silent").tooltip_when_cut(false)),
+    )
+  });
+  let said = |stage: &Stage| {
+    stage
+      .quads()
+      .into_iter()
+      .filter(|quad| matches!(&quad.content, QuadContent::Text { text, .. } if text == LONG))
+      .count()
+  };
+  assert!(label.text_cut(), "the app's ref says the label is cut");
+  assert_eq!(said(&stage), 0, "both long labels are cut at rest");
+
+  stage.own_timers();
+  stage.hover("short");
+  stage.tick_timers(Duration::from_secs(2));
+  stage.pass();
+  assert_eq!(said(&stage), 0, "no tooltip over a label that fits");
+
+  stage.hover("silent");
+  stage.tick_timers(Duration::from_secs(4));
+  stage.pass();
+  assert_eq!(said(&stage), 0, "an item told not to says nothing");
+
+  stage.hover("long");
+  stage.tick_timers(Duration::from_secs(6));
+  stage.pass();
+  assert_eq!(said(&stage), 1, "its tooltip says it whole");
+  // Beside the item, at its end, over none of the other items.
+  let (x, _, width, _) = stage.bounds("long");
+  let whole = stage.text_quad(LONG).expect("the tooltip's text");
+  assert!(
+    whole.x >= x + width || whole.x + whole.width <= x,
+    "{}..{} beside the item {}..{}",
+    whole.x,
+    whole.x + whole.width,
+    x,
+    x + width
+  );
+}

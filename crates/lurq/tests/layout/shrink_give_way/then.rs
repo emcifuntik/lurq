@@ -149,3 +149,42 @@ fn a_lines_content_counts_the_marker_of_what_it_can_drop() {
   let inner = child_widths(&layout.children[0].result.children[0].result);
   assert_eq!(inner, [100.0, 0.0, 30.0]);
 }
+
+// Issue #380: a shrinking child of no size has nothing to give. In order 0 it neither takes the overflow left once
+// the others are at their floors nor keeps it from orders 2 and 3.
+#[test]
+fn a_shrinking_child_of_no_size_does_not_stop_the_later_orders() {
+  use lurq::components::Column;
+  let row = |empty: Column| {
+    Row::new()
+      .child(Rect::new(16.0, LINE_HEIGHT))
+      .child(
+        Rect::new(340.0, LINE_HEIGHT)
+          .flex_shrink(1.0)
+          .shrink_limit(ShrinkLimit::ContentOr(160.0))
+          .shrink_then(2, ShrinkLimit::MinSize)
+          .min_width(100.0),
+      )
+      .child(empty)
+      .child(
+        Rect::new(160.0, LINE_HEIGHT)
+          .flex_shrink(1.0)
+          .shrink_limit(ShrinkLimit::ContentOr(134.0))
+          .shrink_then(3, ShrinkLimit::MinSize)
+          .min_width(40.0),
+      )
+      .child(Rect::new(31.0, LINE_HEIGHT))
+  };
+  for (empty, what) in [
+    (Column::new().flex_full(1.0, 1.0, Some(0.0)), "grows and shrinks"),
+    (Column::new().flex_full(0.0, 1.0, Some(0.0)), "only shrinks"),
+    (Column::new().flex_full(1.0, 0.0, Some(0.0)), "only grows"),
+  ] {
+    let (_, layout) = layout_once(row(empty), 331.0, LINE_HEIGHT);
+    assert_eq!(
+      child_widths(&layout),
+      [16.0, 150.0, 0.0, 134.0, 31.0],
+      "an empty column that {what}"
+    );
+  }
+}

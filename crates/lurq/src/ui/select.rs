@@ -141,6 +141,9 @@ pub enum SelectState {
   /// It is in a fluid field ([`Field::fluid`](super::Field::fluid)): the field's label is inside its trigger, over
   /// what is chosen.
   Fluid,
+  /// Of an item, resolved on its parts: it is drawn faded while it can be chosen ([`SelectOption::faded`]), as a
+  /// disabled one is unless the recipe says otherwise.
+  Faded,
 }
 
 names!(SelectState {
@@ -153,6 +156,7 @@ names!(SelectState {
   FullWidth => "full_width",
   Selected => "selected",
   Fluid => "fluid",
+  Faded => "faded",
 });
 
 /// What builds a select's nodes: a theme's in place of the default one.
@@ -986,6 +990,10 @@ pub(crate) fn engine_style(
     &in_state(SelectState::Disabled.into()).part(Item).rest(),
     theme,
   ));
+  style.option_faded = Some(engine_part(
+    &in_state(SelectState::Faded.into()).part(Item).rest(),
+    theme,
+  ));
   let detail = recipe.part(Detail).rest();
   let group = recipe.part(Group).rest();
   style.option_detail = engine_part(&detail, theme);
@@ -1272,6 +1280,8 @@ impl<V: 'static> Themed for Select<V> {
       .hovered(Item, |s| s.background(Highlight))
       // An item that cannot be chosen: its own state, resolved on its part.
       .state(SelectState::Disabled, Item, |s| s.opacity(0.45))
+      // One drawn as faded, which can still be chosen: as one that cannot, under the pointer and the keys as any.
+      .state(SelectState::Faded, Item, |s| s.opacity(0.45))
       .size(SelectSize::Sm, Trigger, |s| s.height(ControlSize::Sm).font_size(13.0))
       .size(SelectSize::Lg, Trigger, |s| s.height(ControlSize::Lg).font_size(15.0))
       .state(SelectState::FullWidth, Trigger, |s| s.width(Length::Fill))

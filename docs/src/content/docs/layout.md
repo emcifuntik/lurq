@@ -698,6 +698,9 @@ by the rules among all that give way, it among them. A label of an earlier order
 order is, and a growing row shares the overflow of its order with the shrinking child beside it. With no shrink factor
 of its own it gives way by its grow factor.
 
+A shrinking child of no size (an empty column that grows from a basis of 0) has nothing to give: it takes no part of
+the overflow and does not hold it back from the later orders, which give way as if it were not there.
+
 `.shrink_limit(ShrinkLimit)` sets how far a child gives way:
 
 | `ShrinkLimit` | The child shrinks                                                                                     |

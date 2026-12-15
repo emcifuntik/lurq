@@ -3805,23 +3805,28 @@ impl LayoutEngine {
       TextOverflow::Clip => max_lines
         .filter(|_| effective_wrap && bounded_text_width(constraints.max_width))
         .and_then(|lines| self.text_cut_to_lines(glyph_engine, text, style, constraints, lines as usize)),
-      TextOverflow::Elipsis => self.ellipsize_text(glyph_engine, text, style, constraints.max_width),
+      cut => self.ellipsize_text(glyph_engine, text, style, constraints.max_width, cut),
     };
     let layout_text = overflow_display_text.as_deref().unwrap_or(text);
     // What is drawn of a text cut on its one line ends at its ellipsis, short of its box.
     let drawn_width = overflow_display_text
       .as_deref()
-      .filter(|_| overflow == TextOverflow::Elipsis)
+      .filter(|_| overflow.is_ellipsis())
       .map(|drawn| self.text_width(glyph_engine, drawn, style));
     let display_text = (force_display_text || overflow_display_text.is_some()).then(|| Arc::from(layout_text));
     let render_wrap = effective_wrap && bounded_text_width(constraints.max_width);
-    let size = if !state.selectable() && overflow_display_text.is_none() && constraints_are_tight(constraints) {
+    let mut size = if !state.selectable() && overflow_display_text.is_none() && constraints_are_tight(constraints) {
       Size::new(constraints.max_width, constraints.max_height)
     } else {
       self
         .layout_text(glyph_engine, layout_text, style, constraints, effective_wrap)
         .size
     };
+    // A text cut on its one line keeps the room it was cut to, as `text-overflow: ellipsis` does: its alignment
+    // places the cut run in it, and an end-aligned one ends at the room's end (issue #381).
+    if drawn_width.is_some() && constraints.max_width.is_finite() {
+      size.width = size.width.max(constraints.max_width);
+    }
     // Selectable text gets its carets from the painted layout once its box
     // is known (`lay_out_text_selection`).
     let output = TextOutput {
@@ -3880,12 +3885,15 @@ impl LayoutEngine {
     glyph_engine.measure_text(text, style, f32::MAX).width
   }
 
+  /// `text` cut to `max_width` with an ellipsis where `cut` says: at its end, its start or its middle. `None` where
+  /// it fits.
   fn ellipsize_text(
     &self,
     glyph_engine: &mut GlyphEngine,
     text: &str,
     style: &TextStyle,
     max_width: f32,
+    cut: TextOverflow,
   ) -> Option<String> {
     if text.is_empty() || !max_width.is_finite() {
       return None;
@@ -3908,20 +3916,36 @@ impl LayoutEngine {
       .map(|(index, _)| index)
       .chain(std::iter::once(text.len()))
       .collect();
+    let chars = boundaries.len() - 1;
+    // The text with `kept` of its letters, the rest given way to the ellipsis where `cut` says. White space beside
+    // the ellipsis is dropped: "schema…", never "schema …".
+    let cut_to = |kept: usize| -> String {
+      match cut {
+        TextOverflow::ElipsisStart => format!("{ELLIPSIS}{}", text[boundaries[chars - kept]..].trim_start()),
+        TextOverflow::ElipsisMiddle => {
+          // The start keeps the odd letter.
+          let (head, tail) = (kept.div_ceil(2), kept / 2);
+          format!(
+            "{}{ELLIPSIS}{}",
+            text[..boundaries[head]].trim_end(),
+            text[boundaries[chars - tail]..].trim_start()
+          )
+        }
+        _ => format!("{}{ELLIPSIS}", text[..boundaries[kept]].trim_end()),
+      }
+    };
     let mut low = 0usize;
-    let mut high = boundaries.len() - 1;
+    let mut high = chars;
     while low < high {
       let mid = (low + high).div_ceil(2);
-      // White space at the end of what is kept is dropped: "schema…", never "schema …".
-      let candidate = format!("{}{}", text[..boundaries[mid]].trim_end(), ELLIPSIS);
-      if self.text_width(glyph_engine, &candidate, style) <= max_width {
+      if self.text_width(glyph_engine, &cut_to(mid), style) <= max_width {
         low = mid;
       } else {
         high = mid - 1;
       }
     }
 
-    Some(format!("{}{}", text[..boundaries[low]].trim_end(), ELLIPSIS))
+    Some(cut_to(low))
   }
 
   fn layout_flex(
@@ -4405,7 +4429,7 @@ impl LayoutEngine {
     let drops_whole =
       child.shrink_rule().limit == ShrinkLimit::Drop && child.state_flex().is_some_and(|params| params.shrink > 0.0);
     let bounds_ellipsized_text =
-      !vertical && child.text_overflow == TextOverflow::Elipsis && constraints.max_width.is_finite() && !drops_whole;
+      !vertical && child.text_overflow.is_ellipsis() && constraints.max_width.is_finite() && !drops_whole;
 
     if vertical {
       Constraints {

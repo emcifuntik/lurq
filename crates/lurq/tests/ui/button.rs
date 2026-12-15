@@ -794,3 +794,37 @@ fn a_ref_to_a_buttons_label_says_whether_it_is_cut_and_a_tooltip_of_its_own_is_t
   assert_eq!(said(&stage, LABEL), 2);
   assert_eq!(said(&stage, "Ctrl+O"), 0);
 }
+
+// Issue #374: the label's ref is made anew at each build of the button; the tooltip it says the cut label in stays
+// as what holds the button renders again, and does not take the new ref, not yet laid out, for a whole label.
+#[test]
+fn a_cut_labels_tooltip_stays_as_what_holds_the_button_renders_again() {
+  use std::time::Duration;
+
+  use lurq::core::Signal;
+  const LABEL: &str = "Open the folder of the project";
+  let renders = Signal::new(0);
+  let read = renders.clone();
+  let mut stage = Stage::new(move |_| {
+    let _ = read.get();
+    Column::new()
+      .padding(24.0)
+      .child(
+        Button::new(LABEL)
+          .id("cut")
+          .style(ButtonPart::Root, |s| s.width(120.0))
+          .tooltip_when_cut(true),
+      )
+      .into()
+  });
+  stage.own_timers();
+  stage.hover("cut");
+  stage.tick_timers(Duration::from_secs(2));
+  stage.pass();
+  assert_eq!(said(&stage, LABEL), 1, "its tooltip says it whole");
+  for render in 1..=3 {
+    renders.set(render);
+    stage.pass();
+    assert_eq!(said(&stage, LABEL), 1, "it stays as its holder renders ({render})");
+  }
+}

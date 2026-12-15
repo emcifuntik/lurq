@@ -247,7 +247,7 @@ pub struct Tooltip {
   note: Option<Arc<str>>,
   mono: bool,
   max_width: Option<Length>,
-  when_cut: Option<ElementRef>,
+  when_cut: Vec<ElementRef>,
   hint: Option<Arc<str>>,
   over: Option<ElementRef>,
   hung: Option<(ElementRef, OpenState)>,
@@ -275,7 +275,7 @@ impl Tooltip {
       note: None,
       mono: false,
       max_width: None,
-      when_cut: None,
+      when_cut: Vec::new(),
       hint: None,
       over: None,
       hung: None,
@@ -328,8 +328,10 @@ impl Tooltip {
   /// as they would; a text that fits shows nothing, and is not described by it to what reads the tree, since it
   /// says the same itself. `text` is the label's own ref, in the element the tooltip is mounted on or anywhere
   /// else. With a [`hint`](Self::hint) it says the hint while the text is whole, and is shown then too.
+  ///
+  /// Given again, it names one more text, and shows while any of them is cut: a label and the second line under it.
   pub fn when_cut(mut self, text: &ElementRef) -> Self {
-    self.when_cut = Some(text.clone());
+    self.when_cut.push(text.clone());
     self
   }
 
@@ -343,7 +345,7 @@ impl Tooltip {
 
   /// Whether a text it names by [`when_cut`](Self::when_cut) is whole, as the last layout drew it.
   fn fits(&self) -> bool {
-    self.when_cut.as_ref().is_some_and(|text| !text.text_cut())
+    !self.when_cut.is_empty() && !self.when_cut.iter().any(ElementRef::text_cut)
   }
 
   /// Whether the tooltip shows only while a text is cut, and that text is whole.
@@ -908,6 +910,41 @@ struct TooltipHost {
   /// Who this host is among the tooltips the pointer shows, and what puts its tooltip away.
   id: usize,
   hide: Hide,
+  /// The refs of the text [`Tooltip::when_cut`] names, for a holder that makes it anew at each build (issue #374).
+  cut_refs: Mutex<CutRefs>,
+}
+
+/// The texts a tooltip shown while one is cut reads, as its holder builds them again with new refs: for each, the
+/// ref of the last build and the last that was laid out. Until a new ref is laid out it says what its text was at
+/// the last layout, which the ref before it holds.
+#[derive(Default)]
+struct CutRefs {
+  given: Vec<ElementRef>,
+  laid_out: Vec<Option<ElementRef>>,
+}
+
+impl CutRefs {
+  /// The refs that say whether each of `texts` was cut at the last layout: each once it is laid out, else the last
+  /// of its place that was.
+  fn reads(&mut self, texts: &[ElementRef]) -> Vec<ElementRef> {
+    let given = std::mem::replace(&mut self.given, texts.to_vec());
+    self.laid_out.resize(texts.len(), None);
+    for (laid_out, before) in self.laid_out.iter_mut().zip(given) {
+      if before.is_attached() {
+        *laid_out = Some(before);
+      }
+    }
+    texts
+      .iter()
+      .zip(&mut self.laid_out)
+      .map(|(text, laid_out)| {
+        if text.is_attached() {
+          *laid_out = Some(text.clone());
+        }
+        laid_out.clone().unwrap_or_else(|| text.clone())
+      })
+      .collect()
+  }
 }
 
 /// See [`TooltipHost::placing`].
@@ -1050,13 +1087,26 @@ impl Component for TooltipHost {
       label,
       id,
       hide,
+      cut_refs: Mutex::new(CutRefs::default()),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let TooltipProps { tooltip, child } = ctx.props::<TooltipProps>().clone();
+    let TooltipProps { mut tooltip, child } = ctx.props::<TooltipProps>().clone();
     if tooltip.disabled {
       return child;
+    }
+    // A label built anew with a new ref is read by the ref of the last layout until the new one is laid out: else
+    // it reads as whole, and the tooltip it shows goes as its holder renders.
+    if !tooltip.when_cut.is_empty() {
+      let reads = self.cut_refs.lock().reads(&tooltip.when_cut);
+      if reads
+        .iter()
+        .zip(&tooltip.when_cut)
+        .any(|(read, given)| !read.same_handle(given))
+      {
+        Arc::make_mut(&mut tooltip).when_cut = reads;
+      }
     }
     if let Some((anchor, open)) = &tooltip.hung {
       return self.hung(&tooltip, anchor, open.is_open());
@@ -1205,7 +1255,7 @@ impl Component for TooltipHost {
 
     let text = tooltip.hint.clone().unwrap_or_else(|| tooltip.text.clone());
     // A text that says itself whole in its tooltip is not described by it again; one with a hint is, by the hint.
-    let described = tooltip.when_cut.is_none() || tooltip.hint.is_some();
+    let described = tooltip.when_cut.is_empty() || tooltip.hint.is_some();
     let describe = move |node: Node| {
       // Named by what it says of itself, or by a text in it: a button by its label. What tooling is told is kept
       // only where there is tooling to tell.

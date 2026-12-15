@@ -186,6 +186,7 @@ pub struct ListItem {
   title: Arc<str>,
   title_pending: bool,
   title_tooltip_when_cut: bool,
+  title_ref: Option<crate::core::ElementRef>,
   description: Option<Arc<str>>,
   description_pending: bool,
   tags: Vec<Element>,
@@ -227,6 +228,7 @@ impl ListItem {
       title: Arc::from(title),
       title_pending: false,
       title_tooltip_when_cut: false,
+      title_ref: None,
       description: None,
       description_pending: false,
       tags: Vec::new(),
@@ -293,6 +295,22 @@ impl ListItem {
   /// layout cut the title. Off unless told.
   pub fn title_tooltip_when_cut(mut self, tooltip: bool) -> Self {
     self.title_tooltip_when_cut = tooltip;
+    self
+  }
+
+  /// Refers to the title's text once it is laid out: whether the last layout cut it
+  /// ([`ElementRef::text_cut`](crate::core::ElementRef::text_cut)), for a tooltip of the app's own
+  /// (`Tooltip::when_cut(&title)`). The tooltip of [`title_tooltip_when_cut`](Self::title_tooltip_when_cut) reads it
+  /// too where it is given. It is the text the default content draws: a theme's renderer builds its own.
+  ///
+  /// ```
+  /// use lurq::{core::ElementRef, ui::ListItem};
+  ///
+  /// let title = ElementRef::new();
+  /// let row = ListItem::new("Decisions about retention and the deletion of customer data").title_ref(title.clone());
+  /// ```
+  pub fn title_ref(mut self, title: crate::core::ElementRef) -> Self {
+    self.title_ref = Some(title);
     self
   }
 
@@ -593,6 +611,7 @@ impl ListItem {
       title: self.title,
       title_pending: self.title_pending,
       title_tooltip_when_cut: self.title_tooltip_when_cut,
+      title_ref: self.title_ref,
       description: self.description,
       description_pending: self.description_pending,
       tags: self.tags,
@@ -674,6 +693,8 @@ pub struct ListItemView {
   pub title_pending: bool,
   /// Whether the whole title is said in a tooltip while it is cut.
   pub title_tooltip_when_cut: bool,
+  /// The ref of the title's text ([`ListItem::title_ref`]), given to the text [`content`](Self::content) draws.
+  pub title_ref: Option<crate::core::ElementRef>,
   pub description: Option<Arc<str>>,
   /// Whether the description is still read: a bone stands in its place.
   pub description_pending: bool,
@@ -904,13 +925,15 @@ impl ListItemView {
         .nowrap()
         .text_overflow(TextOverflow::Elipsis)
         .part(&part);
-      if self.title_tooltip_when_cut {
-        let cut = crate::core::ElementRef::new();
-        super::Tooltip::new(&self.title)
-          .when_cut(&cut)
-          .declared(text.ref_element(cut.clone()))
-      } else {
-        text.into()
+      match (&self.title_ref, self.title_tooltip_when_cut) {
+        (title_ref, true) => {
+          let cut = title_ref.clone().unwrap_or_default();
+          super::Tooltip::new(&self.title)
+            .when_cut(&cut)
+            .declared(text.ref_element(cut.clone()))
+        }
+        (Some(title_ref), false) => text.ref_element(title_ref.clone()).into(),
+        (None, false) => text.into(),
       }
     };
     let line: Element = if self.tags.is_empty() && self.info.is_none() && self.title_leading.is_none() {
