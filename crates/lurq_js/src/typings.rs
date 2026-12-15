@@ -181,7 +181,8 @@ pub fn typings() -> Typings {
     "// Written by lurq_js (lurq_js::typings, from lurq's own tables). Not to be edited: see crates/lurq_js/src/typings.rs.\n\
      declare module \"lurq\" {\n",
   );
-  lurq.push_str(RUNTIME_API);
+  // A Windows checkout may have given the template CRLF line ends: the typings are LF wherever they are built.
+  lurq.push_str(&RUNTIME_API.replace("\r\n", "\n"));
   lurq
     .push_str("\n  /** What every element takes: lurq's modifiers, in camelCase. */\n  export interface Modifiers {\n");
   lurq.push_str("    key?: string | number\n");
