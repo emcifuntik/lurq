@@ -201,6 +201,16 @@
     canForward(): boolean
   }
 
+  /** A list of which only the rows in view (and a few beside) are mounted, each `item` given `{ item, index }`. */
+  export function VirtualizedList<T>(props: {
+    items: T[]
+    item: Component<{ item: T; index: number }>
+    keyOf?: (item: T, index: number) => string | number
+    width?: Length
+    height?: Length
+    overscan?: number
+  }): LurqElement
+
   /** Draws the route `router` is at. */
   export const Router: (props: { router: Navigation }) => LurqElement
   /** Where a layout's child route is drawn. */

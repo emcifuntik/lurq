@@ -116,3 +116,6 @@ export const registry = {
 // lurq's router: where `ctx.router` draws the route it is at, and where a layout's child route goes.
 export const Router = "Router"
 export const Outlet = "Outlet"
+
+// lurq's virtualized list: only the rows in view mounted, each `item` given `{ item, index }`.
+export const VirtualizedList = "VirtualizedList"

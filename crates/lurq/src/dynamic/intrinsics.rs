@@ -486,6 +486,8 @@ fn building_blocks() -> Vec<Intrinsic> {
     Grid::dynamic_intrinsic(),
     Pager::dynamic_intrinsic(),
     Popup::dynamic_intrinsic(),
+    #[cfg(feature = "canvas")]
+    crate::components::Svg::dynamic_intrinsic(),
   ]
   .into_iter()
   .flatten()
@@ -502,6 +504,13 @@ pub fn building_block_coverage() -> Vec<(&'static str, bool, Vec<&'static str>, 
     .into_iter()
     .map(|(name, left)| (name, true, left, Vec::new()));
   let mut all = vec![
+    #[cfg(feature = "canvas")]
+    (
+      "Svg",
+      crate::components::Svg::dynamic_intrinsic().is_some(),
+      crate::components::Svg::dynamic_left_out(),
+      crate::components::Svg::dynamic_skipped(),
+    ),
     (
       "Grid",
       Grid::dynamic_intrinsic().is_some(),

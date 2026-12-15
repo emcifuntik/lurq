@@ -263,3 +263,27 @@ fn a_scroll_state_js_holds_is_followed_by_a_back_to_top_button() {
   no_error_box(&shown);
   assert!(shown.contains(&"row 0".to_owned()), "{shown:?}");
 }
+
+#[test]
+fn a_virtualized_list_mounts_the_rows_in_view() {
+  let (_app, tree, _) = show(
+    r#"
+      import { Column, Text, VirtualizedList } from "lurq"
+      function Row(ctx, props) {
+        return () => <Text>{`row ${props.item.n} at ${props.index}`}</Text>
+      }
+      export function Screen() {
+        const items = Array.from({ length: 1000 }, (_, n) => ({ n }))
+        return <VirtualizedList items={items} item={Row} keyOf={(item) => item.n} height={200} />
+      }
+    "#,
+  );
+  let shown = texts(&tree);
+  no_error_box(&shown);
+  assert!(shown.contains(&"row 0 at 0".to_owned()), "{shown:?}");
+  assert!(
+    !shown.iter().any(|text| text == "row 999 at 999"),
+    "only the rows in view: {} drawn",
+    shown.len()
+  );
+}
