@@ -1190,3 +1190,19 @@ Ivan, 2026-12-16, of the two gaps among the skipped ("Так, доробляй")
 - `Option<T>` was typed as `T`. It is `T | null` (`DynType::Nullable`).
 - The answer probes were in the wrong order of autoref: a `String` answer went the no-default way.
 
+## 20. The release
+
+With lurq 0.83.0 (2026-12-15), after PR 378 was merged. `lurq_js` is versioned with lurq: 0.83.0, built against
+`lurq =0.83.0`. Each release of lurq bumps it with lurq, and its requirement on lurq to the same version, as
+`mobile_demo`'s. `lurq_js_macros` has a version of its own (0.1.0), as `lurq_macros` has. `lurq_macros` is 0.1.5:
+lurq 0.83 builds against the generators it gained.
+
+`publish-crates.yml` publishes them after lurq, in the order they depend on each other: `lurq_macros`, `lurq`,
+`lurq_js_macros`, `lurq_js`. Its checks also run lurq's `dynamic` tests, `lurq_js_macros`'s, `lurq_js`'s unit tests
+and a build without default features. `lurq_js` needs Rust 1.98 (`rust-version`, oxc), and docs.rs builds it with
+`fetch`, `tokio`, `svg`, `markdown` and `storage`.
+
+`lurq_js_macros` passed `cargo publish --dry-run`. `lurq_js` cannot be dry-run before lurq 0.83.0 is on crates.io:
+its packaged files were listed instead. They are the crate's sources, `js/`, `types/`, the examples and their files,
+and its README, with no `node_modules`.
+

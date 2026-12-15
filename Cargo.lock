@@ -2205,7 +2205,7 @@ dependencies = [
 
 [[package]]
 name = "lurq"
-version = "0.82.0"
+version = "0.83.0"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -2275,7 +2275,7 @@ dependencies = [
 
 [[package]]
 name = "lurq_js"
-version = "0.1.0"
+version = "0.83.0"
 dependencies = [
  "lurq",
  "lurq_js_macros",
@@ -2297,7 +2297,7 @@ dependencies = [
 
 [[package]]
 name = "lurq_macros"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "proc-macro2",
  "quote",
