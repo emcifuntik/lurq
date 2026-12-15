@@ -168,6 +168,29 @@ pub(super) const PICTURE_PROPS: &[Property] = &[
 ];
 
 pub(super) fn picture(props: &mut DynProps, _: Vec<Element>) -> Result<Element, DynError> {
+  Ok(picture_of(props)?.into())
+}
+
+fn picture_props() -> &'static [Property] {
+  PICTURE_PROPS
+}
+
+/// A picture a component takes (`Avatar`'s, `Lightbox`'s): a map of `<Picture>`'s props, or its source alone.
+impl super::FromDyn for ui::Picture {
+  const TY: DynType = DynType::Props(super::PropsOf {
+    name: "Picture",
+    props: picture_props,
+  });
+
+  fn from_dyn(arg: super::Arg) -> Result<Self, DynError> {
+    let (name, mut props) = DynProps::of(arg, "a picture's props or its source", Some("src"))?;
+    let picture = picture_of(&mut props)?;
+    props.done(&name)?;
+    Ok(picture)
+  }
+}
+
+fn picture_of(props: &mut DynProps) -> Result<ui::Picture, DynError> {
   let mut picture = match props.take("src") {
     Some(source) => ui::Picture::from_source(source.source()?),
     None => ui::Picture::empty(),
@@ -211,7 +234,7 @@ pub(super) fn picture(props: &mut DynProps, _: Vec<Element>) -> Result<Element, 
   if let Some(callback) = handler(props, "on_error")? {
     picture = picture.on_error(told(callback, picture_failure));
   }
-  Ok(picture.into())
+  Ok(picture)
 }
 
 macro_rules! player_props {

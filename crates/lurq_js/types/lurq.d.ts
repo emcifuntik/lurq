@@ -1392,6 +1392,8 @@ declare module "lurq" {
     name?: string
     /** The letters the face shows, in place of the initials it takes from the name: the app's own way of making them ("Ada Lovelace" as "AL" where the first two words give them, a project's one letter). The name stays what tooling that reads the tree calls the avatar. Empty letters show the icon of a person, as a name with no letters does. */
     initials?: string
+    /** A picture of the person in place of the initials, which fills the avatar and is clipped to its shape: a `Picture` of pixels the app has, of a file or bytes it decodes, of a resource or an address the app's loader reads, with a cache key and a size to decode to where it wants them. While the picture is on its way, and when it did not come, the avatar shows its initials or its icon, and they go out over the picture when it is there. */
+    picture?: PictureOptions
     /** An icon in place of the initials, by its name in the theme: for what is not a person, a bot or a team. `None` is no icon at all, not even the person a name with no letters has. */
     icon?: string
     /** An `AvatarSize`, or a size the theme's recipe names. */
@@ -3072,6 +3074,93 @@ declare module "lurq" {
     id?: string
   }
   export const Kbd: (props: KbdProps) => LurqElement
+
+  /** lurq::ui's Lightbox, built from its own setters. */
+  export interface LightboxProps extends Omit<Modifiers, "wrap" | "width" | "height" | "id"> {
+    /** What `Lightbox` needs: its `open`. */
+    open?: boolean | Signal<boolean>
+    /** What `Lightbox` needs: its `pictures`. */
+    pictures?: PictureOptions | PictureOptions[]
+    /** One more picture, after the others. */
+    picture?: PictureOptions
+    /** Which picture is shown, counted from 0, to read and to set. Without it the lightbox keeps it, and starts at the first. */
+    index?: number | Signal<number>
+    /** Which picture is shown, as the app says it each time: the lightbox asks for another with `on_change` and shows what it is told. */
+    indexControlled?: [number, (value0: number) => any]
+    /** Called when another picture is turned to, with the one it is. */
+    onIndexChange?: (value0: number) => any
+    /** How close the picture is, 1 where it fits, to read and to set. Without it the lightbox keeps it. */
+    zoom?: number | Signal<number>
+    /** Called when the picture is brought closer or further, with how close it is. */
+    onZoomChange?: (value0: number) => any
+    /** How many pictures each way of the one shown are brought on once it is there, so that an arrow shows the next at once: 1 unless told, 0 for none. */
+    preload?: number
+    /** The closest the picture is brought, as a multiple of the size it fits at: 4 unless set. */
+    zoomMax?: number
+    /** Whether the strip of small pictures shows: with more than one picture unless told. */
+    filmstrip?: boolean
+    /** Whether the counter shows: with more than one picture unless told. */
+    counter?: boolean
+    /** What the counter says, from which picture is shown, counted from 1, and how many there are: "3 / 12" unless told. */
+    counterText?: (value0: number, value1: number) => any
+    /** Whether the first picture comes after the last, and the last before the first. */
+    wrap?: boolean
+    /** Shows the Download button, and is called with the picture shown when it is pressed. */
+    onDownload?: (value0: number) => any
+    /** Shows the Share button on a phone, and is called with the picture shown when it is pressed. */
+    onShare?: (value0: number) => any
+    /** An item of the menu behind More on a phone, after Download. More shows where the menu has an item. */
+    menuItem?: MenuItemOptions
+    /** Items of the menu behind More on a phone. */
+    menuItems?: MenuItemOptions | MenuItemOptions[]
+    /** The form (`LightboxVariant`): the phone's where the person points with a finger (`Pointer::Coarse`, `touch_form`), whatever the window's width and the theme's density, unless told. In a narrow window of a desktop it is the desktop's, laid out narrow. Open, it keeps the form it opened in until it closes (in a page, the one it was first shown in), so a finger that lands on it does not change it under itself; the app setting the pointer changes it at once. */
+    variant?: string
+    /** What Share is called: "Share" unless told. */
+    shareLabel?: string
+    /** What More is called: "More" unless told. */
+    moreLabel?: string
+    /** A button of the app's in the top row, before Download. */
+    action?: Child
+    /** Buttons of the app's in the top row. */
+    actions?: Child | Child[]
+    /** Stands in the page where it is declared, in place of over the window: open or not, it is there. */
+    inline?: boolean
+    /** How wide it is where it stands in a page: all the room unless told. */
+    width?: Length
+    /** How high it is where it stands in a page: all the room unless told. */
+    height?: Length
+    /** Called when it is dismissed: by Escape, by a press on what is around the picture, or by Close. */
+    onDismiss?: () => any
+    /** Whether Escape closes it: it does unless told. */
+    dismissOnEscape?: boolean
+    /** Whether a press on the room around the picture closes it: it does unless told. */
+    dismissOnVeil?: boolean
+    /** Whether it has a Close button: it has unless told. */
+    closeButton?: boolean
+    /** What it is called to tooling that reads the tree: "Pictures" unless told. */
+    label?: string
+    /** Its `close_label`. */
+    closeLabel?: string
+    /** Its `previous_label`. */
+    previousLabel?: string
+    /** Its `next_label`. */
+    nextLabel?: string
+    /** Its `zoom_in_label`. */
+    zoomInLabel?: string
+    /** Its `zoom_out_label`. */
+    zoomOutLabel?: string
+    /** Its `fit_label`. */
+    fitLabel?: string
+    /** Its `download_label`. */
+    downloadLabel?: string
+    /** Turns a state a recipe's rules name on or off. */
+    state?: [string, boolean]
+    /** The style of one part, over the theme's. */
+    style?: [string, PartStyleOptions]
+    /** Its `id`. */
+    id?: string
+  }
+  export const Lightbox: (props: LightboxProps) => LurqElement
 
   /** lurq::ui's LineChart, built from its own setters. */
   export interface LineChartProps extends Modifiers {
@@ -5839,6 +5928,8 @@ declare module "lurq" {
     name?: string
     /** The letters the face shows, in place of the initials it takes from the name: the app's own way of making them ("Ada Lovelace" as "AL" where the first two words give them, a project's one letter). The name stays what tooling that reads the tree calls the avatar. Empty letters show the icon of a person, as a name with no letters does. */
     initials?: string
+    /** A picture of the person in place of the initials, which fills the avatar and is clipped to its shape: a `Picture` of pixels the app has, of a file or bytes it decodes, of a resource or an address the app's loader reads, with a cache key and a size to decode to where it wants them. While the picture is on its way, and when it did not come, the avatar shows its initials or its icon, and they go out over the picture when it is there. */
+    picture?: PictureOptions
     /** An icon in place of the initials, by its name in the theme: for what is not a person, a bot or a team. `None` is no icon at all, not even the person a name with no letters has. */
     icon?: string
     /** An `AvatarSize`, or a size the theme's recipe names. */
@@ -6565,6 +6656,36 @@ declare module "lurq" {
     what?: { duration?: number; delay?: number; easing?: "linear" | "ease" | "easeIn" | "easeOut" | "easeInOut"; property?: "backgroundColor" | "borderColor" | "width" | "height" | "opacity" | "blur" | "backdropBlur" | "offsetX" | "offsetY" | "transform" | "foreground" | "outline" | "boxShadow" | "glass" }
     /** What `PartTransition` needs: its `duration`. */
     duration?: "fast" | "base" | "slow" | "slower"
+  }
+  export interface PictureOptions {
+    /** The id of the picture itself: what is found and pressed. */
+    id?: string
+    /** What it shows: an address, a path, bytes. With none it is its box, a glyph and its label. */
+    src?: Source
+    /** What it is, to a person who does not see it, and in its box while it is not there. */
+    label?: string
+    /** Nothing a person must know: what reads the screen skips it. */
+    decorative?: boolean
+    /** Its width; its height follows the picture's ratio unless said. */
+    width?: number
+    /** Its height. */
+    height?: number
+    /** The box's width over its height, before the pixels are there. */
+    aspectRatio?: number
+    /** How the pixels fill the box. */
+    fit?: "cover" | "contain" | "fill" | "none"
+    /** The box's shape. */
+    shape?: "rounded" | "circle"
+    /** No corners, no surface behind it: the pixels alone. */
+    bare?: boolean
+    /** What is said under it: it is then a figure. */
+    caption?: string
+    /** A press opens it on the whole screen. */
+    lightbox?: boolean
+    /** Called once its pixels are there. */
+    onLoad?: () => void
+    /** Called once it did not load, with why. */
+    onError?: (why: { kind: string; message: string; status: number | null }) => void
   }
   export interface PropertyCategoryOptions {
     /** What `PropertyCategory` needs: its `title`. */
