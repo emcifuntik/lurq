@@ -240,3 +240,26 @@ fn a_table_of_js_rows_draws_its_columns_by_their_functions() {
     assert!(shown.iter().any(|written| written == text), "{text} in {shown:?}");
   }
 }
+
+#[test]
+fn a_scroll_state_js_holds_is_followed_by_a_back_to_top_button() {
+  let (_app, tree, _) = show(
+    r#"
+      import { BackToTop, Column, ScrollArea, Text } from "lurq"
+      export function Screen(ctx) {
+        const scroll = ctx.scrollState()
+        return () => (
+          <Column>
+            <ScrollArea scrollState={scroll} height={100}>
+              <Column>{Array.from({ length: 40 }, (_, row) => <Text>{`row ${row}`}</Text>)}</Column>
+            </ScrollArea>
+            <BackToTop scroll={scroll} />
+          </Column>
+        )
+      }
+    "#,
+  );
+  let shown = texts(&tree);
+  no_error_box(&shown);
+  assert!(shown.contains(&"row 0".to_owned()), "{shown:?}");
+}

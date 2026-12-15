@@ -80,9 +80,12 @@ pub(crate) fn to_dyn(engine: &Engine, value: &Value<'_>, ty: Option<DynType>) ->
       _ => DynValue::string(text),
     });
   }
-  // A value of Rust's JS carries: a form's field, a form.
+  // A value of Rust's JS carries: a scroll state, a form's field, a form.
   #[cfg(feature = "form")]
-  if let Some(native) = crate::forms::native_of(value) {
+  let native = crate::forms::native_of(value);
+  #[cfg(not(feature = "form"))]
+  let native = crate::opaque::native_of(value);
+  if let Some(native) = native {
     return Ok(DynValue::Native(native));
   }
   if let Some(signal) = crate::signals::of(value) {
@@ -345,10 +348,7 @@ pub(crate) fn from_dyn<'js>(ctx: &Ctx<'js>, value: DynValue) -> rquickjs::Result
     DynValue::Signal(DynSignal::Number(signal)) => crate::signals::to_js(ctx, SignalKind::Number(signal))?,
     DynValue::Signal(DynSignal::Text(signal)) => crate::signals::to_js(ctx, SignalKind::Text(signal))?,
     DynValue::Signal(DynSignal::Flag(signal)) => crate::signals::to_js(ctx, SignalKind::Flag(signal))?,
-    #[cfg(feature = "form")]
-    DynValue::Native(native) => crate::forms::native_to_js(ctx, native)?,
-    #[cfg(not(feature = "form"))]
-    DynValue::Native(_) => Value::new_undefined(ctx.clone()),
+    DynValue::Native(native) => crate::opaque::native_to_js(ctx, native)?,
     // What a signal of data holds now: JS's own signals are of its values.
     DynValue::Signal(DynSignal::Value(signal)) => from_dyn(ctx, signal.get_untracked().value())?,
     DynValue::Callback(_) | DynValue::Element(_) | DynValue::Ref(_) | DynValue::Source(_) => {

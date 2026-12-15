@@ -207,7 +207,6 @@ impl ScrollArea {
   }
 
   /// The app's [`ScrollState`]: where the content is scrolled to, read and set by the app.
-  #[dynamic(skip = "a scroll state Rust holds and reads")]
   pub fn scroll_state(mut self, state: ScrollState) -> Self {
     self.scroll_state = Some(state);
     self

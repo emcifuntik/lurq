@@ -231,7 +231,6 @@ impl SelectionMarquee {
 
   /// The state of the scroll container the surface is in: the rectangle keeps its start on the content while the
   /// container scrolls under the drag, by the wheel or at its edge.
-  #[dynamic(skip = "a scroll state Rust holds and reads")]
   pub fn scroll(mut self, state: &ScrollState) -> Self {
     self.scroll = Some(state.clone());
     self

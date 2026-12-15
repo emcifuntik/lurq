@@ -481,7 +481,6 @@ impl DockLayout {
 
   /// Called with the new arrangement when a person changes it: after the signal is set. Not when the app sets it.
   /// Each call adds.
-  #[dynamic(skip = "the dock's state is Rust's tree of panels")]
   pub fn on_change(mut self, handler: impl Fn(&DockState) + Send + Sync + 'static) -> Self {
     self.on_change.push(Arc::new(handler));
     self

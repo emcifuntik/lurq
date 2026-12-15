@@ -124,7 +124,6 @@ impl ZoomScrollProps {
   }
 
   /// The state of the list that scrolls the content, for the app to read where it is and to scroll it.
-  #[dynamic(skip = "it follows a scroll state Rust holds")]
   pub fn scroll(mut self, scroll: ScrollState) -> Self {
     self.scroll = Some(scroll);
     self

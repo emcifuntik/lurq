@@ -14,31 +14,12 @@ use rquickjs::{Class, Ctx, Function, JsLifetime, Object, Value, class::Trace};
 
 use crate::{handles::Handle, runtime};
 
-/// A value of Rust's, as JS carries it.
-#[derive(Trace, JsLifetime)]
-#[rquickjs::class(rename = "Native")]
-pub(crate) struct NativeObject {
-  #[qjs(skip_trace)]
-  pub(crate) value: NativeValue,
-}
-
-#[rquickjs::methods]
-impl NativeObject {
-  /// What it is: `"text field"`, `"form"`.
-  #[qjs(get)]
-  pub fn kind(&self) -> String {
-    self.value.kind.to_owned()
-  }
-}
-
-pub(crate) fn native_to_js<'js>(js: &Ctx<'js>, value: NativeValue) -> rquickjs::Result<Value<'js>> {
-  Ok(Class::instance(js.clone(), NativeObject { value })?.into_value())
-}
+pub(crate) use crate::opaque::native_to_js;
 
 /// The value of Rust's a JS value carries: a `Native`, or a form, which is one.
 pub(crate) fn native_of(value: &Value<'_>) -> Option<NativeValue> {
-  if let Ok(native) = Class::<NativeObject>::from_value(value) {
-    return Some(native.borrow().value.clone());
+  if let Some(native) = crate::opaque::native_of(value) {
+    return Some(native);
   }
   let form = Class::<FormObject>::from_value(value).ok()?;
   let handle = form.borrow().handle.clone();

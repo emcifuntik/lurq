@@ -1144,6 +1144,10 @@ macro_rules! native_from_dyn {
   )*};
 }
 
+native_from_dyn! {
+  crate::layout::layout_kind::ScrollState => "scroll state";
+}
+
 #[cfg(feature = "form")]
 native_from_dyn! {
   crate::components::FormHandle => "form";

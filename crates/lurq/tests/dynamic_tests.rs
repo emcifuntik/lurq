@@ -465,7 +465,6 @@ fn the_design_systems_components_are_built_by_name_from_their_own_setters() {
 
 /// What of the design system a binding does not build by name, and why: none but what Rust alone holds.
 const NOT_BUILT: &[(&str, &str)] = &[
-  ("BackToTop", "it follows a scroll state Rust holds"),
   ("ToastAction", "it is a Button or a Link, each built by its own name"),
 ];
 

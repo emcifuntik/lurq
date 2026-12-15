@@ -893,6 +893,14 @@ fn app_natives<'js>(ctx: &Ctx<'js>, natives: &Object<'js>) -> rquickjs::Result<(
     }),
   )?;
 
+  // A scroll state of the component's own: what a scroll area is given, and a back-to-top button follows.
+  natives.set(
+    "scrollState",
+    Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Value<'js>> {
+      crate::opaque::native_to_js(&js, lurq::dynamic::scroll_state())
+    }),
+  )?;
+
   natives.set(
     "window",
     Function::new(ctx.clone(), |js: Ctx<'js>| -> rquickjs::Result<Object<'js>> {

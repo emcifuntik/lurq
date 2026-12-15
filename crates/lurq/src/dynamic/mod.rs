@@ -41,6 +41,11 @@ pub trait DynApply: Sized {
   fn dynamic_apply(component: Self, props: &mut DynProps) -> Self;
 }
 
+/// A scroll state a binding holds (`ctx.scrollState()`): what a scroll area, a sheet or a back-to-top button follows.
+pub fn scroll_state() -> NativeValue {
+  NativeValue::new("scroll state", crate::layout::layout_kind::ScrollState::new())
+}
+
 /// Tells a value a binding gave that does not fit where nothing can answer back: a log's warning.
 #[doc(hidden)]
 pub fn told_wrong(why: &DynError) {

@@ -110,6 +110,8 @@ declare module "lurq" {
     openUrl(url: string): void
     /** The system's share sheet. */
     share(share: { url: string; title?: string; text?: string }): void
+    /** A scroll state, made in create: given to `<ScrollArea scrollState>`, followed by `<BackToTop scroll>`. */
+    scrollState(): Native<"scroll state">
     scrollIntoView(element: ElementRef): void
     scrollToTop(): void
     historyBack(): void
@@ -4045,6 +4047,33 @@ declare module "lurq" {
   }
   export const AvatarGroup: (props: AvatarGroupProps) => LurqElement
 
+  /** lurq::ui's BackToTop, built from its own setters. */
+  export interface BackToTopProps extends Omit<Modifiers, "disabled" | "onClick" | "id" | "focusable"> {
+    /** What `BackToTop` needs: its `scroll`. */
+    scroll?: Native<"scroll state">
+    /** What the button is called to tooling that reads the tree, in place of "Back to top". */
+    label?: string
+    /** The icon of the button, by its name in the theme's set, in place of the arrow that points up. */
+    icon?: string
+    /** How far down the content is scrolled before the button shows, in logical pixels: 300 (`BACK_TO_TOP_THRESHOLD`) unless told. At 0 it shows as soon as the content leaves its top. */
+    threshold?: number
+    /** Shows the button wherever the content is scrolled to (`Some(true)`), or never (`Some(false)`); `None`, as it starts, leaves it to the scroll. For a gallery, a test. */
+    forceShown?: boolean | null
+    /** Whether the button takes no input. */
+    disabled?: boolean
+    /** Called on a press, and on Enter and Space while the button is focused, before the content is scrolled: a handler that prevents the event's default keeps the content where it is. A second handler is called after the first. */
+    onClick?: (event: MouseEvent) => void
+    /** Puts the button in a state the theme's recipe names, or takes it out. */
+    state?: [string, boolean]
+    /** Styles one part of this button over what the theme gives it. */
+    style?: [string, PartStyleOptions]
+    /** The id of the button. */
+    id?: string
+    /** Whether it takes the focus; it does unless told otherwise. `false` and nothing of it ever takes the focus, by a press, by Tab or by a request (`Ctx::focus`), as the engine's `focusable(false)`: a press still does what it did, and leaves the focus where it was. For a control that must leave the focus in what it acts on, as a toolbar's over an editor. */
+    focusable?: boolean
+  }
+  export const BackToTop: (props: BackToTopProps) => LurqElement
+
   /** lurq::ui's Badge, built from its own setters. */
   export interface BadgeProps extends Omit<Modifiers, "size" | "id"> {
     /** What `Badge` needs: its `label`. */
@@ -4859,6 +4888,8 @@ declare module "lurq" {
     panels?: DockPanelOptions | DockPanelOptions[]
     /** A panel, after those it has. */
     panel?: DockPanelOptions
+    /** Called with the new arrangement when a person changes it: after the signal is set. Not when the app sets it. Each call adds. */
+    onChange?: (value0: string) => any
     /** Called with the id of a panel let go outside the window: the app may open it in a window of its own. The layout changes nothing by itself. Each call adds. */
     onDetach?: (value0: string) => any
     /** What the area of documents shows while no document is in it. */
@@ -7445,6 +7476,8 @@ declare module "lurq" {
     gutter?: boolean
     /** Whether what scrolls across is laid out at least as wide as the area: items that grow share the room there is, and scroll sideways only once they need more. Of an area that scrolls across. */
     fillWidth?: boolean
+    /** The app's `ScrollState`: where the content is scrolled to, read and set by the app. */
+    scrollState?: Native<"scroll state">
     /** What the area is called to what reads the tree: it is a region of that name, and a stop of Tab whose keys scroll it. */
     label?: string
     /** How wide it is: a number, a share of what holds it, or what fills it. */
@@ -7562,6 +7595,8 @@ declare module "lurq" {
   export interface SelectionMarqueeProps extends Omit<Modifiers, "disabled" | "id"> {
     /** What `SelectionMarquee` needs: its `child`. */
     child?: Child
+    /** The state of the scroll container the surface is in: the rectangle keeps its start on the content while the container scrolls under the drag, by the wheel or at its edge. */
+    scroll?: Native<"scroll state">
     /** Called once with the rectangle as a drag becomes a marquee: where the app keeps what was selected before it. A second handler is called after the first. */
     onStart?: (value0: { x?: number; y?: number; width?: number; height?: number; mode?: string }) => any
     /** Called with the rectangle each time it changes, after `on_start`: as the pointer moves, and as the surface scrolls under it. */
@@ -7673,6 +7708,8 @@ declare module "lurq" {
     detents?: ("medium" | "large" | "content") | ("medium" | "large" | "content")[]
     /** Which of the detents a mounted sheet is at, by its place in them: the sheet goes where the signal says, and says here where a finger put it. */
     detent?: number | Signal<number>
+    /** The state of the body's scrolling, which the app keeps. A mounted sheet gives a finger that goes down on the body to the body while it has something above to show, and to the sheet once it is at its top. */
+    scrollState?: Native<"scroll state">
     /** Whether the body scrolls. It does unless told otherwise; one that does not is laid out in the room the panel has for it, at the start and the end the panel's height less the header and the footer, for what holds a scroll of its own with something that stays beside it: a sidebar with its header and its footer. */
     bodyScrolls?: boolean
     /** Draws the panel where the sheet is declared, whether or not it is open, without the veil and without taking the window: for a gallery, a screenshot, a test. */
@@ -8814,6 +8851,8 @@ declare module "lurq" {
   export interface PullToRefreshProps extends Modifiers {
     /** What `PullToRefreshProps` needs: its `refreshing`. */
     refreshing?: boolean | Signal<boolean>
+    /** What `PullToRefreshProps` needs: its `scroll`. */
+    scroll?: Native<"scroll state">
     /** What is called when the list asks for a refresh, after `refreshing` is set. */
     onRefresh?: () => any
     /** How far under the list's top its content starts: a bar the list goes on under. The spinner stands under it. */
@@ -8856,6 +8895,8 @@ declare module "lurq" {
     scrollbars?: boolean
     /** The scale the content is shown at, to read and to set. A scale set from outside (a button, a key) keeps the middle of the view where it is. */
     zoom?: number | Signal<number>
+    /** The state of the list that scrolls the content, for the app to read where it is and to scroll it. */
+    scroll?: Native<"scroll state">
     children?: Child
   }
   export const ZoomScroll: (props: ZoomScrollProps) => LurqElement

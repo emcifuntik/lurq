@@ -108,6 +108,8 @@
     openUrl(url: string): void
     /** The system's share sheet. */
     share(share: { url: string; title?: string; text?: string }): void
+    /** A scroll state, made in create: given to `<ScrollArea scrollState>`, followed by `<BackToTop scroll>`. */
+    scrollState(): Native<"scroll state">
     scrollIntoView(element: ElementRef): void
     scrollToTop(): void
     historyBack(): void

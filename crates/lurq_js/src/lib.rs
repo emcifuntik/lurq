@@ -100,6 +100,7 @@ mod handles;
 mod modules;
 mod named;
 mod native;
+mod opaque;
 mod owner;
 mod plugin;
 mod props;
