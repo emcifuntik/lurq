@@ -2471,6 +2471,10 @@ mod extension_tests {
 }
 
 impl RenderEngine for WgpuRenderEngine {
+  fn take_send(&mut self) -> Option<Box<dyn RenderEngine + Send>> {
+    Some(Box::new(std::mem::replace(self, Self::new())))
+  }
+
   fn profile_backend(&self) -> &'static str {
     "wgpu"
   }

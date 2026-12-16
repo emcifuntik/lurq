@@ -98,6 +98,18 @@ pub struct WinitWindow {
   on_size_changed: Option<SizeChangedFn>,
 }
 
+/// The windows draw on lurq's render thread on Windows (`Tree::set_render_thread`), unless `LURQ_RENDER_THREAD`
+/// is `0`. Elsewhere they draw on the UI thread: macOS and iOS ask for their views on the main thread when a surface
+/// is made of them, which the render thread does not do yet.
+fn draw_on_render_thread(tree: &mut Tree) {
+  #[cfg(target_os = "windows")]
+  if std::env::var_os("LURQ_RENDER_THREAD").is_none_or(|value| value != "0") {
+    tree.set_render_thread(true);
+  }
+  #[cfg(not(target_os = "windows"))]
+  let _ = tree;
+}
+
 impl WinitWindow {
   pub fn new(app: App, tree: Tree) -> Self {
     Self {
@@ -285,8 +297,9 @@ impl WinitWindow {
       self.tree.window().set_safe_area(device.safe_area);
       tracing::info!(target: "lurq::emulate", "emulating a {} of {}x{}", device.name, device.size.0, device.size.1);
     }
-    let tree = self.tree;
+    let mut tree = self.tree;
     tree.window().attach_shell(waker.clone());
+    draw_on_render_thread(&mut tree);
     #[cfg(feature = "mcp")]
     tree.set_mcp_waker(waker.clone());
     // A paste's text comes from the browser a turn later; see `clipboard::web`.

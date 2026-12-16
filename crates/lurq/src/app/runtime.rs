@@ -194,6 +194,9 @@ const SUPPRESSED_CLICK_INTERVAL: Duration = Duration::from_millis(250);
 const SUPPRESSED_CLICK_DISTANCE: f32 = 4.0;
 const TEXT_INPUT_CARET_BLINK_INTERVAL: Duration = Duration::from_millis(530);
 const PERF_SAMPLE_INTERVAL: Duration = Duration::from_secs(1);
+/// How long a pass waits for the render thread to finish the frame it draws, before the tree paints canvases.
+#[cfg(feature = "canvas")]
+const RENDER_SYNC_TIMEOUT: Duration = Duration::from_millis(250);
 const VIDEO_TIMELINE_SAMPLE_INTERVAL_MS: u64 = 1_000;
 const SLOW_FRAME_PASS_TIMELINE_THRESHOLD: Duration = Duration::from_millis(16);
 const PASS_BREAKDOWN_THRESHOLD: Duration = Duration::from_millis(45);
@@ -871,6 +874,8 @@ pub struct Tree {
   render_engine_replaced: Option<Instant>,
   /// Whether the window is lurq's own tooling (DevTools): its engines run none of the app's extensions.
   draws_tooling: bool,
+  /// Whether the window's engines draw on lurq's render thread (`set_render_thread`).
+  render_thread: bool,
   root: Option<Node>,
   root_component: Option<Box<dyn AnyRootComponent>>,
   root_ctx: Option<Ctx>,
@@ -1445,6 +1450,7 @@ impl Tree {
       render_engine_factory: None,
       render_engine_replaced: None,
       draws_tooling: false,
+      render_thread: false,
       root: None,
       root_component: None,
       root_ctx: None,
@@ -2372,11 +2378,65 @@ impl Tree {
     if self.draws_tooling {
       engine.draws_tooling();
     }
+    self.on_render_thread(engine)
+  }
+
+  /// `engine` on lurq's render thread when this tree draws there and the engine can be moved to it; else itself.
+  fn on_render_thread(&self, mut engine: Box<dyn RenderEngine>) -> Box<dyn RenderEngine> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if self.render_thread
+      && let Some(taken) = engine.take_send()
+    {
+      return Box::new(crate::app::render_thread::ThreadedEngine::new(
+        taken,
+        self.window.loop_waker(),
+      ));
+    }
     engine
+  }
+
+  /// Waits until the frames handed to this window's engine are drawn, for at most `timeout`.
+  #[cfg(test)]
+  pub(crate) fn finish_render_frames(&mut self, timeout: Duration) -> bool {
+    self
+      .render_engine
+      .as_mut()
+      .is_none_or(|engine| engine.finish_frames(timeout))
+  }
+
+  /// Whether this window, and the windows it opens, draw on a thread of lurq's own: the tree lays a frame out and
+  /// hands it over, and the render thread encodes, submits and presents it while this thread goes on to the next
+  /// input. The engines of every window are on one render thread, where they share their device. An engine that
+  /// cannot be moved there ([`RenderEngine::take_send`]) draws on this thread as before.
+  ///
+  /// Off for a tree; the winit shell turns it on for its windows on Windows (`LURQ_RENDER_THREAD=0` keeps them on
+  /// the UI thread). Told before the tree's engine is made, or the engine made with the tree's factory is made
+  /// again for it.
+  pub fn set_render_thread(&mut self, on: bool) {
+    if self.render_thread == on {
+      return;
+    }
+    self.render_thread = on;
+    for window in &mut self.secondary_windows {
+      window.tree.set_render_thread(on);
+    }
+    if self.render_engine.is_some()
+      && let Some(factory) = self.render_engine_factory.clone()
+    {
+      self.render_engine = None;
+      let mut engine = self.engine_of(&factory);
+      engine.resize(
+        self.viewport_physical.width as u32,
+        self.viewport_physical.height as u32,
+      );
+      self.render_engine = Some(engine);
+      self.request_redraw();
+    }
   }
 
   #[cfg_attr(not(feature = "devtools"), allow(dead_code))]
   fn apply_render_engine_factory_to_secondary(&self, window: &mut SecondaryWindow) {
+    window.tree.render_thread = self.render_thread;
     if window.open
       && window.tree.render_engine.is_none()
       && let Some(factory) = &self.render_engine_factory
@@ -2391,6 +2451,7 @@ impl Tree {
       return;
     };
     for window in &mut self.secondary_windows {
+      window.tree.render_thread = self.render_thread;
       if window.open {
         window.tree.render_engine = Some(window.tree.engine_of(&factory));
         window.tree.render_engine_factory = Some(factory.clone());
@@ -3150,6 +3211,18 @@ impl Tree {
 
   pub fn pass(&mut self, app: &mut App, surface: &(impl HasWindowHandle + HasDisplayHandle)) -> PassReport {
     self.replace_lost_render_engine();
+    if let Some(engine) = &mut self.render_engine {
+      // A frame the render thread could not draw, or after which its engine wants the next, is drawn again.
+      if engine.redraw_pending() {
+        self.needs_redraw = true;
+      }
+      // The app paints its canvases on this thread and the engine reads them as it draws: the frame being drawn
+      // is done before they are painted again.
+      #[cfg(feature = "canvas")]
+      if !self.canvas_registry.is_empty() {
+        engine.finish_frames(RENDER_SYNC_TIMEOUT);
+      }
+    }
     #[cfg(feature = "perf_profile")]
     let (_profile_start, _profile_phase) = self.profiling.begin_pass(self.frame_count + 1);
     #[cfg(feature = "perf_profile")]
@@ -5591,6 +5664,7 @@ impl Tree {
 
   pub fn needs_redraw(&self) -> bool {
     self.needs_redraw
+      || self.render_engine.as_ref().is_some_and(|engine| engine.redraw_pending())
       || self.window.has_requests()
       || !self.pending_scroll_into_view.is_empty()
       || self.has_dirty_canvas()

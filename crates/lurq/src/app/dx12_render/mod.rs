@@ -395,6 +395,10 @@ impl Dx12RenderEngine {
 }
 
 impl RenderEngine for Dx12RenderEngine {
+  fn take_send(&mut self) -> Option<Box<dyn RenderEngine + Send>> {
+    Some(Box::new(std::mem::replace(self, Self::new())))
+  }
+
   fn profile_backend(&self) -> &'static str {
     "dx12"
   }
@@ -594,6 +598,11 @@ impl RenderEngine for Dx12RenderEngine {
     self.state.as_ref().map(|state| state.layer_profile)
   }
 }
+
+// SAFETY: Direct3D 12 and DXGI objects are free-threaded; the events (`HANDLE`s) are waited on and closed by
+// whichever thread holds the state; the upload arenas' mapped pointers are written only by the engine that owns
+// them, and one thread holds it at a time. The state moves to the window's render thread; it is never shared.
+unsafe impl Send for Dx12State {}
 
 struct Dx12State {
   #[cfg(feature = "canvas")]

@@ -7,6 +7,7 @@ use crate::{
   },
 };
 
+#[derive(Clone)]
 pub struct RenderList {
   pub clear_color: Color,
   pub rects: Vec<RectCmd>,

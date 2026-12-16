@@ -165,7 +165,11 @@ impl std::error::Error for WgpuAppError {}
 ///
 /// A wgpu error of the extension's own calls ends nothing: lurq logs it and gives it to
 /// [`error`](Self::error). An error of lurq's own work ends the program, as a fault of lurq's.
-pub trait WgpuFrameExtension {
+///
+/// An extension is `Send`: on Windows a window's engine draws on a thread of its own, and its extensions are
+/// initialized, prepared and told there. What one shares with the app's UI goes through what can be shared
+/// between threads (an `Arc` of a `Mutex` or of atomics, a channel).
+pub trait WgpuFrameExtension: Send {
   fn initialize(&mut self, _gpu: &SharedWgpuContext) {}
 
   fn prepare(&mut self, _gpu: &SharedWgpuContext, _frame: WgpuFrameInfo<'_>) {}

@@ -69,6 +69,8 @@ pub mod profiler;
 #[cfg(all(test, windows, feature = "screenshot", any(feature = "wgpu", feature = "dx12")))]
 mod readback_window;
 pub mod render_engine;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod render_thread;
 pub mod runtime;
 #[cfg(all(test, windows, feature = "screenshot", any(feature = "wgpu", feature = "dx12")))]
 mod stroke_readback_tests;

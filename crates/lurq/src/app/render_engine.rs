@@ -121,6 +121,28 @@ pub trait RenderEngine {
     false
   }
 
+  /// This engine, taken out to draw on a thread of its own (see [`Tree::set_render_thread`](
+  /// crate::app::runtime::Tree::set_render_thread)), with an engine that was never used left in its place; `None`
+  /// for one that draws where it is made. lurq's engines can be taken; one of an app's own draws on the UI thread
+  /// unless it says so.
+  fn take_send(&mut self) -> Option<Box<dyn RenderEngine + Send>> {
+    None
+  }
+
+  /// Waits until every frame given to the engine is drawn. An engine that draws as it is told has nothing to wait
+  /// for; one that draws on a thread of its own returns once that thread is done with them, or after `timeout`.
+  /// Returns whether nothing is left to draw.
+  fn finish_frames(&mut self, _timeout: std::time::Duration) -> bool {
+    true
+  }
+
+  /// Whether the engine asks for another frame since it last drew: one that draws on a thread of its own could
+  /// not draw a frame it was given, or found that it wants the next one, after the tree last asked
+  /// [`wants_redraw`](Self::wants_redraw).
+  fn redraw_pending(&self) -> bool {
+    false
+  }
+
   #[cfg(feature = "perf_profile")]
   fn last_profile(&self) -> Option<RenderProfile> {
     None
