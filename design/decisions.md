@@ -42,7 +42,42 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Why.** It takes the largest single share (1.5–2 ms) off every steady frame, which brings p95 under a 160 Hz
   budget, and a long encode (a pipeline built the first time) no longer holds input. It is the best-trodden of the
   models. Parallel phases gain little while a frame is 3–5 ms of many small phases.
-- **State.** Decided; its design is not written, the work not started.
+- **Design (Claude, 2026-12-16, on `feat/render-thread`).**
+  - **One render thread for the app, `lurq-render`, not one for each window.** wgpu's engines share their device
+    with the engines made on the same thread (`WgpuDevice::shared`, a `thread_local!`), and the app's extensions,
+    its viewports' views and a video's textures are of that device. Flutter's raster thread and Chromium's
+    compositor thread are one for all as well.
+  - **A proxy in the engine's place.** The tree keeps calling a `RenderEngine`: on the render thread it is a
+    `ThreadedEngine`, which hands each frame over (a copy of the render list; the glyph atlas in it is an `Arc`
+    snapshot) and returns. `RenderEngine::take_send` moves an engine there (lurq's wgpu and DX12 engines can; an
+    app's own engine draws on the UI thread unless it says so), `finish_frames` waits for the frames handed over,
+    `redraw_pending` asks for another frame when the render thread could not draw one or its engine wants one,
+    `draws_later` tells the profiler that the present comes later.
+  - **Where the threads wait for each other.** One frame of a window at a time: the next is handed over once the
+    one before is drawn, which paces the UI thread to the display. The first frame of a size is drawn before the
+    pass returns, for a live resize. A tree with canvases waits for its frame before it paints them again (the app
+    paints them on the UI thread, the engine reads them as it draws). Taking the surface away and letting an engine
+    go wait for the render thread. Every wait gives up after 250 ms (2 s for the surface), so a hung device or a
+    DXGI call that waits for the window's own thread does not hang the window.
+  - **`WgpuFrameExtension: Send`.** Extensions are initialized, prepared and told on the render thread. A break
+    for an app with an extension that is not `Send`.
+  - **On Windows first.** The winit shell turns it on there (`Tree::set_render_thread`); `LURQ_RENDER_THREAD=0`
+    keeps the windows on the UI thread. macOS and iOS ask for a view on the main thread when a surface is made of
+    it, which the render thread does not do yet; the web has one thread.
+  - **The profiler.** The render thread's phases are published in a slot of the window's own
+    (`ProfileContext::for_render_thread`); a pass whose frame the render thread draws keeps its sample until the
+    frame is drawn, and then has the frame's spans (`render_spans`), its render profile and its own present, and
+    the inputs the frame answers are presented by it.
+- **Measured (2026-12-16).** Orchester as above, one build, `LURQ_RENDER_THREAD=0` against the render thread, eight
+  runs of each, alternated: scrolling a long chat missed 6 vsyncs in 484 frames where it missed 41 in 486, and a
+  pass of typing took 1.6 ms at the median where it took 2.6. But input to present grew: 11.1 ms at the median
+  while scrolling (5.5 on the UI thread), 9.1 ms at p95 while typing (6.4). The UI thread now builds a frame before
+  the swapchain can take it, and the render thread waits for an image (`render_acquire`, 4.9 ms at the median
+  while scrolling, where it was well under a millisecond on the UI thread). Part of the UI thread's figure is not
+  measured: an input that came while the UI thread waited for an image waited in the system's queue, before the
+  shell received it.
+- **State.** In work on `feat/render-thread`: the render thread, the profiler's part and their tests are built;
+  frames are not yet started when the swapchain can take them, so input waits longer than on the UI thread.
 
 ### An open modal is the layer it was; a moving layer's clips reuse their buffers (issues #386, #387)
 
