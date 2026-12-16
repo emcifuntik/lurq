@@ -29,6 +29,8 @@ pub(crate) struct DeferredPass {
   pub(crate) refresh: Option<Duration>,
   /// The pass ended wanting the next frame at once.
   pub(crate) wants_next_frame: bool,
+  /// The inputs the frame answers have ids below this: those dispatched when its pass ended (`defer_pass`).
+  pub(crate) inputs_before: u64,
 }
 
 /// A frame the render thread drew, or failed to.
@@ -72,8 +74,12 @@ impl ProfilingHandle {
 
   /// The pass of frame `pass.frame_id` ended, its frame handed to the render thread: its sample is recorded once
   /// the frame is drawn.
-  pub(crate) fn defer_pass(&self, window: &str, pass: DeferredPass) {
+  pub(crate) fn defer_pass(&self, window: &str, mut pass: DeferredPass) {
     let mut state = self.inner.state.lock().unwrap_or_else(|error| error.into_inner());
+    #[cfg(feature = "perf_profile")]
+    {
+      pass.inputs_before = Self::next_interaction(&state);
+    }
     let Some(frames) = state.windows.get_mut(window).map(|window| &mut window.render) else {
       return;
     };
@@ -121,6 +127,7 @@ impl ProfilingHandle {
       wanted,
       refresh,
       wants_next_frame,
+      inputs_before,
     } = pass;
     let presented_ms = self.millis(drawn.presented);
     let Some(frames) = state.windows.get_mut(window).map(|window| &mut window.render) else {
@@ -160,7 +167,9 @@ impl ProfilingHandle {
     // The inputs since the last present are presented by this frame; one not drawn keeps them.
     #[cfg(feature = "perf_profile")]
     if drawn.rendered && active {
-      self.inputs_presented_locked(state, window, Some((frame_id, drawn.presented)));
+      self.inputs_presented_until(state, window, Some((frame_id, drawn.presented)), inputs_before);
     }
+    #[cfg(not(feature = "perf_profile"))]
+    let _ = inputs_before;
   }
 }

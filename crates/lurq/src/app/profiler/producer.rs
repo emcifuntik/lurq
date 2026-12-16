@@ -637,6 +637,8 @@ impl WindowProfiler {
             wanted: deferred_wanted,
             refresh: self.refresh,
             wants_next_frame,
+            // Told by the collector as it takes the pass.
+            inputs_before: 0,
           },
         ),
         None => self

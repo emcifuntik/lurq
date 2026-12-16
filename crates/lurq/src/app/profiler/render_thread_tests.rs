@@ -151,3 +151,44 @@ fn a_frame_the_render_thread_could_not_draw_leaves_its_pass_unrendered() {
   assert_eq!(passes[0].frame_id, None);
   assert!(passes[0].present.is_none());
 }
+
+#[test]
+fn an_input_dispatched_while_the_frame_is_drawn_waits_for_the_next() {
+  let mut producer = WindowProfiler::new();
+  let handle = producer.handle();
+  let id = handle.start_recording(Default::default()).unwrap().id;
+  let dispatch = |producer: &mut WindowProfiler| {
+    producer.stamp_input(Some(Instant::now()));
+    let input = producer.input(InputKind::Keyboard);
+    producer.end_input(input, true);
+  };
+  dispatch(&mut producer);
+  let (started, guard) = producer.begin_pass(1);
+  let context = producer.context.for_render_thread();
+  producer.render_deferred();
+  producer.finish_pass(started, &report(), "wgpu", Some(&FrameProfile::default()));
+  drop(guard);
+  // The next key comes while frame 1 is drawn: frame 1 shows nothing of it.
+  dispatch(&mut producer);
+  draw(&context, true, None);
+  let (started, guard) = producer.begin_pass(2);
+  let context = producer.context.for_render_thread();
+  producer.render_deferred();
+  producer.finish_pass(started, &report(), "wgpu", Some(&FrameProfile::default()));
+  drop(guard);
+  draw(&context, true, None);
+  let report = handle.end(id).unwrap();
+  let mut inputs: Vec<_> = report
+    .samples
+    .iter()
+    .filter_map(|sample| match &sample.data {
+      SampleData::InputDispatch(input) => Some((input.interaction_id, input.presented_frame_id)),
+      _ => None,
+    })
+    .collect();
+  inputs.sort();
+  assert_eq!(
+    inputs.iter().map(|(_, frame)| *frame).collect::<Vec<_>>(),
+    [Some(1), Some(2)]
+  );
+}
