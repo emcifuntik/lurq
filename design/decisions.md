@@ -30,7 +30,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     renderers for the same result; `dx12` writes its globals into the frame's upload ring and has no such cache.
 - **Not taken (#386).** Comparing the declaration's nodes with the old layer's at each pass: a walk of the whole
   modal, which is what cost.
-- **State.** In work on `fix/issues-379-386-387`.
+- **State.** In work on `fix/issues-379-386-387` (PR #389).
 
 ### A mounted tooltip's last pixel column (issue #379), looked at again
 
