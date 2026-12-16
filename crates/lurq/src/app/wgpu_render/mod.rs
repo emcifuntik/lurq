@@ -217,6 +217,11 @@ enum ActiveIndexBuffer {
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 struct ClipGlobalsKey([u32; 28]);
 
+/// A buffer of [`ClipGlobalsCache`], by its place: it holds the globals of one clip at a time, and keeps its place
+/// as it is given another's. What is bound to it stays bound to it.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+struct ClipSlot(u32);
+
 #[cfg(feature = "raster")]
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 enum ImageClipFormat {
@@ -230,7 +235,7 @@ enum ImageClipFormat {
 struct ImageClipBindGroupKey {
   image_id: u64,
   frame_index: usize,
-  clip: ClipGlobalsKey,
+  clip: ClipSlot,
   format: ImageClipFormat,
 }
 
@@ -562,8 +567,8 @@ pub struct WgpuRenderEngine {
   image_clip_bind_groups: std::collections::HashMap<ImageClipBindGroupKey, wgpu::BindGroup>,
   globals_buffer: Option<wgpu::Buffer>,
   clip_globals: ClipGlobalsCache,
-  quad_clip_bind_groups: std::collections::HashMap<ClipGlobalsKey, wgpu::BindGroup>,
-  glyph_clip_bind_groups: std::collections::HashMap<ClipGlobalsKey, wgpu::BindGroup>,
+  quad_clip_bind_groups: std::collections::HashMap<ClipSlot, wgpu::BindGroup>,
+  glyph_clip_bind_groups: std::collections::HashMap<ClipSlot, wgpu::BindGroup>,
   gradients: Option<gradients::Gradients>,
   last_globals_bytes: Vec<u8>,
   last_gradient_bytes: Vec<u8>,
@@ -3377,7 +3382,7 @@ impl RenderEngine for WgpuRenderEngine {
                 active_pipeline = Some(ActivePipeline::Quad);
               }
               if needs_clip_globals(r.clip, &space) {
-                let (clip_key, clip_globals) = self.clip_globals.get(device, r.clip, &space);
+                let (clip_key, clip_globals) = self.clip_globals.get(device, queue, r.clip, &space);
                 let clip_bind_group = self.quad_clip_bind_groups.entry(clip_key).or_insert_with(|| {
                   device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("lurq_quad_clip_bg"),
@@ -3433,7 +3438,7 @@ impl RenderEngine for WgpuRenderEngine {
                 active_pipeline = Some(ActivePipeline::Glyph);
               }
               if needs_clip_globals(clip, &space) {
-                let (clip_key, clip_globals) = self.clip_globals.get(device, clip, &space);
+                let (clip_key, clip_globals) = self.clip_globals.get(device, queue, clip, &space);
                 let clip_bind_group = self.glyph_clip_bind_groups.entry(clip_key).or_insert_with(|| {
                   device.create_bind_group(&wgpu::BindGroupDescriptor {
                     label: Some("lurq_glyph_clip_bg"),
@@ -3725,7 +3730,7 @@ impl RenderEngine for WgpuRenderEngine {
                     active_pipeline = Some(ActivePipeline::Image);
                   }
                   if needs_clip_globals(img.clip, &space) {
-                    let (clip_key, clip_globals) = self.clip_globals.get(device, img.clip, &space);
+                    let (clip_key, clip_globals) = self.clip_globals.get(device, queue, img.clip, &space);
                     let bind_key = ImageClipBindGroupKey {
                       image_id: img.image_id,
                       frame_index: frame,
@@ -3773,7 +3778,7 @@ impl RenderEngine for WgpuRenderEngine {
                     active_pipeline = Some(ActivePipeline::Image);
                   }
                   if needs_clip_globals(img.clip, &space) {
-                    let (clip_key, clip_globals) = self.clip_globals.get(device, img.clip, &space);
+                    let (clip_key, clip_globals) = self.clip_globals.get(device, queue, img.clip, &space);
                     let bind_key = ImageClipBindGroupKey {
                       image_id: img.image_id,
                       frame_index: img.frame_index,
@@ -3817,7 +3822,7 @@ impl RenderEngine for WgpuRenderEngine {
                     active_pipeline = Some(ActivePipeline::I420Image);
                   }
                   if needs_clip_globals(img.clip, &space) {
-                    let (clip_key, clip_globals) = self.clip_globals.get(device, img.clip, &space);
+                    let (clip_key, clip_globals) = self.clip_globals.get(device, queue, img.clip, &space);
                     let bind_key = ImageClipBindGroupKey {
                       image_id: img.image_id,
                       frame_index: img.frame_index,
@@ -3865,7 +3870,7 @@ impl RenderEngine for WgpuRenderEngine {
                     active_pipeline = Some(ActivePipeline::Nv12Image);
                   }
                   if needs_clip_globals(img.clip, &space) {
-                    let (clip_key, clip_globals) = self.clip_globals.get(device, img.clip, &space);
+                    let (clip_key, clip_globals) = self.clip_globals.get(device, queue, img.clip, &space);
                     let bind_key = ImageClipBindGroupKey {
                       image_id: img.image_id,
                       frame_index: frame,
@@ -5031,59 +5036,130 @@ fn needs_clip_globals(clip: crate::layout::quad::ClipRect, space: &TargetSpace) 
   !space.is_window() || rounded_clip_needs_shader(clip)
 }
 
-/// Frames a clip's globals may stay unused before their buffer is released.
-/// Layers that move create globals of their own every frame.
+/// Frames a clip's buffer may stay unused before it is released.
 const CLIP_GLOBALS_IDLE_FRAMES: u64 = 120;
 
-/// Uniform buffers holding the globals of clipped draws and of draws into
-/// layers, keyed by their contents.
+/// Frames a clip's buffer stays unused before it is written with the globals of another clip: one of a frame
+/// submitted already, so that a write never reaches a draw of the frame being encoded (issue #387).
+const CLIP_GLOBALS_REUSE_AFTER: u64 = 2;
+
+/// Uniform buffers holding the globals of clipped draws and of draws into layers, found by their contents.
+///
+/// The globals of a draw into a layer hold where the layer is on the window, so a layer that moves by fractions of a
+/// pixel has globals it never had on every frame. A buffer unused for [`CLIP_GLOBALS_REUSE_AFTER`] frames is written
+/// with them in place of a new buffer, and keeps its [`ClipSlot`], so what is bound to it stays too: a layer that
+/// slides for a hundred frames holds two frames' buffers, not a hundred.
 #[derive(Default)]
 struct ClipGlobalsCache {
-  buffers: std::collections::HashMap<ClipGlobalsKey, (wgpu::Buffer, u64)>,
+  slots: Vec<Option<ClipGlobalsSlot>>,
+  by_key: std::collections::HashMap<ClipGlobalsKey, ClipSlot>,
   frame: u64,
 }
 
+/// One buffer of [`ClipGlobalsCache`]: the globals it holds and the frame that used it last.
+struct ClipGlobalsSlot {
+  buffer: wgpu::Buffer,
+  key: ClipGlobalsKey,
+  last_used: u64,
+}
+
 impl ClipGlobalsCache {
-  /// The globals of a draw into `space` clipped by `clip` (window pixels).
+  /// The buffer of the globals of a draw into `space` clipped by `clip` (window pixels).
   fn get(
     &mut self,
     device: &wgpu::Device,
+    queue: &wgpu::Queue,
     clip: crate::layout::quad::ClipRect,
     space: &TargetSpace,
-  ) -> (ClipGlobalsKey, &wgpu::Buffer) {
+  ) -> (ClipSlot, &wgpu::Buffer) {
     let globals = globals_for_clip(space.clip(clip), space);
     let key = clip_globals_key(&globals);
     let frame = self.frame;
-    let (buffer, last_used) = self.buffers.entry(key).or_insert_with(|| {
-      let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("lurq_clip_globals"),
-        contents: bytemuck::bytes_of(&globals),
-        usage: wgpu::BufferUsages::UNIFORM,
-      });
-      (buffer, frame)
-    });
-    *last_used = frame;
-    (key, buffer)
+    let slot = match self.by_key.get(&key) {
+      Some(slot) => *slot,
+      None => {
+        // The buffer unused longest, where one is unused for long enough; else a new one.
+        let reused = self
+          .slots
+          .iter()
+          .enumerate()
+          .filter_map(|(index, slot)| Some((index, slot.as_ref()?.last_used)))
+          .filter(|(_, last_used)| frame - last_used >= CLIP_GLOBALS_REUSE_AFTER)
+          .min_by_key(|(_, last_used)| *last_used)
+          .map(|(index, _)| index);
+        let slot = match reused {
+          Some(index) => {
+            let held = self.slots[index].as_mut().expect("a slot in use");
+            self.by_key.remove(&held.key);
+            queue.write_buffer(&held.buffer, 0, bytemuck::bytes_of(&globals));
+            held.key = key;
+            ClipSlot(index as u32)
+          }
+          None => {
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+              label: Some("lurq_clip_globals"),
+              contents: bytemuck::bytes_of(&globals),
+              usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+            let held = ClipGlobalsSlot {
+              buffer,
+              key,
+              last_used: frame,
+            };
+            match self.slots.iter().position(Option::is_none) {
+              Some(index) => {
+                self.slots[index] = Some(held);
+                ClipSlot(index as u32)
+              }
+              None => {
+                self.slots.push(Some(held));
+                ClipSlot(self.slots.len() as u32 - 1)
+              }
+            }
+          }
+        };
+        self.by_key.insert(key, slot);
+        slot
+      }
+    };
+    let held = self.slots[slot.0 as usize].as_mut().expect("a slot in use");
+    held.last_used = frame;
+    (slot, &held.buffer)
   }
 
-  fn contains(&self, key: &ClipGlobalsKey) -> bool {
-    self.buffers.contains_key(key)
+  /// Whether `slot` still holds a buffer: what was bound to it is dropped once it does not.
+  fn contains(&self, slot: &ClipSlot) -> bool {
+    self.slots.get(slot.0 as usize).is_some_and(Option::is_some)
+  }
+
+  /// How many buffers it holds.
+  #[cfg(test)]
+  fn buffers(&self) -> usize {
+    self.slots.iter().flatten().count()
   }
 
   fn clear(&mut self) {
-    self.buffers.clear();
+    self.slots.clear();
+    self.by_key.clear();
   }
 
-  /// Releases globals unused for a while; returns whether any were, so bind
-  /// groups built on them can be dropped too.
+  /// Releases buffers unused for a while; returns whether any were, so bind groups built on them can be dropped
+  /// too.
   fn end_frame(&mut self) -> bool {
     let frame = self.frame;
     self.frame += 1;
-    let before = self.buffers.len();
-    self
-      .buffers
-      .retain(|_, (_, last_used)| frame - *last_used <= CLIP_GLOBALS_IDLE_FRAMES);
-    self.buffers.len() != before
+    let mut released = false;
+    for slot in &mut self.slots {
+      if slot
+        .as_ref()
+        .is_some_and(|held| frame - held.last_used > CLIP_GLOBALS_IDLE_FRAMES)
+      {
+        let held = slot.take().expect("checked");
+        self.by_key.remove(&held.key);
+        released = true;
+      }
+    }
+    released
   }
 }
 
@@ -5151,6 +5227,57 @@ mod tests {
     let engine = engine.with_backends(super::WgpuBackends::VULKAN);
     assert!(engine.instance.is_none());
     assert_eq!(engine.request.backends, super::WgpuBackends::VULKAN);
+  }
+
+  /// A device as the renderer opens one; `None` where there is none.
+  fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    let instance = wgpu::Instance::new(super::instance_descriptor(
+      wgpu::Backends::PRIMARY,
+      wgpu::InstanceFlags::from_build_config(),
+    ));
+    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+    pollster::block_on(adapter.request_device(&super::device_descriptor(
+      &adapter,
+      wgpu::Features::empty(),
+      &wgpu::Limits::default(),
+    )))
+    .ok()
+  }
+
+  // Issue #387: a layer that moves by fractions of a pixel has clip globals it never had on every frame. Their buffers
+  // are written again once unused for two frames, so a hundred frames of a slide hold a few frames' buffers, and a
+  // clip drawn on every frame keeps its own.
+  #[test]
+  fn a_layer_that_moves_keeps_a_few_frames_of_clip_buffers() {
+    let Some((device, queue)) = device() else {
+      return;
+    };
+    let mut cache = super::ClipGlobalsCache::default();
+    // A layer that stays where it is, beside the one that moves.
+    let mut stays = crate::layout::opacity_layer::TargetSpace::blur_target([200, 100], 256, 128);
+    stays.origin = [20.0, 20.0];
+    let still = ClipRect::rect(10.0, 10.0, 100.0, 40.0);
+    let (first, _) = cache.get(&device, &queue, still, &stays);
+    for frame in 0..100 {
+      let mut layer = crate::layout::opacity_layer::TargetSpace::blur_target([400, 300], 512, 512);
+      layer.origin = [200.0, 100.0 + frame as f32 * 0.1];
+      for row in 0..3 {
+        cache.get(
+          &device,
+          &queue,
+          ClipRect::rect(0.0, row as f32 * 20.0, 300.0, 20.0),
+          &layer,
+        );
+      }
+      let (again, _) = cache.get(&device, &queue, still, &stays);
+      assert_eq!(again, first, "a clip drawn on every frame keeps its buffer");
+      cache.end_frame();
+    }
+    assert!(
+      cache.buffers() <= 1 + 3 * (super::CLIP_GLOBALS_REUSE_AFTER as usize + 1),
+      "{} buffers",
+      cache.buffers()
+    );
   }
 
   #[test]

@@ -224,7 +224,7 @@ impl Node {
       spec.node.make_held(moved, cached);
     }
     if let Some(spec) = self.modal_declaration.as_deref_mut() {
-      spec.node.make_held(moved, cached);
+      spec.changed().node.make_held(moved, cached);
     }
   }
 

@@ -57,6 +57,42 @@ pub(super) struct OverlayLayers {
   /// The open selects whose list is drawn with a search row: the select's node and what refers to the row's text
   /// input.
   pub(super) select_searches: Vec<(NodeId, OwnedElementRef)>,
+  /// The modals built at the pass before: the declaration each was built from, and where it was. A modal of the
+  /// same declaration at the same place is the layer it was (issue #386).
+  pub(super) modals_before: Vec<(
+    std::sync::Arc<crate::app::ctx::ModalSpec>,
+    crate::core::element_ref::ElementRect,
+  )>,
+  /// The modals built in this pass, for the next.
+  pub(super) modals_built: Vec<(
+    std::sync::Arc<crate::app::ctx::ModalSpec>,
+    crate::core::element_ref::ElementRect,
+  )>,
+  /// The modals of the last build that stand for the layer they were, each by its place among the layers that build
+  /// returned: what to put there, the old layer, or one built from the declaration where there is none.
+  pub(super) kept_modals: Vec<KeptModal>,
+}
+
+/// A modal that is the layer it was at the pass before: see [`OverlayLayers::kept_modals`].
+pub(super) struct KeptModal {
+  pub(super) place: usize,
+  pub(super) spec: std::sync::Arc<crate::app::ctx::ModalSpec>,
+  pub(super) target: crate::core::element_ref::ElementRect,
+}
+
+impl OverlayLayers {
+  /// Whether the modal of `spec` at `target` was built from the same declaration at the same place in the pass
+  /// before, and is the layer it was.
+  pub(super) fn modal_unchanged(
+    &self,
+    spec: &std::sync::Arc<crate::app::ctx::ModalSpec>,
+    target: crate::core::element_ref::ElementRect,
+  ) -> bool {
+    self
+      .modals_before
+      .iter()
+      .any(|(before, at)| std::sync::Arc::ptr_eq(before, spec) && *at == target)
+  }
 }
 
 impl OverlayLayers {

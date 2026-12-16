@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- **An open modal that did not change is the layer it was** ([#386](https://github.com/ivanzaida/lurq/issues/386)). A pass that rebuilt any component copied every open modal whole twice, took the old layer's state into the copy and laid it out again, so its cost grew with what the modals held: a modal of 500 rows cost 7 ms a pass while a component beside it rendered. A modal whose declaration and place did not change keeps its layer, its layout and its state; one of 500 rows costs 0.18 ms, and one of 2,000 0.9 ms. What the modal holds, its owner's render, its place and the window change it as before. While a keyframe animation plays in it (a sheet sliding in, a spinner), a layer is built anew at each pass as before; a sheet or a drawer whose entrance is over is kept as any other modal.
+- **A layer that moves makes no new uniform buffers** ([#387](https://github.com/ivanzaida/lurq/issues/387)). The globals of a clipped draw into a layer hold where the layer is on the window, so a dialog that rose while it faded in made a buffer and a bind group for every clip in it on every frame, which on Direct3D 12 grew wgpu's upload memory in the middle of a frame. A buffer the `wgpu` renderer has not used for two frames is written with the new globals in place of a new one, and what is bound to it stays: a layer that slides holds about two frames' buffers.
+
 ## 0.83.0 — 2026-12-15
 
 Breaking:

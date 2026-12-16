@@ -145,6 +145,11 @@ impl Default for Theme {
 }
 
 impl Theme {
+  /// Whether `other` is this theme, not a copy of it: a change of one is a change of the other.
+  pub(crate) fn same(&self, other: &Theme) -> bool {
+    Arc::ptr_eq(&self.inner, &other.inner)
+  }
+
   /// The design system's theme, light and dark, following the system: [`ThemeDefinition::neutral`].
   pub fn new() -> Self {
     Self::default()

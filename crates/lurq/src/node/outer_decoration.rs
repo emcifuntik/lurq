@@ -180,7 +180,7 @@ impl Node {
       overlay.node.replace_declared(ctx);
     }
     if let Some(modal) = self.modal_declaration.as_deref_mut() {
-      modal.node.replace_declared(ctx);
+      modal.changed().node.replace_declared(ctx);
     }
   }
 
