@@ -21,9 +21,11 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     declaration has a revision, given anew where what it holds changes (an inner component's render, a parent's
     held children, a declared component replaced); the layout's index shares one copy of a revision from pass to
     pass, and the host puts the old layer in place of a modal built from the same copy at the same place, unless the
-    theme changed. Not a layer with a keyframe animation in it: the animation engine writes a frame's pose as
-    overrides into nodes it takes to be built afresh, and a kept layer held the pose and a stale layout (a sheet's
-    veil no longer closed it). Those are built as before; `Modal` and `ui::Dialog` have none.
+    theme changed, and unless a keyframe animation plays in the old layer now (`AnimationEngine::plays_in`): a run
+    writes its poses into nodes it takes to be built afresh, and a sheet kept as it came back from leaving stood still
+    where its exit had left it. A layer whose animations are over holds their last poses, which each tick writes
+    again, and is kept: a sheet of 500 rows costs 0.03 ms a pass once it has slid in. A first form kept no layer
+    with a keyframe animation in it at all; Ivan: "виглядає як шось шо треба пофіксити".
   - **#387.** The issue's third form, with stable bind groups: a buffer is a slot, and one unused for two frames is
     written (`queue.write_buffer`) with another clip's globals; the bind groups are known by the slot, so they stay
     too. The first form (globals in the layer's own pixels and its origin apart) changes the shaders of both

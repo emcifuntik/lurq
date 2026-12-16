@@ -8877,6 +8877,7 @@ impl Tree {
       std::mem::take(&mut layers.kept_modals),
       &layers.origins,
       &old_origins,
+      &self.animation_engine,
     );
     let mut came_back = old_parts.claim(&mut overlays, &layers.origins, 0, &old_origins, &leaving_origins, &kept);
     self.place_again_with_leaving_children(
@@ -8944,6 +8945,7 @@ impl Tree {
         std::mem::take(&mut layers.kept_modals),
         &layers.origins[first..],
         &old_origins,
+        &self.animation_engine,
       );
       came_back.extend(old_parts.claim(
         &mut nested_overlays,
@@ -9593,15 +9595,19 @@ impl OverlayHostReuse {
 
   /// Puts in the place of each of `kept`, a modal whose declaration and place did not change, the old layer it
   /// continues, as it was: its layout and its state, with nothing copied (issue #386). Where there is no such old
-  /// layer free, or the old layer plays a keyframe animation, the layer is built from its declaration, and claims an
-  /// old one as any other: the animation engine writes a frame's pose into nodes it takes to be built afresh, and a
-  /// kept layer would hold the pose. Returns which of `overlays` are old layers kept.
+  /// layer free, or a keyframe animation plays in the old layer ([`AnimationEngine::plays_in`]), the layer is built
+  /// from its declaration, and claims an old one as any other: a run writes its poses into nodes it takes to be built
+  /// afresh, and a sheet kept while it came back from leaving stood still where its exit had left it. Returns which
+  /// of `overlays` are old layers kept.
+  ///
+  /// [`AnimationEngine::plays_in`]: crate::animation::AnimationEngine::plays_in
   fn keep_modals(
     &mut self,
     overlays: &mut [Node],
     kept: Vec<overlay_layers::KeptModal>,
     origins: &[Option<NodeId>],
     old_origins: &[Option<NodeId>],
+    animations: &crate::animation::AnimationEngine,
   ) -> Vec<bool> {
     let mut is_kept = vec![false; overlays.len()];
     for modal in kept {
@@ -9610,7 +9616,7 @@ impl OverlayHostReuse {
       match self.same_layer(&overlays[place], origin, old_origins) {
         Some(index)
           if self.old_overlays[index].has_synthetic_role(SyntheticNodeRole::Modal)
-            && !self.old_overlays[index].has_keyframe_animation() =>
+            && !animations.plays_in(&self.old_overlays[index]) =>
         {
           let layout_dirty = self.old_overlay_layout_dirty.get(index).copied().unwrap_or(false);
           if let Some(used) = self.old_overlay_used.get_mut(index) {

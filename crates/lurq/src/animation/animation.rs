@@ -322,6 +322,27 @@ impl Default for AnimationEngine {
 }
 
 impl AnimationEngine {
+  /// Whether a keyframe animation plays in `node` now, or is to go on there from where it was: a run of a node in
+  /// it not finished, or a node that came back while it left. A layer in which one plays is built afresh at each
+  /// pass, as the runs write their poses into nodes they take to be (issue #386); one in which every run is over
+  /// holds its last poses, which each tick writes again.
+  pub(crate) fn plays_in(&self, node: &crate::node::Node) -> bool {
+    if !self.has_active && self.resumed.is_empty() {
+      return false;
+    }
+    if !node.prepare_layout_tracking().animations {
+      return false;
+    }
+    let id = node.node_id();
+    (id.is_assigned()
+      && (self.resumed.contains_key(&id)
+        || self
+          .active
+          .iter()
+          .any(|((run_node, _), run)| *run_node == id && !run.finished)))
+      || node.children.iter().any(|child| self.plays_in(child))
+  }
+
   pub fn new() -> Self {
     let mut engine = Self {
       active: HashMap::new(),
