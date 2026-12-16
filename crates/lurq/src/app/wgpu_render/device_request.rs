@@ -134,6 +134,7 @@ impl WgpuDeviceRequest {
         power_preference: power_preference(self.card),
         compatible_surface: surface,
         force_fallback_adapter: false,
+        apply_limit_buckets: false,
       })
       .await
   }

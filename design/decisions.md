@@ -11,6 +11,42 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-16
 
+### wgpu 31, and frames another renderer draws (`images::SharedFrames`)
+
+- **Question.** Ivan asked how an engine built on another version of wgpu (Bevy was the example: lurq was on wgpu
+  29, Bevy 0.20 is on 30, the newest wgpu is 31) would draw into lurq, and whether moving lurq to the newest wgpu
+  shuts such an engine out. Two versions of wgpu are two sets of types: a `wgpu::Device` or `wgpu::TextureView` of
+  one is nothing to the other, so `GpuViewport`'s slot and `WgpuRenderEngine::with_device` take an engine of
+  lurq's own version alone, and engines and wgpu each move a major version every few months.
+- **Decision (Ivan, 2026-12-16: "оновлюй і треба апі для малювання - беві це лише приклад"; Claude chose the
+  shape).**
+  1. lurq moves to wgpu 31 and follows the newest wgpu, not any engine's.
+  2. Another renderer draws into lurq through textures shared by the system's handles, which no version of
+     anything is in: `images::SharedFrames`. lurq makes a few textures (three by default) of the size the box
+     that shows them has in physical pixels, and shares each by a handle; the renderer takes one that nothing
+     draws (`acquire`), opens it by its handle in its own API (wgpu of any version through its hal, Direct3D 11 or
+     12, Vulkan, OpenGL through the interop of Direct3D), draws into it and shows it (`present`, or `present_at`
+     with the value its queue signals on the frames' shared fence). A texture comes back to `acquire` once lurq's
+     card has done the work that drew it. When the box changes size, the next `acquire` gives textures of the new
+     size, and the frame before stays drawn until one of them is shown and written (its fence reached).
+  3. On Windows the textures are Direct3D 11's (`B8G8R8A8_UNORM`, shared by NT handles, with a shared fence), made
+     on the card lurq draws on, and shown as `CardFrames` are: by the `wgpu` renderer under Direct3D 12 and under
+     Vulkan, and by lurq's own `dx12` renderer, where a `GpuViewport` of a wgpu slot draws nothing.
+  4. They are shown by `GpuViewport::shared(frames)`, beside `GpuViewport::new(slot)`: one box whose pixels the app
+     draws, in two ways. The gallery's page of `GpuViewport` shows it, drawn by wgpu 30 next to lurq's 31.
+  5. Not on macOS and iOS yet: the same type is to make `IOSurface`s there, shown as `CvPixelBufferFrames` are,
+     once it can be looked at on a Mac. Not in a browser: two devices of WebGPU share no texture. Linux is not
+     supported.
+- **Why.** A seam of handles holds whatever version each side is at, and an update on either side breaks nothing;
+  lurq already reads such textures for videos (`CardFrames`), so only the making, the sizing and the giving back
+  are new. Following an engine's wgpu instead would tie lurq to its pace and still break between its releases.
+  Copying each frame through memory works everywhere and costs a copy and a frame or two of delay at every frame:
+  not a way to draw a game's viewport.
+- **State.** Built on `feat/wgpu-31-external-drawing` (2026-12-16), not merged. Windows: an engine of wgpu 30 draws
+  into lurq on wgpu 31 in `examples/shared_frames.rs` and on the gallery's GPU Viewport page, looked at under the
+  `wgpu` renderer on Direct3D 12 and Vulkan and under the `dx12` one, resized; `shared_frames_tests` hold it under
+  Direct3D 12 and Vulkan. macOS is open.
+
 ### An open modal is the layer it was; a moving layer's clips reuse their buffers (issues #386, #387)
 
 - **Question.** Each pass that rebuilt a component copied every open modal whole twice and laid the copy out again,

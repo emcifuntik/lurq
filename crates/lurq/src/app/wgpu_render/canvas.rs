@@ -401,6 +401,7 @@ impl Texture {
         | TextureUsages::COPY_DST
         | TextureUsages::COPY_SRC,
       view_formats: &[],
+      texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     let bind = |sampler| {
@@ -508,7 +509,11 @@ fn readback(device: &Device, queue: &Queue, texture: &wgpu::Texture, done: Compl
       done.finish(Err(CanvasError::RendererLost));
       return;
     }
-    let mapped = buffer.slice(..).get_mapped_range();
+    let Ok(mapped) = buffer.slice(..).get_mapped_range() else {
+      buffer.unmap();
+      done.finish(Err(CanvasError::RendererLost));
+      return;
+    };
     let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
     for row in mapped.chunks_exact(pitch as usize) {
       rgba.extend_from_slice(&row[..width as usize * 4]);

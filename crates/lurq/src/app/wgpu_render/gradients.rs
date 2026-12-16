@@ -98,6 +98,7 @@ fn texture(device: &wgpu::Device, rows: u32) -> (wgpu::Texture, wgpu::TextureVie
     format: wgpu::TextureFormat::Rgba32Float,
     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   let view = texture.create_view(&Default::default());
   (texture, view)

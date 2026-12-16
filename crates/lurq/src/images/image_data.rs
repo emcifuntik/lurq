@@ -1013,6 +1013,12 @@ impl NativeImageData {
       return frames.count();
     }
 
+    // Frames another renderer draws: each frame shown is another picture, whichever set it is of.
+    #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      return frames.count();
+    }
+
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let Some(frames) = self.payload::<CvPixelBufferFrames>() {
       return frames.count();
@@ -1029,6 +1035,11 @@ impl NativeImageData {
 
     #[cfg(windows)]
     if self.payload::<super::CardFrames>().is_some() {
+      return;
+    }
+
+    #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+    if self.payload::<Arc<super::SharedFramesState>>().is_some() {
       return;
     }
 
@@ -1050,6 +1061,10 @@ impl NativeImageData {
     if let Some(frames) = self.payload::<super::CardFrames>() {
       return Some(frames.wakers());
     }
+    #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      return Some(frames.wakers());
+    }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let Some(frames) = self.payload::<CvPixelBufferFrames>() {
       return Some(frames.wakers());
@@ -1063,12 +1078,41 @@ impl NativeImageData {
     if let Some(frames) = self.payload::<CvPixelBufferFrames>() {
       return frames.has_waiting();
     }
+    #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      return frames.waits();
+    }
     false
   }
 }
 
 #[cfg(windows)]
 impl NativeImageData {
+  /// The frames of the card this image shows: its own, or the set whose frames are shown of frames another
+  /// renderer draws ([`SharedFrames`](super::SharedFrames)). `None` for an image of another kind, and for frames
+  /// another renderer draws before one is shown.
+  pub(crate) fn card_frames(&self) -> Option<super::CardFrames> {
+    if let Some(frames) = self.payload::<super::CardFrames>() {
+      return Some(frames.clone());
+    }
+    #[cfg(any(feature = "wgpu", feature = "dx12"))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      return frames.card_frames();
+    }
+    None
+  }
+
+  /// A window draws this image in a box `width` by `height` physical pixels large: frames another renderer draws
+  /// are made of that size.
+  pub(crate) fn drawn_in(&self, width: f32, height: f32) {
+    #[cfg(any(feature = "wgpu", feature = "dx12"))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      frames.drawn_in(width, height);
+    }
+    #[cfg(not(any(feature = "wgpu", feature = "dx12")))]
+    let _ = (width, height);
+  }
+
   /// An image of `frames`, whose picture is `width` by `height`: drawn again by itself as frames come.
   pub fn from_card_frames(width: u32, height: u32, frames: super::CardFrames) -> Self {
     let format = if frames.is_rgba() {

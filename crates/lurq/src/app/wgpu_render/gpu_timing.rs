@@ -293,13 +293,18 @@ impl GpuTimer {
         PENDING => true,
         MAPPED => {
           let size = u64::from(readback.queries * wgpu::QUERY_SIZE);
+          // A range that is not mapped has no times: the frame is not timed.
           let ticks: Vec<u64> = readback
             .buffer
             .slice(..size)
             .get_mapped_range()
-            .chunks_exact(8)
-            .map(|bytes| u64::from_le_bytes(bytes.try_into().unwrap()))
-            .collect();
+            .map(|mapped| {
+              mapped
+                .chunks_exact(8)
+                .map(|bytes| u64::from_le_bytes(bytes.try_into().unwrap()))
+                .collect()
+            })
+            .unwrap_or_default();
           readback.buffer.unmap();
           if let Some(timing) = gpu_timing(&ticks, readback.canvas_complete, period_ns) {
             context.record_gpu(readback.frame_id, timing);

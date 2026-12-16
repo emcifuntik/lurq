@@ -2,7 +2,17 @@
 
 ## Unreleased
 
+Breaking:
+
+- **lurq draws with wgpu 31** (decided 2026-12-16, `design/decisions.md`), and `lurq::wgpu` is wgpu 31: an app's own wgpu code against it (a `WgpuFrameExtension`, a `GpuViewport`'s slot) follows wgpu 30's and 31's changes, among them `TextureDescriptor::texture_binding_view_dimension`, vertex buffers given as `Option`s, `get_mapped_range` returning a `Result`, `Queue::present`, `SurfaceConfiguration::color_space` and `create_texture_from_hal`'s two more arguments. lurq follows the newest wgpu, not any engine's: an engine of another version draws into lurq through `SharedFrames`.
+
+Added:
+
+- **A renderer of its own, of any version of wgpu or of none, draws into a `GpuViewport`: `images::SharedFrames`** (decided 2026-12-16, `design/decisions.md`). lurq makes a few textures of the box's size in physical pixels, on the card it draws on, and shares each by an NT handle with a shared fence; the renderer takes one nothing draws (`acquire`), opens it on its own device, draws into it and shows it (`present`, `present_at`), and it comes back once lurq's card has finished with it. A resized box gets a new set of textures of its size, and the frame before stays drawn until one of the new set is written. Shown by `GpuViewport::shared(&frames)`, under the `wgpu` renderer on Direct3D 12 and Vulkan and under lurq's own `dx12` renderer, which draws no slot's viewport; on Windows. The guide is `gpu-viewport.md`, `examples/shared_frames.rs` an engine of wgpu 30 beside lurq's 31, and the gallery's GPU Viewport page runs one.
+
 Changed:
+
+- **The `wgpu` renderer on Direct3D 12 says which card it draws on without NV12 textures.** A card whose Direct3D 12 has no NV12 format got its video frames through memory, and an app's decoder was told no card to decode on; it is told the card, and gives its frames of red, green and blue, or gray and color apart.
 
 - **`Text::color` colours a rich text** ([#391](https://github.com/ivanzaida/lurq/issues/391)). On a paragraph built with `Text::rich`, the runs that name no colour of their own are drawn in it, as a plain text is, where they were drawn in the foreground around it; a run with a colour keeps it, and a role of the palette follows the theme. `text_shadow`, `underline` and `strikethrough` reach its runs that have none of their own too.
 - **A tree driven headless opens no dialog of the system and picks nothing from the screen** ([#390](https://github.com/ivanzaida/lurq/issues/390)). In an app's tests (`Tree::pass_headless`, or a pass with nothing to draw with) a file dialog is answered at its first poll with nothing chosen, and `EyeDropper::pick` with `Err(Unsupported)`, where the system's dialog and the screen picker opened over the developer's screen and the test waited on them. A `FileDialogBroker` and `EyeDropper::stand_in` answer as before.

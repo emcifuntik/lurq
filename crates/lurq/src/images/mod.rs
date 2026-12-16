@@ -4,6 +4,8 @@ mod card_frames;
 mod decoded;
 mod image_data;
 mod render;
+#[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+mod shared_frames;
 #[cfg(feature = "wgpu")]
 mod wgpu_external;
 mod yuv_colors;
@@ -29,6 +31,10 @@ pub use image_data::{
 };
 pub use image_data::{ImageData, ImageKind, ImagePixelFormat, NativeImageBackend, NativeImageData, StreamingImage};
 pub(crate) use render::ImageCmd;
+#[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+pub(crate) use shared_frames::SharedFramesState;
+#[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+pub use shared_frames::{SharedFrame, SharedFrames};
 #[cfg(feature = "wgpu")]
 pub use wgpu_external::{WgpuExternalImageSlot, WgpuTextureError};
 #[cfg(feature = "wgpu")]

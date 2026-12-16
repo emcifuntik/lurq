@@ -281,6 +281,7 @@ fn converted(device: &wgpu::Device, queue: &wgpu::Queue, cases: &[[f32; 5]]) -> 
     format: wgpu::TextureFormat::Rgba32Float,
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   let row = (width * 16).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
   let read = device.create_buffer(&wgpu::BufferDescriptor {
@@ -332,7 +333,7 @@ fn converted(device: &wgpu::Device, queue: &wgpu::Queue, cases: &[[f32; 5]]) -> 
   device
     .poll(wgpu::PollType::wait_indefinitely())
     .expect("the card answers");
-  let mapped = read.slice(..).get_mapped_range();
+  let mapped = read.slice(..).get_mapped_range().expect("the buffer is mapped");
   let floats: &[f32] = bytemuck::cast_slice(&mapped[..(width * 16) as usize]);
   floats.chunks(4).map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect()
 }
@@ -506,6 +507,7 @@ fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureVie
     format: wgpu::TextureFormat::Rgba8UnormSrgb,
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
   let read = device.create_buffer(&wgpu::BufferDescriptor {
@@ -554,7 +556,7 @@ fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureVie
   device
     .poll(wgpu::PollType::wait_indefinitely())
     .expect("the card answers");
-  let mapped = read.slice(..).get_mapped_range();
+  let mapped = read.slice(..).get_mapped_range().expect("the buffer is mapped");
   mapped
     .chunks(row as usize)
     .flat_map(|line| line[..(width * 4) as usize].to_vec())

@@ -24,6 +24,8 @@ mod narrow;
 mod pages;
 mod playground;
 mod scene;
+#[cfg(windows)]
+mod shared_demo;
 mod shell;
 #[cfg(not(target_arch = "wasm32"))]
 mod slow_host;

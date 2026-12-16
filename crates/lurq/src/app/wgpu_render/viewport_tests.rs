@@ -125,6 +125,7 @@ fn texture(gpu: &SharedWgpuContext, format: wgpu::TextureFormat, texel: &[u8]) -
     format,
     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   let pixels = texel.repeat(16);
   gpu.queue.write_texture(
@@ -225,6 +226,7 @@ fn invalid_call(gpu: &SharedWgpuContext) {
     format: wgpu::TextureFormat::Rgba8Unorm,
     usage: wgpu::TextureUsages::TEXTURE_BINDING,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
 }
 
@@ -334,6 +336,7 @@ fn a_view_lurq_cannot_sample_is_refused_and_the_slot_keeps_the_one_it_had() {
       format,
       usage,
       view_formats: &[],
+      texture_binding_view_dimension: None,
     })
   };
   let sampled = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT;

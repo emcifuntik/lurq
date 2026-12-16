@@ -28,12 +28,17 @@ lurq = { path = "../lurq", features = ["http", "persistent_storage"] }
 
 # The decoder of the Video Player page that stands for an app's own: a Direct3D 11 device that writes
 # textures lurq draws (`src/card_demo.rs`). And DirectX 12, which `--renderer dx12` draws the gallery with.
+# And the engine of the GPU Viewport page, of another version of wgpu than lurq's, which draws into the textures
+# lurq shares with it (`src/shared_demo.rs`).
 [target.'cfg(windows)'.dependencies]
 lurq = { path = "../lurq", features = ["dx12"] }
+wgpu30 = { package = "wgpu", version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"] }
+pollster = "0.4"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D12",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Security",

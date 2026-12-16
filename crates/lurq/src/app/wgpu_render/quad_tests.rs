@@ -92,7 +92,7 @@ fn render(clear: Color, quads: &[QuadInstance]) -> Vec<u8> {
     vertex: wgpu::VertexState {
       module: &shader,
       entry_point: Some("vs_main"),
-      buffers: &[QuadVertex::desc(), QuadInstance::desc()],
+      buffers: &[Some(QuadVertex::desc()), Some(QuadInstance::desc())],
       compilation_options: Default::default(),
     },
     fragment: Some(wgpu::FragmentState {
@@ -154,6 +154,7 @@ fn render(clear: Color, quads: &[QuadInstance]) -> Vec<u8> {
     format: target_format(),
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   let view = target.create_view(&Default::default());
   let padded_row = (WIDTH * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
@@ -210,7 +211,11 @@ fn render(clear: Color, quads: &[QuadInstance]) -> Vec<u8> {
     .slice(..)
     .map_async(wgpu::MapMode::Read, |result| result.unwrap());
   device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-  let data = readback.slice(..).get_mapped_range().to_vec();
+  let data = readback
+    .slice(..)
+    .get_mapped_range()
+    .expect("the buffer is mapped")
+    .to_vec();
   data
     .chunks_exact(padded_row as usize)
     .flat_map(|row| &row[..(WIDTH * 4) as usize])
