@@ -187,10 +187,27 @@ fn main() {
     let mut app = App::new();
     tree.mount_root::<Scene>(&mut app, Props { tooltip, x, word });
     assert!(tree.pass(&mut app, &surface).rendered, "{backend}: no frame");
-    receiver
-      .recv_timeout(Duration::from_secs(15))
-      .expect("capture")
-      .expect("capture ok")
+    let mut last = receiver.recv_timeout(Duration::from_secs(15)).expect("capture");
+    // What the first frame sets off (the tooltip's observers, a render again) is drawn in the frames after it: the
+    // last of them is what stays on the screen.
+    // The pointer comes onto the text and leaves it: the tooltip's host renders again by itself, and what it holds
+    // is laid out again within it.
+    let bounds = BOX.with(|held| held.bounds());
+    let moves = [
+      (bounds.x + bounds.width / 2.0, bounds.y + bounds.height / 2.0),
+      (bounds.x + bounds.width - 1.0, bounds.y + bounds.height / 2.0),
+      (5.0, 5.0),
+    ];
+    for step in 0..6 {
+      if let Some((x, y)) = moves.get(step) {
+        tree.mouse_move(*x, *y);
+      }
+      tree.request_redraw();
+      if tree.pass(&mut app, &surface).rendered {
+        last = receiver.recv_timeout(Duration::from_secs(15)).expect("capture");
+      }
+    }
+    last.expect("capture ok")
   };
 
   // Each word's last glyph has its ink in the last pixel column of its box at some of the places along a pixel.

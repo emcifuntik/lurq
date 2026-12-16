@@ -56,6 +56,7 @@ mod loop_wake {
 }
 mod history_swipe;
 mod middle_autoscroll;
+mod modal_kept;
 mod modal_resize;
 mod mouse_leave;
 mod navigation;

@@ -9,6 +9,35 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-16
+
+### An open modal is the layer it was; a moving layer's clips reuse their buffers (issues #386, #387)
+
+- **Question.** Each pass that rebuilt a component copied every open modal whole twice and laid the copy out again,
+  even when nothing in the modal changed (#386); a layer moving by fractions of a pixel made a uniform buffer and a
+  bind group for each of its clips on every frame (#387). Both reported with measurements by an app built on lurq.
+- **Decision (Ivan asked for the fixes, 2026-12-16; Claude chose the forms).**
+  - **#386.** As the issue asks: the old layer is kept while the modal's declaration and place are the same. A
+    declaration has a revision, given anew where what it holds changes (an inner component's render, a parent's
+    held children, a declared component replaced); the layout's index shares one copy of a revision from pass to
+    pass, and the host puts the old layer in place of a modal built from the same copy at the same place, unless the
+    theme changed. Not a layer with a keyframe animation in it: the animation engine writes a frame's pose as
+    overrides into nodes it takes to be built afresh, and a kept layer held the pose and a stale layout (a sheet's
+    veil no longer closed it). Those are built as before; `Modal` and `ui::Dialog` have none.
+  - **#387.** The issue's third form, with stable bind groups: a buffer is a slot, and one unused for two frames is
+    written (`queue.write_buffer`) with another clip's globals; the bind groups are known by the slot, so they stay
+    too. The first form (globals in the layer's own pixels and its origin apart) changes the shaders of both
+    renderers for the same result; `dx12` writes its globals into the frame's upload ring and has no such cache.
+- **Not taken (#386).** Comparing the declaration's nodes with the old layer's at each pass: a walk of the whole
+  modal, which is what cost.
+- **State.** In work on `fix/issues-379-386-387`.
+
+### A mounted tooltip's last pixel column (issue #379), looked at again
+
+- Not reproduced at `a06a1c51` either: `examples/tooltip_edge_capture_check.rs` now captures the frame that stays,
+  after the frames the first sets off and after the pointer came onto the text and left it, on `wgpu` and `dx12` at
+  150%. The pixels are the same with the tooltip and without. It waits for the scene it was seen in.
+
 ## 2026-12-15
 
 ### The platform's fallback families at every weight (issue #382)

@@ -1116,6 +1116,9 @@ pub struct Tree {
   modal_open_order: Vec<NodeId>,
   /// The open modals met by the pass being built, to forget those that closed.
   modals_met: Vec<NodeId>,
+  /// The modals the last pass built, each with the declaration it was built from and where: the next pass keeps
+  /// the layer of one whose declaration and place did not change (issue #386).
+  modals_built: Vec<(Arc<crate::app::ctx::ModalSpec>, crate::core::element_ref::ElementRect)>,
   /// The arrow keys moved the focus in a group that follows the pointer, and took the hover away with it: the
   /// hover stays away, under a pointer that holds still, until the pointer moves.
   hover_held_by_keys: bool,
@@ -1591,6 +1594,7 @@ impl Tree {
       built_focus_modals: Vec::new(),
       modal_open_order: Vec::new(),
       modals_met: Vec::new(),
+      modals_built: Vec::new(),
       hover_held_by_keys: false,
       typeahead: None,
       alt_alone: false,
@@ -8833,6 +8837,7 @@ impl Tree {
       self.overlay_focus_entry = None;
       self.overlay_layer_origins.clear();
       self.built_focus_modals.clear();
+      self.modals_built.clear();
       self.modal_open_order.clear();
       self.overlay_focus_returns.clear();
       self.leaving_layers.clear();
@@ -8847,6 +8852,7 @@ impl Tree {
     // the chrome itself lays over the window, its title bar and its overlays, has all of the window.
     let title_bar = self.window.handle().title_bar_inset().min(viewport.height);
     let mut layers = OverlayLayers::default();
+    layers.modals_before = std::mem::take(&mut self.modals_built);
     self.modals_met.clear();
     self.stack_modals_in_open_order(&mut base_overlay_index.overlays);
     let mut overlays = build_overlays_from_layout_index(
@@ -8866,7 +8872,13 @@ impl Tree {
     let old_origins = std::mem::take(&mut self.overlay_layer_origins);
     let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let leaving_origins = self.leaving_origins();
-    let mut came_back = old_parts.claim(&mut overlays, &layers.origins, 0, &old_origins, &leaving_origins);
+    let kept = old_parts.keep_modals(
+      &mut overlays,
+      std::mem::take(&mut layers.kept_modals),
+      &layers.origins,
+      &old_origins,
+    );
+    let mut came_back = old_parts.claim(&mut overlays, &layers.origins, 0, &old_origins, &leaving_origins, &kept);
     self.place_again_with_leaving_children(
       &mut overlays,
       &layers.placings,
@@ -8927,12 +8939,19 @@ impl Tree {
       };
 
       let first = overlays.len();
+      let kept = old_parts.keep_modals(
+        &mut nested_overlays,
+        std::mem::take(&mut layers.kept_modals),
+        &layers.origins[first..],
+        &old_origins,
+      );
       came_back.extend(old_parts.claim(
         &mut nested_overlays,
         &layers.origins[first..],
         first,
         &old_origins,
         &leaving_origins,
+        &kept,
       ));
       self.place_again_with_leaving_children(
         &mut nested_overlays,
@@ -8946,6 +8965,7 @@ impl Tree {
       overlay_index += 1;
     }
 
+    self.modals_built = std::mem::take(&mut layers.modals_built);
     // The tooltips of selects' options that wait: the shell is woken when the first is due, and the pass then has
     // its list built again.
     self.select_option_tips = std::mem::take(&mut layers.option_tips);
@@ -9571,6 +9591,50 @@ impl OverlayHostReuse {
       .flatten()
   }
 
+  /// Puts in the place of each of `kept`, a modal whose declaration and place did not change, the old layer it
+  /// continues, as it was: its layout and its state, with nothing copied (issue #386). Where there is no such old
+  /// layer free, or the old layer plays a keyframe animation, the layer is built from its declaration, and claims an
+  /// old one as any other: the animation engine writes a frame's pose into nodes it takes to be built afresh, and a
+  /// kept layer would hold the pose. Returns which of `overlays` are old layers kept.
+  fn keep_modals(
+    &mut self,
+    overlays: &mut [Node],
+    kept: Vec<overlay_layers::KeptModal>,
+    origins: &[Option<NodeId>],
+    old_origins: &[Option<NodeId>],
+  ) -> Vec<bool> {
+    let mut is_kept = vec![false; overlays.len()];
+    for modal in kept {
+      let place = modal.place;
+      let origin = origins.get(place).copied().flatten();
+      match self.same_layer(&overlays[place], origin, old_origins) {
+        Some(index)
+          if self.old_overlays[index].has_synthetic_role(SyntheticNodeRole::Modal)
+            && !self.old_overlays[index].has_keyframe_animation() =>
+        {
+          let layout_dirty = self.old_overlay_layout_dirty.get(index).copied().unwrap_or(false);
+          if let Some(used) = self.old_overlay_used.get_mut(index) {
+            *used = true;
+          }
+          let mut layer = std::mem::replace(&mut self.old_overlays[index], Node::new());
+          reset_element_ref_flags_recursive(&layer);
+          if layout_dirty {
+            invalidate_layout_cache_recursive(&mut layer);
+          }
+          overlays[place] = layer;
+          is_kept[place] = true;
+        }
+        _ => {
+          let key = overlays[place].component_key().map(str::to_owned);
+          let mut layer = build_modal_node((*modal.spec).clone_for_reuse(), modal.target);
+          set_overlay_reuse_key(&mut layer, key.as_deref());
+          overlays[place] = layer;
+        }
+      }
+    }
+    is_kept
+  }
+
   fn is_free(&self, index: usize) -> bool {
     index < self.old_overlays.len() && !self.old_overlay_used.get(index).copied().unwrap_or(false)
   }
@@ -9596,8 +9660,11 @@ impl OverlayHostReuse {
     first: usize,
     old_origins: &[Option<NodeId>],
     leaving_origins: &[(NodeId, Option<NodeId>)],
+    // The layers that are old layers kept as they were ([`Self::keep_modals`]): nothing is claimed for them.
+    kept: &[bool],
   ) -> Vec<NodeId> {
-    let mut claimed = vec![false; overlays.len()];
+    let mut claimed = kept.to_vec();
+    claimed.resize(overlays.len(), false);
     for (offset, overlay) in overlays.iter_mut().enumerate() {
       let origin = origins.get(offset).copied().flatten();
       if let Some(index) = self.same_layer(overlay, origin, old_origins) {
@@ -9995,7 +10062,20 @@ fn build_overlays_from_layout_index(
         {
           layers.focus_modals.push(origin);
         }
-        let mut modal = build_modal_node(spec, target);
+        layers.modals_built.push((spec.clone(), target));
+        // The same declaration at the same place is the layer it was: it takes the old layer, its layout and its
+        // state, and is not copied and laid out again (issue #386). Where the theme changed, every layer is built
+        // anew.
+        let mut modal = if !theme_changed && layers.modal_unchanged(&spec, target) {
+          layers.kept_modals.push(overlay_layers::KeptModal {
+            place: overlays.len(),
+            spec: spec.clone(),
+            target,
+          });
+          Node::new()
+        } else {
+          build_modal_node((*spec).clone_for_reuse(), target)
+        };
         set_overlay_reuse_key(&mut modal, reuse_key.as_deref());
         if let Some(open) = dismiss_signal
           && dismiss_on_escape
@@ -13599,7 +13679,14 @@ fn live_node_at<'a>(mut node: &'a mut Node, path: &[LiveStep]) -> &'a mut Node {
     node.layout_cache.mark_descendant_dirty();
     node = match step {
       LiveStep::Child(index) => &mut node.children[*index],
-      LiveStep::Modal => &mut node.modal_declaration.as_mut().expect("the path was found here").node,
+      LiveStep::Modal => {
+        &mut node
+          .modal_declaration
+          .as_mut()
+          .expect("the path was found here")
+          .changed()
+          .node
+      }
       LiveStep::Overlay => &mut node.overlay_declaration.as_mut().expect("the path was found here").node,
     };
   }

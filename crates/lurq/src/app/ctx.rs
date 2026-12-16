@@ -399,9 +399,25 @@ pub(crate) struct ModalSpec {
   pub(crate) takes_focus: bool,
   /// What runs after a person dismissed the modal, its open signal set to `false`: see [`Modal::on_dismiss`].
   pub(crate) on_dismiss: Option<OverlayDismiss>,
+  /// Which declaration this is: a copy of it has its revision, and a change of what it holds gives it another
+  /// ([`ModalSpec::changed`]). A modal whose declaration keeps its revision is the layer it was (issue #386).
+  pub(crate) revision: u64,
+}
+
+/// The next [`ModalSpec::revision`].
+static NEXT_MODAL_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn next_modal_revision() -> u64 {
+  NEXT_MODAL_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 impl ModalSpec {
+  /// What the declaration holds is to change: it is another revision of it.
+  pub(crate) fn changed(&mut self) -> &mut Self {
+    self.revision = next_modal_revision();
+    self
+  }
+
   pub(crate) fn clone_for_reuse(&self) -> Self {
     self.clone_with_node(self.node.clone_for_reuse())
   }
@@ -416,6 +432,7 @@ impl ModalSpec {
       layer: self.layer,
       takes_focus: self.takes_focus,
       on_dismiss: self.on_dismiss.clone(),
+      revision: self.revision,
     }
   }
 }
@@ -552,6 +569,7 @@ impl Modal {
       layer: self.layer,
       takes_focus: self.takes_focus,
       on_dismiss,
+      revision: next_modal_revision(),
     })
   }
 }
