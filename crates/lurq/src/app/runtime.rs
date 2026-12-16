@@ -4482,10 +4482,14 @@ impl Tree {
       self.needs_redraw = true;
       return report;
     }
-    // When the backend's present call returned: the CPU side of the present,
-    // which is all wgpu and DXGI's Present report.
+    // When the backend's present call returned: the CPU side of the present, which is all wgpu and DXGI's Present
+    // report. A frame the render thread draws is presented later, and its sample waits for it.
     #[cfg(feature = "perf_profile")]
-    self.profiling.presented(Instant::now());
+    if render_engine.draws_later() {
+      self.profiling.render_deferred();
+    } else {
+      self.profiling.presented(Instant::now());
+    }
     report.rendered = true;
     if let Some(root) = self.root.as_ref() {
       root.clear_guards();
@@ -7886,7 +7890,11 @@ impl Tree {
       return Some(false);
     }
     #[cfg(feature = "perf_profile")]
-    self.profiling.presented(Instant::now());
+    if render_engine.draws_later() {
+      self.profiling.render_deferred();
+    } else {
+      self.profiling.presented(Instant::now());
+    }
     let gpu_wall_dur = gpu_wall_start.elapsed();
     let _gpu_dur = profile_elapsed!(_gpu_start);
     #[cfg(feature = "perf_profile")]

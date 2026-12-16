@@ -136,6 +136,12 @@ pub trait RenderEngine {
     true
   }
 
+  /// Whether the frames given to the engine are drawn after [`render`](Self::render) returns, on a thread of their
+  /// own: `render` then says the frame was handed over, and its present comes later.
+  fn draws_later(&self) -> bool {
+    false
+  }
+
   /// Whether the engine asks for another frame since it last drew: one that draws on a thread of its own could
   /// not draw a frame it was given, or found that it wants the next one, after the tree last asked
   /// [`wants_redraw`](Self::wants_redraw).

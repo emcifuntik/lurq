@@ -185,7 +185,10 @@ fn the_tree_goes_on_while_its_frame_is_drawn() {
   // One frame at a time: the one after waits for it, and is not drawn while it is held.
   tree.request_redraw();
   let report = tree.pass(&mut app, &Surface);
-  assert!(!report.rendered, "a frame handed over while the one before is held is not drawn");
+  assert!(
+    !report.rendered,
+    "a frame handed over while the one before is held is not drawn"
+  );
   assert!(tree.needs_redraw(), "and the tree asks for it again");
 
   shared.with(|told| told.hold = false);
@@ -309,7 +312,10 @@ fn turning_the_render_thread_on_moves_the_engine_there() {
   assert_eq!(shared.with(|told| told.drawn[0].0.clone()), current_thread());
 
   tree.set_render_thread(true);
-  assert!(tree.needs_redraw(), "the window is drawn again by the engine made for the render thread");
+  assert!(
+    tree.needs_redraw(),
+    "the window is drawn again by the engine made for the render thread"
+  );
   assert!(tree.pass(&mut app, &Surface).rendered);
   finish(&mut tree);
   assert_eq!(

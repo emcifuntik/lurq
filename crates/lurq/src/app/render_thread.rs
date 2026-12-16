@@ -12,14 +12,14 @@
 //!
 //! What keeps the two threads apart:
 //!
-//! - A frame is a copy of the render list: the UI thread builds the next one while the render thread draws this.
-//!   The glyph atlas in it is a snapshot (`Arc` pixels).
-//! - At most one frame of a window is drawn at a time: the next one is handed over once the one before is drawn,
-//!   which paces the UI thread to the display when presenting waits for it.
+//! - A frame is a copy of the render list: the UI thread builds the next one while the render thread draws this. The
+//!   glyph atlas in it is a snapshot (`Arc` pixels).
+//! - At most one frame of a window is drawn at a time: the next one is handed over once the one before is drawn, which
+//!   paces the UI thread to the display when presenting waits for it.
 //! - The first frame after a resize is drawn before the tree goes on (for at most [`SYNC_TIMEOUT`]): during a live
 //!   resize Windows stretches the last frame it got until one of the new size is presented.
-//! - Canvases are drawn by the app on the UI thread and read by the engine as it draws: a tree that has canvases
-//!   waits for its frame to be drawn before it paints them again ([`RenderEngine::finish_frames`]).
+//! - Canvases are drawn by the app on the UI thread and read by the engine as it draws: a tree that has canvases waits
+//!   for its frame to be drawn before it paints them again ([`RenderEngine::finish_frames`]).
 //! - Taking the window's surface away waits until the engine let go of it.
 //!
 //! A panic on the render thread is a fault of lurq's: the next call of any window's engine panics with it.
@@ -169,49 +169,58 @@ fn send(job: Job) {
 
 /// The render thread's loop: the engines of every window, each told its jobs in the order they were sent.
 fn run(receiver: mpsc::Receiver<Job>) {
-  let mut engines: HashMap<u64, (SendEngine, Arc<Window>)> = HashMap::new();
+  let mut engines: HashMap<u64, Drawn> = HashMap::new();
   let windows: Arc<Mutex<Vec<std::sync::Weak<Window>>>> = Arc::default();
   let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
     while let Ok(job) = receiver.recv() {
       match job {
         Job::Add { id, engine, window } => {
           windows.lock().unwrap().push(Arc::downgrade(&window));
-          engines.insert(id, (engine, window));
+          engines.insert(
+            id,
+            Drawn {
+              engine,
+              window,
+              #[cfg(feature = "perf_profile")]
+              profile: None,
+            },
+          );
         }
         Job::Remove(id) => {
           // Dropped here: a wgpu engine's extensions are shut down on the thread that drew with them.
-          if let Some((engine, window)) = engines.remove(&id) {
+          if let Some(Drawn { engine, window, .. }) = engines.remove(&id) {
             drop(engine);
             window.lock().removed = true;
             window.changed.notify_all();
           }
         }
         Job::Resize(id, width, height) => {
-          if let Some((engine, _)) = engines.get_mut(&id) {
-            engine.resize(width, height);
+          if let Some(drawn) = engines.get_mut(&id) {
+            drawn.engine.resize(width, height);
           }
         }
         Job::Scale(id, scale) => {
-          if let Some((engine, _)) = engines.get_mut(&id) {
-            engine.set_scale_factor(scale);
+          if let Some(drawn) = engines.get_mut(&id) {
+            drawn.engine.set_scale_factor(scale);
           }
         }
         #[cfg(feature = "perf_profile")]
         Job::Profile(id, context) => {
-          if let Some((engine, _)) = engines.get_mut(&id) {
-            engine.set_profile_context(context);
+          if let Some(drawn) = engines.get_mut(&id) {
+            drawn.engine.set_profile_context(context.clone());
+            drawn.profile = Some(context);
           }
         }
         Job::Frame(id, frame) => {
-          if let Some((engine, window)) = engines.get_mut(&id) {
-            draw(engine, window, *frame);
+          if let Some(drawn) = engines.get_mut(&id) {
+            draw(drawn, *frame);
           }
         }
         Job::Release(id) => {
-          if let Some((engine, window)) = engines.get_mut(&id) {
-            engine.release_window_surface();
-            window.lock().released += 1;
-            window.changed.notify_all();
+          if let Some(drawn) = engines.get_mut(&id) {
+            drawn.engine.release_window_surface();
+            drawn.window.lock().released += 1;
+            drawn.window.changed.notify_all();
           }
         }
       }
@@ -233,7 +242,19 @@ fn run(receiver: mpsc::Receiver<Job>) {
   }
 }
 
-fn draw(engine: &mut SendEngine, window: &Window, frame: Frame) {
+/// A window's engine on the render thread.
+struct Drawn {
+  engine: SendEngine,
+  window: Arc<Window>,
+  /// The context of the pass whose frame comes next (`Job::Profile`, sent before it).
+  #[cfg(feature = "perf_profile")]
+  profile: Option<crate::app::profiler::ProfileContext>,
+}
+
+fn draw(drawn: &mut Drawn, frame: Frame) {
+  let Drawn { engine, window, .. } = drawn;
+  #[cfg(feature = "perf_profile")]
+  let scope = drawn.profile.as_ref().map(|context| context.begin_render());
   #[cfg(feature = "canvas")]
   engine.prepare_canvases(&frame.canvases);
   // SAFETY: see `Handles`.
@@ -251,6 +272,10 @@ fn draw(engine: &mut SendEngine, window: &Window, frame: Frame) {
   let lost = engine.lost();
   #[cfg(feature = "perf_profile")]
   let (profile, layers) = (engine.last_profile(), engine.layer_profile());
+  #[cfg(feature = "perf_profile")]
+  if let Some(scope) = scope {
+    scope.finish(rendered, profile);
+  }
   // The list goes here, not on the UI thread.
   drop(frame.list);
   let wake = {
@@ -380,7 +405,8 @@ impl RenderEngine for ThreadedEngine {
 
   #[cfg(feature = "perf_profile")]
   fn set_profile_context(&mut self, context: crate::app::profiler::ProfileContext) {
-    send(Job::Profile(self.id, context));
+    // The engine's phases go to the window's render thread's slot, for this pass's frame.
+    send(Job::Profile(self.id, context.for_render_thread()));
   }
 
   fn resize(&mut self, width: u32, height: u32) {
@@ -451,6 +477,10 @@ impl RenderEngine for ThreadedEngine {
     state.wants_redraw || state.pending
   }
 
+  fn draws_later(&self) -> bool {
+    true
+  }
+
   fn finish_frames(&mut self, timeout: Duration) -> bool {
     self.window.wait(timeout, |state| state.drawn == state.given)
   }
@@ -463,6 +493,8 @@ impl RenderEngine for ThreadedEngine {
     state.pending
   }
 
+  /// The render profile of the last frame drawn, which may be the one before the pass's own: a profiling session
+  /// gets each frame's in its pass's sample (`ProfileContext::begin_render`).
   #[cfg(feature = "perf_profile")]
   fn last_profile(&self) -> Option<RenderProfile> {
     self.window.lock().profile

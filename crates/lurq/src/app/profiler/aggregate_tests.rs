@@ -38,6 +38,7 @@ fn pass(sequence: u64, total_ms: u64, spans: Vec<PhaseSpan>) -> Arc<ProfileSampl
       frame: None,
       spans,
       dropped_spans: 0,
+      render_spans: Vec::new(),
       reasons: Default::default(),
       present: None,
       counters: None,

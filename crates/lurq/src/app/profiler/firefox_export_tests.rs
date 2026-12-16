@@ -54,6 +54,7 @@ fn pass(sequence: u64, window: &str, at_ms: u64, memory_bytes: Option<usize>) ->
         span(Phase::Render, 1, at_ms + 7, at_ms + 9),
       ],
       dropped_spans: 0,
+      render_spans: Vec::new(),
       reasons: crate::app::PassReasons::default(),
       present: None,
       counters: None,

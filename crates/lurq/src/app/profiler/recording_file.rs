@@ -334,6 +334,22 @@ mod type_name {
 
 /// Why GPU time is not measured: one of `GpuTimestampAvailability::REASONS`,
 /// by its text.
+/// Spans that a file saved before they were kept leaves out: none.
+mod spans_or_none {
+  use super::*;
+
+  pub(super) fn encode(spans: &[PhaseSpan]) -> Value {
+    spans.to_vec().encode()
+  }
+
+  pub(super) fn decode(value: &Value) -> Result<Vec<PhaseSpan>, String> {
+    if value.is_null() {
+      return Ok(Vec::new());
+    }
+    Vec::decode(value)
+  }
+}
+
 mod gpu_reason {
   use super::*;
 
@@ -654,6 +670,7 @@ record!(PassSample {
   backend,
   frame,
   spans,
+  render_spans as spans_or_none,
   dropped_spans,
   reasons,
   present,
