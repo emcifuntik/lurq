@@ -581,6 +581,11 @@ impl FileDialog {
         Ok(None) => {}
       }
     }
+    // A window no person sees, a tree driven headless as an app's tests drive it: no dialog of the system over
+    // the screen, which the test would wait on. Nothing is chosen (issue #390).
+    if !window.on_screen() {
+      return Picked::Ready(Some(Vec::new()));
+    }
     Picked::Native(native::pick(this))
   }
 
@@ -668,7 +673,6 @@ fn path_of(chosen: Vec<DroppedFile>) -> Option<PathBuf> {
 
 /// What [`FileDialog::pick`] waits on.
 enum Picked {
-  #[cfg(feature = "mcp")]
   Ready(Option<Vec<DroppedFile>>),
   #[cfg(feature = "mcp")]
   Broker(Pin<Box<dyn Future<Output = Vec<DroppedFile>> + Send>>),
@@ -680,7 +684,6 @@ impl Future for Picked {
 
   fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
     match self.get_mut() {
-      #[cfg(feature = "mcp")]
       Self::Ready(files) => Poll::Ready(files.take().unwrap_or_default()),
       #[cfg(feature = "mcp")]
       Self::Broker(future) => future.as_mut().poll(cx),
@@ -1017,6 +1020,32 @@ mod tests {
     );
     let chosen = path_of(vec![DroppedFile::from_path("/projects/lurq")]);
     assert_eq!(chosen.as_deref(), Some(Path::new("/projects/lurq")));
+  }
+
+  // Issue #390: a tree driven headless, as an app's tests drive it, opens no dialog of the system: a pick is answered
+  // at the first poll with nothing chosen, files, a folder and a place to save alike.
+  #[test]
+  fn a_tree_driven_headless_opens_no_dialog_and_chooses_nothing() {
+    use std::{pin::pin, task::Waker};
+
+    let mut tree = crate::app::Tree::new();
+    tree.set_root(crate::components::Rect::new(10.0, 10.0));
+    tree.pass_headless(&mut crate::app::App::new());
+    let window = tree.window().handle();
+    assert!(!window.on_screen(), "no person sees a window driven headless");
+    let mut cx = Context::from_waker(Waker::noop());
+    let folder = pin!(FileDialog::new().title("Project folder").pick_folder(&window));
+    assert_eq!(folder.poll(&mut cx), Poll::Ready(None));
+    let save = pin!(FileDialog::new().file_name("notes.md").pick_save(&window));
+    assert_eq!(save.poll(&mut cx), Poll::Ready(None));
+    let files = pin!(FileDialog::new().pick(&window));
+    assert!(matches!(files.poll(&mut cx), Poll::Ready(chosen) if chosen.is_empty()));
+  }
+
+  #[test]
+  fn a_window_not_yet_passed_is_taken_to_be_on_screen() {
+    let tree = crate::app::Tree::new();
+    assert!(tree.window().handle().on_screen(), "a shell may yet show it");
   }
 
   #[cfg(not(feature = "file_dialog"))]

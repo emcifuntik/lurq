@@ -125,18 +125,34 @@ impl EyeDropper {
   /// Starts picking and gives what the person picked. The future does not borrow the window: it is for
   /// [`Ctx::future_action`](crate::app::ctx::Ctx::future_action), whose result it is as it is. A second pick asked
   /// for while one runs gives nothing at once.
+  ///
+  /// Over a window no person sees, a tree driven headless as an app's tests drive it, it gives `Err(Unsupported)` at
+  /// once where no [stand-in](Self::stand_in) answers: the screen is not picked from under a test.
   pub fn pick(self, window: &WindowHandle) -> impl Future<Output = Picked> + Send + 'static + use<> {
-    let _ = window;
     let (answer, answering) = Answer::new();
-    self.pick_then(move |picked| answering.give(picked));
+    self.pick_over(Some(window.window()), move |picked| answering.give(picked));
     answer
   }
 
   /// Starts picking and calls `then` with what the person picked: on this thread at once where a stand-in answers,
   /// else on the thread the pick runs on. What a component that has no `Ctx` starts a pick with.
   pub(crate) fn pick_then(self, then: impl FnOnce(Picked) + Send + 'static) {
+    self.pick_over(None, then);
+  }
+
+  /// [`Self::pick_then`] over `window`, the window the pick was asked in where it is known: one no person sees gets
+  /// `Err(Unsupported)`, as a platform with no picking does (issue #390).
+  pub(crate) fn pick_over(
+    self,
+    window: Option<&crate::app::window::Window>,
+    then: impl FnOnce(Picked) + Send + 'static,
+  ) {
     if let Some(answer) = STAND_IN.with(|stand_in| stand_in.borrow().clone()) {
       then(answer());
+      return;
+    }
+    if window.is_some_and(|window| !window.on_screen()) {
+      then(Err(Unsupported));
       return;
     }
     native_pick(self.look, Box::new(then));
@@ -245,6 +261,28 @@ mod tests {
       Poll::Ready(output) => output,
       Poll::Pending => panic!("the pick is not over"),
     }
+  }
+
+  #[test]
+  fn a_tree_driven_headless_picks_nothing_from_the_screen() {
+    use std::{
+      future::Future,
+      pin::pin,
+      task::{Context, Poll, Waker},
+    };
+
+    // Issue #390: no screen picker over a test; a stand-in still answers.
+    let mut tree = crate::app::Tree::new();
+    tree.set_root(crate::components::Rect::new(10.0, 10.0));
+    tree.pass_headless(&mut crate::app::App::new());
+    let window = tree.window().handle();
+    let mut cx = Context::from_waker(Waker::noop());
+    let pick = pin!(EyeDropper::new().pick(&window));
+    assert!(matches!(pick.poll(&mut cx), Poll::Ready(Err(Unsupported))));
+    let blue = Color::new(0, 0, 255, 255);
+    let _guard = EyeDropper::stand_in(move || Ok(Some(blue)));
+    let pick = pin!(EyeDropper::new().pick(&window));
+    assert!(matches!(pick.poll(&mut cx), Poll::Ready(Ok(Some(color))) if color == blue));
   }
 
   #[test]

@@ -173,6 +173,8 @@ assert_eq!(tree.focused_element().and_then(|element| element.id()), Some("save")
 
 Use the render snapshot helpers when a test asserts on drawn output. See [Testing Focus](../focus-navigation/#testing-focus).
 
+A tree driven this way is in no window a person sees, so nothing in it opens over the developer's screen: a file dialog (`FileDialog::pick`, `pick_folder`, `pick_save`, a `PathField`'s browse button, a `DropZone`) is answered at its first poll with nothing chosen, and the screen's eyedropper (`EyeDropper::pick`, a `ColorField`'s or a `ColorPicker`'s) with `Err(Unsupported)`. To test what the app does with a choice, answer it: a `FileDialogBroker` registered with the tree's MCP server (`tree.enable_mcp(McpConfig::new().hosted().file_dialogs(broker))`), and `EyeDropper::stand_in(|| Ok(Some(color)))`. A tree with no pass yet, and one that a platform shell shows or that draws into a window of the app's own, opens the system's as before.
+
 ## Painted Output Without A Window
 
 Some of what an element paints is not in the element tree: a control's own fill, border or shadow, a text input's caret and selection. After any pass, `tree.painted_quads()` returns what the last layout paints, in paint order, as `lurq::layout::quad::Quad`s at absolute logical positions, without a window or render engine, so an application's own tests can check it after `pass_headless`:
