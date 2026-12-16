@@ -42,7 +42,7 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   are new. Following an engine's wgpu instead would tie lurq to its pace and still break between its releases.
   Copying each frame through memory works everywhere and costs a copy and a frame or two of delay at every frame:
   not a way to draw a game's viewport.
-- **State.** Built on `feat/wgpu-31-external-drawing` (2026-12-16), not merged. Windows: an engine of wgpu 30 draws
+- **State.** Built on `feat/wgpu-31-external-drawing` (2026-12-16), in [PR #395](https://github.com/ivanzaida/lurq/pull/395), not merged. Windows: an engine of wgpu 30 draws
   into lurq on wgpu 31 in `examples/shared_frames.rs` and on the gallery's GPU Viewport page, looked at under the
   `wgpu` renderer on Direct3D 12 and Vulkan and under the `dx12` one, resized; `shared_frames_tests` hold it under
   Direct3D 12 and Vulkan. macOS is open.
