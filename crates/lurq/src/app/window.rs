@@ -535,6 +535,9 @@ struct WindowInner {
   loop_thread: Option<std::thread::ThreadId>,
   /// Set once a platform shell applies this window's commands; a headless tree has none.
   shell_attached: bool,
+  /// Whether the tree's last pass drew it (it had a render engine): `false` for a tree driven headless, as an app's
+  /// tests drive it, and `None` before its first pass. See [`Window::on_screen`].
+  drawn: Option<bool>,
   resize_reports: resize::ResizeReports,
   /// The system's handles of the window, recorded by the shell: the parent of a dialog of the system.
   parent: Option<parent::ParentWindow>,
@@ -615,6 +618,7 @@ impl Window {
         waker: None,
         loop_thread: None,
         shell_attached: false,
+        drawn: None,
         resize_reports: resize::ResizeReports::default(),
         parent: None,
         close_handler: None,
@@ -897,6 +901,23 @@ impl Window {
     let mut inner = self.inner.write().unwrap();
     inner.waker = Some(waker);
     inner.loop_thread = Some(std::thread::current().id());
+  }
+
+  /// Notes whether the tree's pass drew the window: see [`Self::on_screen`].
+  pub(crate) fn note_drawn(&self, drawn: bool) {
+    let mut inner = self.inner.write().unwrap();
+    if inner.drawn != Some(drawn) {
+      inner.drawn = Some(drawn);
+    }
+  }
+
+  /// Whether the window is on a screen a person sees: a platform shell applies it, or its tree draws it (an app
+  /// that embeds lurq in a window of its own). A tree driven headless (`Tree::pass_headless`), as an app's tests
+  /// drive it, is not: what would open a dialog of the system or pick from the screen over it answers at once,
+  /// with nothing chosen (issue #390).
+  pub(crate) fn on_screen(&self) -> bool {
+    let inner = self.inner.read().unwrap();
+    inner.shell_attached || inner.drawn.unwrap_or(true)
   }
 
   /// Registers the platform shell that applies this window's commands, with its event-loop waker.

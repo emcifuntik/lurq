@@ -18,6 +18,16 @@ impl WindowHandle {
   }
 
   /// The system's handles of the window, where the shell recorded them: the parent of a dialog of the system.
+  /// Whether a person sees the window: see [`Window::on_screen`](super::Window::on_screen).
+  pub(crate) fn on_screen(&self) -> bool {
+    self.window.on_screen()
+  }
+
+  /// The window this is a handle of.
+  pub(crate) fn window(&self) -> &super::Window {
+    &self.window
+  }
+
   pub(crate) fn parent(&self) -> Option<super::parent::ParentWindow> {
     self.window.parent()
   }

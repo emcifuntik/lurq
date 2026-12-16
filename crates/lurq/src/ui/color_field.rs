@@ -822,6 +822,8 @@ impl ColorFieldView {
     let icon = self.part(ColorFieldPart::TriggerIcon);
     let side = icon.rest().width.unwrap_or(Length::Icon(IconSize::Md));
     let (picked, theme) = (self.kept.picked.clone(), self.theme().clone());
+    // The window it is built in: one no person sees picks nothing from the screen.
+    let window = super::theme::current_window();
     let mut trigger = components::Button::empty()
       .justify(Justify::Center)
       .align_items(Alignment::Center)
@@ -836,11 +838,13 @@ impl ColorFieldView {
       )
       .on_click(move |_: MouseEvent| {
         let picked = picked.clone();
-        EyeDropper::new().theme(&theme).pick_then(move |answer| {
-          if let Ok(Some(color)) = answer {
-            picked.set(Some(color));
-          }
-        });
+        EyeDropper::new()
+          .theme(&theme)
+          .pick_over(window.as_ref(), move |answer| {
+            if let Ok(Some(color)) = answer {
+              picked.set(Some(color));
+            }
+          });
       });
     if let Some(id) = self.sub_id("trigger") {
       trigger = trigger.id(id);

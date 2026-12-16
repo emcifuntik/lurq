@@ -3166,6 +3166,8 @@ impl Tree {
       crate::app::profile_support::frame_section!("pass");
       self.pass_inner(app, surface)
     };
+    // A tree with nothing to draw with is driven headless: no dialog of the system opens over it.
+    self.window.note_drawn(self.render_engine.is_some());
     #[cfg(feature = "mcp")]
     {
       #[cfg(feature = "perf_profile")]
