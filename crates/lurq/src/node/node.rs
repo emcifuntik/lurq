@@ -2797,29 +2797,51 @@ impl NodeUpdate for Node {
   }
 
   fn text_color(&mut self, color: impl Into<TextColor>) {
-    if let NodeKind::Text { style, .. } = &mut self.node_kind {
-      style.set_color(color);
+    match &mut self.node_kind {
+      NodeKind::Text { style, .. } => style.set_color(color),
+      // A rich text's runs that name no colour of their own are drawn in it, as in an inherited foreground: a role
+      // of the palette as the theme gives it (issue #391).
+      NodeKind::RichText { .. } => self.rare_style.foreground = Some(color.into()),
+      _ => {}
     }
   }
 
   fn text_shadow(&mut self, shadow: crate::layout::text_style::TextShadow) {
-    if let NodeKind::Text { style, .. } = &mut self.node_kind {
-      style.set_shadow(shadow);
+    match &mut self.node_kind {
+      NodeKind::Text { style, .. } => style.set_shadow(shadow),
+      NodeKind::RichText { spans, .. } => {
+        for span in spans.iter_mut().filter(|span| span.style.shadow.is_none()) {
+          span.style.shadow = Some(shadow);
+        }
+      }
+      _ => {}
     }
   }
 
   fn text_underline(&mut self, underline: crate::layout::text_style::TextUnderline) {
-    if let NodeKind::Text { style, .. } = &mut self.node_kind {
-      style.set_underline(underline);
-      self.layout_cache.invalidate();
+    match &mut self.node_kind {
+      NodeKind::Text { style, .. } => style.set_underline(underline),
+      NodeKind::RichText { spans, .. } => {
+        for span in spans.iter_mut().filter(|span| span.style.underline.is_none()) {
+          span.style.underline = Some(underline);
+        }
+      }
+      _ => return,
     }
+    self.layout_cache.invalidate();
   }
 
   fn text_strikethrough(&mut self, strikethrough: crate::layout::text_style::TextStrikethrough) {
-    if let NodeKind::Text { style, .. } = &mut self.node_kind {
-      style.set_strikethrough(strikethrough);
-      self.layout_cache.invalidate();
+    match &mut self.node_kind {
+      NodeKind::Text { style, .. } => style.set_strikethrough(strikethrough),
+      NodeKind::RichText { spans, .. } => {
+        for span in spans.iter_mut().filter(|span| span.style.strikethrough.is_none()) {
+          span.style.strikethrough = Some(strikethrough);
+        }
+      }
+      _ => return,
     }
+    self.layout_cache.invalidate();
   }
 
   fn text_max_lines(&mut self, max_lines: u32) {
@@ -5115,9 +5137,7 @@ impl Node {
   }
 
   pub fn text_color(mut self, color: impl Into<TextColor>) -> Self {
-    if let NodeKind::Text { style, .. } = &mut self.node_kind {
-      style.set_color(color);
-    }
+    NodeUpdate::text_color(&mut self, color);
     self
   }
 
