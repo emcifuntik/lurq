@@ -1007,6 +1007,10 @@ Text::rich([
 ]);
 ```
 
+A run whose style keeps the default color names none, and is drawn in the text's color where it has one
+(`.color(..)`, a color or a role of the palette), else in the foreground around it; a run with a color of its own keeps
+it. `.text_shadow(..)`, `.underline(..)` and `.strikethrough(..)` on the text go to its runs that have none of their own.
+
 ### Elements in a line
 
 A rich text holds elements in its lines: a mention, a chip, a picture among the words, an inline link preview. Each is

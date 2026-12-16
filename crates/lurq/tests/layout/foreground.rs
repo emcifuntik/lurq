@@ -345,3 +345,78 @@ fn a_style_that_keeps_the_default_color_names_none_and_takes_the_foreground_abov
   assert_eq!(color_of(&tree, "plain"), RED, "a style with a size and no color");
   assert_eq!(color_of(&tree, "colored"), GREEN, "a style with a color keeps it");
 }
+
+/// The runs of the rich texts painted, each with its colour and whether it is underlined.
+fn rich_runs(tree: &Tree) -> Vec<(String, Color, bool)> {
+  tree
+    .resolve_quads(tree.last_layout().unwrap())
+    .iter()
+    .filter_map(|quad| match &quad.content {
+      QuadContent::RichText { spans, .. } => Some(spans.clone()),
+      _ => None,
+    })
+    .flatten()
+    .map(|span| (span.text.clone(), span.style.color, span.style.underline.is_some()))
+    .collect()
+}
+
+// Issue #391: `.color()` on a rich text draws the runs that name no colour of their own in it, as on a plain text, over
+// the foreground around it; a run with a colour keeps it, and a role of the palette is the theme's.
+#[test]
+fn a_rich_texts_color_draws_the_runs_that_name_none() {
+  use lurq::layout::quad::RichTextSpan;
+  let body = TextStyle {
+    font_size: 14.0,
+    ..TextStyle::default()
+  };
+  let colored = TextStyle {
+    color: GREEN,
+    ..body.clone()
+  };
+  let rich = || {
+    Text::rich([
+      RichTextSpan::new("Hello, ", body.clone()),
+      RichTextSpan::new("world", colored.clone()),
+    ])
+  };
+  let mut app = App::new();
+  let tree = painted(&mut app, Column::new().foreground(BLUE).child(rich().color(RED)));
+  let runs = rich_runs(&tree);
+  assert!(runs.contains(&("Hello, ".to_owned(), RED, false)), "{runs:?}");
+  assert!(
+    runs.contains(&("world".to_owned(), GREEN, false)),
+    "a run's own colour stays: {runs:?}"
+  );
+
+  let tree = painted(&mut app, Column::new().child(rich().color(PaletteColor::Primary)));
+  let primary = app.theme().palette().get(PaletteColor::Primary);
+  assert!(
+    rich_runs(&tree)
+      .iter()
+      .any(|(text, color, _)| text == "Hello, " && *color == primary)
+  );
+
+  // Without one, the foreground around it, as before.
+  let tree = painted(&mut app, Column::new().foreground(BLUE).child(rich()));
+  assert!(rich_runs(&tree).contains(&("Hello, ".to_owned(), BLUE, false)));
+}
+
+// Issue #391: the other setters of a text reach a rich text's runs that have none of their own.
+#[test]
+fn a_rich_texts_underline_reaches_the_runs_that_have_none() {
+  use lurq::layout::{
+    quad::RichTextSpan,
+    text_style::{TextStyle, TextUnderline},
+  };
+  let body = TextStyle::default();
+  let line = TextUnderline::new();
+  let tree = painted(
+    &mut App::new(),
+    Text::rich([
+      RichTextSpan::new("plain ", body.clone()),
+      RichTextSpan::new("link", body),
+    ])
+    .underline(line),
+  );
+  assert!(rich_runs(&tree).iter().all(|(_, _, underlined)| *underlined));
+}
