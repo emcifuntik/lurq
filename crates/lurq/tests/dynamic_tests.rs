@@ -464,9 +464,7 @@ fn the_design_systems_components_are_built_by_name_from_their_own_setters() {
 }
 
 /// What of the design system a binding does not build by name, and why: none but what Rust alone holds.
-const NOT_BUILT: &[(&str, &str)] = &[
-  ("ToastAction", "it is a Button or a Link, each built by its own name"),
-];
+const NOT_BUILT: &[(&str, &str)] = &[("ToastAction", "it is a Button or a Link, each built by its own name")];
 
 /// Every type of `lurq::ui` that becomes an element, found in its source (`impl From<X> for Element`): what a binding
 /// builds by name. It is found from the files, not from what is annotated, so that a component nothing generates is
@@ -519,9 +517,16 @@ fn every_element_of_the_design_system_is_built_by_name() {
     "the scan found {} elements: {elements:?}",
     elements.len()
   );
+  // An element of a feature this build has not is not here to build: the scan of the sources sees it all the same.
+  let absent: &[&str] = if cfg!(feature = "markdown") {
+    &[]
+  } else {
+    &["RichTextEditor"]
+  };
   let missing: Vec<&String> = elements
     .iter()
     .filter(|name| dynamic::intrinsic(name).is_none() && !NOT_BUILT.iter().any(|(skipped, _)| skipped == name))
+    .filter(|name| !absent.contains(&name.as_str()))
     .collect();
   assert!(
     missing.is_empty(),

@@ -44,7 +44,7 @@ jobs:
           cargo test -p lurq --features canvas --lib rasterize
           cargo test -p lurq --features winit --lib frame_pacing
           cargo test -p lurq --test animation_tests
-          cargo test -p lurq --features dynamic --test dynamic_tests
+          cargo test -p lurq --features dynamic,markdown --test dynamic_tests
           cargo test -p lurq_js_macros
           cargo test -p lurq_js --features fetch,tokio,svg,markdown,storage --lib
           cargo check -p lurq_js --no-default-features
