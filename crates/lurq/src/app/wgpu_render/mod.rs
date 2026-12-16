@@ -276,8 +276,6 @@ enum CachedImageTexture {
     bind_group: wgpu::BindGroup,
     view: wgpu::TextureView,
     _held: MacosNativeRgbaTexture,
-    width: u32,
-    height: u32,
     version: u64,
   },
   Rgba {
@@ -431,16 +429,13 @@ impl CachedImageTexture {
   fn is_compatible(&self, image: &crate::images::ImageCmd) -> bool {
     match self {
       Self::ExternalRgba { .. } => false,
-      // Frames of a pixel buffer: the same frames while the picture is as large.
+      // Frames of a pixel buffer, each drawn at its buffer's own size: another frame is another version
+      // (`is_another_frame_of_the_card`).
       #[cfg(any(target_os = "macos", target_os = "ios"))]
-      Self::CvRgba { width, height, .. } => {
-        *width == image.image_width
-          && *height == image.image_height
-          && image
-            .native
-            .as_ref()
-            .is_some_and(|native| native.backend() == crate::images::NativeImageBackend::MacosCvPixelBufferNv12)
-      }
+      Self::CvRgba { .. } => image
+        .native
+        .as_ref()
+        .is_some_and(|native| native.backend() == crate::images::NativeImageBackend::MacosCvPixelBufferNv12),
       Self::Rgba {
         width,
         height,
@@ -4640,11 +4635,13 @@ fn create_macos_native_bgra_cached_image_texture(
   native: crate::images::NativeImageData,
   buffer: crate::images::MacosCvPixelBuffer,
 ) -> Option<CachedImageTexture> {
+  // The buffer's own size: a picture's says nothing of frames another renderer draws, of the size of their box.
+  let (width, height) = buffer.size();
   let (texture, cv_texture) = create_macos_native_plane_texture(
     device,
     buffer.as_ptr(),
-    image.image_width,
-    image.image_height,
+    width,
+    height,
     0,
     objc2_metal::MTLPixelFormat::BGRA8Unorm_sRGB,
     wgpu::TextureFormat::Bgra8UnormSrgb,
@@ -4677,8 +4674,6 @@ fn create_macos_native_bgra_cached_image_texture(
       _buffer: buffer,
       _cv_texture: cv_texture,
     },
-    width: image.image_width,
-    height: image.image_height,
     version: image.version,
   })
 }

@@ -529,6 +529,8 @@ share, and nothing is copied.
 | `SharedFrames::adapter()` | The card the textures are on, by its LUID: the engine makes its device on that card. |
 | `SharedFrame::handle()`, `set()`, `index()` | The NT handle of the texture, a `B8G8R8A8_UNORM` texture of Direct3D 11 that may be drawn into, and which one it is: the engine opens each once. |
 | `SharedFrame::fence()` | The NT handle of the frames' shared fence. |
+| `SharedFrame::io_surface()`, `pixel_buffer()` | macOS and iOS: the `IOSurfaceRef` of a `CVPixelBuffer` of `BGRA`, which the engine's Metal makes a texture of, and the buffer. |
+| `SharedFrame::event()` | macOS and iOS: the frames' `MTLSharedEvent`, which a command buffer of the engine's signals. |
 | `SharedFrame::present()`, `present_at(value)` | Shows the frame: written already, or once the fence reaches `value`. A frame dropped unshown is given out again. |
 
 The engine's loop, with wgpu of another version (`crates/lurq/examples/shared_frames.rs` is the whole of it, with
@@ -571,9 +573,15 @@ GpuViewport::shared(&frames).size(Dimension::Pct(100.0), Dimension::Pct(100.0))
   `ID3D11Device5::OpenSharedFence`; Vulkan imports the texture as memory of the kind
   `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT` and the fence as a timeline semaphore of the kind
   `VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT`.
+- **macOS and iOS.** The textures are `CVPixelBuffer`s of `BGRA`, each on an `IOSurface`, on the system's own card.
+  The engine makes a texture of each once with `MTLDevice::newTextureWithDescriptor:iosurface:plane:` (plane 0,
+  `BGRA8Unorm`, the frame's size, usage `RenderTarget | ShaderRead`), which wgpu of any version takes through its
+  hal (`hal::metal::Device::texture_from_raw`). After its work it commits a command buffer of its queue that
+  signals the frames' event (`encodeSignalEvent:value:`) and calls `present_at(value)`. A buffer is given out again
+  once no frame, window or texture of lurq's holds it. `handle()`, `fence()` and `adapter()` are Windows'.
 - **Where.** On Windows, under the `wgpu` renderer on Direct3D 12 and on Vulkan, and under lurq's own `dx12`
-  renderer. Not yet on macOS, where the textures are to be `IOSurface`s, and not in a browser, where two WebGPU
-  devices share no texture.
+  renderer; on macOS and iOS, under the `wgpu` renderer on Metal. Not in a browser, where two WebGPU devices share
+  no texture.
 
 ## Where It Draws
 

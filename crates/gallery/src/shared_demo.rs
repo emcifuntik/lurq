@@ -1,8 +1,9 @@
 //! What stands for an engine of another version of wgpu, on the GPU Viewport page: a thread with a device of wgpu 30
 //! of its own, on the card lurq draws on, that draws turning rings into the textures lurq shares with it
 //! (`lurq::images::SharedFrames`) and shows them. lurq draws with wgpu 31: nothing of one is a type of the other,
-//! and the engine reaches lurq's textures and fence by the handles Windows shares them by. It is the code of
-//! `crates/lurq/examples/shared_frames.rs`, with rings in place of the triangle.
+//! and the engine reaches lurq's textures by what the system shares them by: NT handles and a fence of Direct3D on
+//! Windows, `IOSurface`s and an `MTLSharedEvent` on macOS. It is the code of `crates/lurq/examples/shared_frames.rs`,
+//! with rings in place of the triangle.
 
 use std::{
   collections::HashMap,
@@ -15,10 +16,6 @@ use std::{
 
 use lurq::images::{SharedFrame, SharedFrames};
 use wgpu30 as engine_wgpu;
-use windows::Win32::{
-  Foundation::HANDLE,
-  Graphics::Direct3D12::{ID3D12Fence, ID3D12Resource},
-};
 
 /// The format lurq makes the textures in, holding a screen's bytes.
 const FORMAT: engine_wgpu::TextureFormat = engine_wgpu::TextureFormat::Bgra8Unorm;
@@ -88,9 +85,8 @@ struct Made {
   bind_group: engine_wgpu::BindGroup,
   /// lurq's textures it opened, by their set and number in it.
   opened: HashMap<(u64, usize), engine_wgpu::TextureView>,
-  /// lurq's fence, opened, by its handle.
-  fence: Option<(isize, ID3D12Fence)>,
-  signalled: u64,
+  /// What tells lurq a frame is written: its fence on Windows, its event on macOS, and the last value.
+  signal: platform::Signal,
 }
 
 fn run(frames: &SharedFrames, stop: &AtomicBool, shown: &AtomicU32) {
@@ -98,11 +94,8 @@ fn run(frames: &SharedFrames, stop: &AtomicBool, shown: &AtomicU32) {
   let mut made: Option<Made> = None;
   while !stop.load(Ordering::Acquire) {
     std::thread::sleep(FRAME);
-    let Some(card) = frames.adapter() else {
-      continue;
-    };
     if made.is_none() {
-      made = on(card);
+      made = on(frames);
     }
     let (Some(made), Some(frame)) = (made.as_mut(), frames.acquire()) else {
       continue;
@@ -113,21 +106,9 @@ fn run(frames: &SharedFrames, stop: &AtomicBool, shown: &AtomicU32) {
   }
 }
 
-/// A device of wgpu 30 on the card lurq draws on, under Direct3D 12, and what draws the rings.
-fn on(card: (u32, i32)) -> Option<Made> {
-  let mut described = engine_wgpu::InstanceDescriptor::new_without_display_handle();
-  described.backends = engine_wgpu::Backends::DX12;
-  let instance = engine_wgpu::Instance::new(described);
-  let (device, queue) = pollster::block_on(instance.enumerate_adapters(engine_wgpu::Backends::DX12))
-    .into_iter()
-    .find_map(|adapter| {
-      let (device, queue) =
-        pollster::block_on(adapter.request_device(&engine_wgpu::DeviceDescriptor::default())).ok()?;
-      // SAFETY: the device's own handle is read.
-      let luid = unsafe { device.as_hal::<engine_wgpu::hal::api::Dx12>() }
-        .map(|hal| unsafe { hal.raw_device().GetAdapterLuid() })?;
-      ((luid.LowPart, luid.HighPart) == card).then_some((device, queue))
-    })?;
+/// A device of wgpu 30 on the card lurq draws on, and what draws the rings.
+fn on(frames: &SharedFrames) -> Option<Made> {
+  let (device, queue) = platform::device(frames)?;
   let shader = device.create_shader_module(engine_wgpu::ShaderModuleDescriptor {
     label: Some("wgpu 30 rings"),
     source: engine_wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -192,8 +173,7 @@ fn on(card: (u32, i32)) -> Option<Made> {
     params,
     bind_group,
     opened: HashMap::new(),
-    fence: None,
-    signalled: 0,
+    signal: platform::Signal::default(),
   })
 }
 
@@ -204,74 +184,15 @@ impl Made {
     if let Some(view) = self.opened.get(&(frame.set(), frame.index())) {
       return Some(view.clone());
     }
-    let (width, height) = frame.size();
-    let size = engine_wgpu::Extent3d {
-      width,
-      height,
-      depth_or_array_layers: 1,
-    };
-    // SAFETY: the handle is of a shared texture of Direct3D 11 of this format and size, which lurq keeps open as long
-    // as its set; Direct3D 12 opens it as a resource of this device.
-    let texture = unsafe {
-      let hal = self.device.as_hal::<engine_wgpu::hal::api::Dx12>()?;
-      let mut resource: Option<ID3D12Resource> = None;
-      hal
-        .raw_device()
-        .OpenSharedHandle(HANDLE(frame.handle() as _), &mut resource)
-        .ok()?;
-      let raw = engine_wgpu::hal::dx12::Device::texture_from_raw(
-        resource?,
-        FORMAT,
-        engine_wgpu::TextureDimension::D2,
-        size,
-        1,
-        1,
-      );
-      drop(hal);
-      self.device.create_texture_from_hal::<engine_wgpu::hal::api::Dx12>(
-        raw,
-        &engine_wgpu::TextureDescriptor {
-          label: Some("lurq's shared texture"),
-          size,
-          mip_level_count: 1,
-          sample_count: 1,
-          dimension: engine_wgpu::TextureDimension::D2,
-          format: FORMAT,
-          usage: engine_wgpu::TextureUsages::RENDER_ATTACHMENT,
-          view_formats: &[],
-        },
-        engine_wgpu::TextureUses::UNINITIALIZED,
-      )
-    };
+    let texture = platform::texture(&self.device, frame)?;
     let view = texture.create_view(&Default::default());
     self.opened.insert((frame.set(), frame.index()), view.clone());
     Some(view)
   }
 
-  /// lurq's fence, opened by its handle on this device the first time.
-  fn fence_of(&mut self, frame: &SharedFrame) -> Option<ID3D12Fence> {
-    if let Some((handle, fence)) = &self.fence
-      && *handle == frame.fence()
-    {
-      return Some(fence.clone());
-    }
-    // SAFETY: the handle is of a shared fence, which lurq keeps open.
-    let fence = unsafe {
-      let hal = self.device.as_hal::<engine_wgpu::hal::api::Dx12>()?;
-      let mut fence: Option<ID3D12Fence> = None;
-      hal
-        .raw_device()
-        .OpenSharedHandle(HANDLE(frame.fence() as _), &mut fence)
-        .ok()?;
-      fence?
-    };
-    self.fence = Some((frame.fence(), fence.clone()));
-    Some(fence)
-  }
-
   /// Draws the rings at `time` into `frame`, and shows it once the queue has drawn it. Whether it was shown.
   fn draw(&mut self, frame: SharedFrame, time: f32) -> bool {
-    let (Some(view), Some(fence)) = (self.view_of(&frame), self.fence_of(&frame)) else {
+    let Some(view) = self.view_of(&frame) else {
       return false;
     };
     let (width, height) = frame.size();
@@ -301,17 +222,234 @@ impl Made {
       pass.draw(0..3, 0..1);
     }
     self.queue.submit([encoder.finish()]);
-    self.signalled += 1;
-    // SAFETY: the queue's own handle signals a fence of this device's.
-    let signalled = unsafe {
-      self
-        .queue
-        .as_hal::<engine_wgpu::hal::api::Dx12>()
-        .is_some_and(|queue| queue.as_raw().Signal(&fence, self.signalled).is_ok())
+    // The queue signals lurq's fence or event after the drawing, and lurq shows the frame once it is signalled.
+    let Some(value) = self.signal.after(&self.device, &self.queue, &frame) else {
+      return false;
     };
-    if signalled {
-      frame.present_at(self.signalled);
+    frame.present_at(value);
+    true
+  }
+}
+
+/// Windows: the textures are Direct3D 11's, shared by NT handles, which the engine's Direct3D 12 opens, and lurq's
+/// fence is signalled on the engine's queue.
+#[cfg(windows)]
+mod platform {
+  use lurq::images::{SharedFrame, SharedFrames};
+  use wgpu30 as engine_wgpu;
+  use windows::Win32::{
+    Foundation::HANDLE,
+    Graphics::Direct3D12::{ID3D12Fence, ID3D12Resource},
+  };
+
+  use super::FORMAT;
+
+  /// A device of wgpu 30 under Direct3D 12 on the card lurq draws on, once lurq says which.
+  pub fn device(frames: &SharedFrames) -> Option<(engine_wgpu::Device, engine_wgpu::Queue)> {
+    let card = frames.adapter()?;
+    let mut described = engine_wgpu::InstanceDescriptor::new_without_display_handle();
+    described.backends = engine_wgpu::Backends::DX12;
+    let instance = engine_wgpu::Instance::new(described);
+    pollster::block_on(instance.enumerate_adapters(engine_wgpu::Backends::DX12))
+      .into_iter()
+      .find_map(|adapter| {
+        let (device, queue) =
+          pollster::block_on(adapter.request_device(&engine_wgpu::DeviceDescriptor::default())).ok()?;
+        // SAFETY: the device's own handle is read.
+        let luid = unsafe { device.as_hal::<engine_wgpu::hal::api::Dx12>() }
+          .map(|hal| unsafe { hal.raw_device().GetAdapterLuid() })?;
+        ((luid.LowPart, luid.HighPart) == card).then_some((device, queue))
+      })
+  }
+
+  /// lurq's texture of `frame`, opened by its handle on `device`.
+  pub fn texture(device: &engine_wgpu::Device, frame: &SharedFrame) -> Option<engine_wgpu::Texture> {
+    let (width, height) = frame.size();
+    let size = engine_wgpu::Extent3d {
+      width,
+      height,
+      depth_or_array_layers: 1,
+    };
+    // SAFETY: the handle is of a shared texture of Direct3D 11 of this format and size, which lurq keeps open as
+    // long as its set; Direct3D 12 opens it as a resource of this device.
+    unsafe {
+      let hal = device.as_hal::<engine_wgpu::hal::api::Dx12>()?;
+      let mut resource: Option<ID3D12Resource> = None;
+      hal
+        .raw_device()
+        .OpenSharedHandle(HANDLE(frame.handle() as _), &mut resource)
+        .ok()?;
+      let raw = engine_wgpu::hal::dx12::Device::texture_from_raw(
+        resource?,
+        FORMAT,
+        engine_wgpu::TextureDimension::D2,
+        size,
+        1,
+        1,
+      );
+      drop(hal);
+      Some(device.create_texture_from_hal::<engine_wgpu::hal::api::Dx12>(
+        raw,
+        &engine_wgpu::TextureDescriptor {
+          label: Some("lurq's shared texture"),
+          size,
+          mip_level_count: 1,
+          sample_count: 1,
+          dimension: engine_wgpu::TextureDimension::D2,
+          format: FORMAT,
+          usage: engine_wgpu::TextureUsages::RENDER_ATTACHMENT,
+          view_formats: &[],
+        },
+        engine_wgpu::TextureUses::UNINITIALIZED,
+      ))
     }
-    signalled
+  }
+
+  /// lurq's fence, opened by its handle, and the value it was signalled with last.
+  #[derive(Default)]
+  pub struct Signal {
+    fence: Option<(isize, ID3D12Fence)>,
+    value: u64,
+  }
+
+  impl Signal {
+    /// Signals lurq's fence on `queue` after what was submitted to it, with the next value: that value.
+    pub fn after(
+      &mut self,
+      device: &engine_wgpu::Device,
+      queue: &engine_wgpu::Queue,
+      frame: &SharedFrame,
+    ) -> Option<u64> {
+      if self.fence.as_ref().is_none_or(|(handle, _)| *handle != frame.fence()) {
+        // SAFETY: the handle is of a shared fence, which lurq keeps open.
+        let fence = unsafe {
+          let hal = device.as_hal::<engine_wgpu::hal::api::Dx12>()?;
+          let mut fence: Option<ID3D12Fence> = None;
+          hal
+            .raw_device()
+            .OpenSharedHandle(HANDLE(frame.fence() as _), &mut fence)
+            .ok()?;
+          fence?
+        };
+        self.fence = Some((frame.fence(), fence));
+      }
+      let (_, fence) = self.fence.as_ref()?;
+      self.value += 1;
+      // SAFETY: the queue's own handle signals a fence of its device's.
+      unsafe {
+        queue
+          .as_hal::<engine_wgpu::hal::api::Dx12>()?
+          .as_raw()
+          .Signal(fence, self.value)
+          .ok()?;
+      }
+      Some(self.value)
+    }
+  }
+}
+
+/// macOS: the textures are `IOSurface`s of `CVPixelBuffer`s, of which the engine's Metal makes textures, and lurq's
+/// `MTLSharedEvent` is signalled by a command buffer of the engine's queue.
+#[cfg(target_os = "macos")]
+mod platform {
+  use lurq::images::{SharedFrame, SharedFrames};
+  use objc2_io_surface::IOSurfaceRef;
+  use objc2_metal::{
+    MTLCommandBuffer as _, MTLCommandQueue as _, MTLDevice as _, MTLPixelFormat, MTLTextureDescriptor, MTLTextureType,
+    MTLTextureUsage,
+  };
+  use wgpu30 as engine_wgpu;
+
+  use super::FORMAT;
+
+  /// A device of wgpu 30 under Metal: the system's own card, which lurq draws on too.
+  pub fn device(_frames: &SharedFrames) -> Option<(engine_wgpu::Device, engine_wgpu::Queue)> {
+    let mut described = engine_wgpu::InstanceDescriptor::new_without_display_handle();
+    described.backends = engine_wgpu::Backends::METAL;
+    let instance = engine_wgpu::Instance::new(described);
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    pollster::block_on(adapter.request_device(&engine_wgpu::DeviceDescriptor::default())).ok()
+  }
+
+  /// lurq's buffer of `frame`, a texture of its surface made on `device`.
+  pub fn texture(device: &engine_wgpu::Device, frame: &SharedFrame) -> Option<engine_wgpu::Texture> {
+    let (width, height) = frame.size();
+    // SAFETY: the surface is the buffer's, of one plane of BGRA this large, held by lurq as long as its set; Metal
+    // makes a texture of it on the engine's own device, and wgpu takes that texture as it is.
+    unsafe {
+      let hal = device.as_hal::<engine_wgpu::hal::api::Metal>()?;
+      let described = MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
+        MTLPixelFormat::BGRA8Unorm,
+        width as usize,
+        height as usize,
+        false,
+      );
+      described.setUsage(MTLTextureUsage::RenderTarget | MTLTextureUsage::ShaderRead);
+      let surface = &*frame.io_surface().cast::<IOSurfaceRef>();
+      let raw = hal
+        .raw_device()
+        .newTextureWithDescriptor_iosurface_plane(&described, surface, 0)?;
+      let raw = engine_wgpu::hal::metal::Device::texture_from_raw(
+        raw,
+        FORMAT,
+        MTLTextureType::Type2D,
+        1,
+        1,
+        engine_wgpu::hal::CopyExtent {
+          width,
+          height,
+          depth: 1,
+        },
+        None,
+      );
+      drop(hal);
+      let size = engine_wgpu::Extent3d {
+        width,
+        height,
+        depth_or_array_layers: 1,
+      };
+      Some(device.create_texture_from_hal::<engine_wgpu::hal::api::Metal>(
+        raw,
+        &engine_wgpu::TextureDescriptor {
+          label: Some("lurq's shared buffer"),
+          size,
+          mip_level_count: 1,
+          sample_count: 1,
+          dimension: engine_wgpu::TextureDimension::D2,
+          format: FORMAT,
+          usage: engine_wgpu::TextureUsages::RENDER_ATTACHMENT,
+          view_formats: &[],
+        },
+        engine_wgpu::TextureUses::UNINITIALIZED,
+      ))
+    }
+  }
+
+  /// The value lurq's event was signalled with last.
+  #[derive(Default)]
+  pub struct Signal {
+    value: u64,
+  }
+
+  impl Signal {
+    /// Signals lurq's event with the next value from a command buffer of `queue`'s, after what was submitted to
+    /// it: that value.
+    pub fn after(
+      &mut self,
+      _device: &engine_wgpu::Device,
+      queue: &engine_wgpu::Queue,
+      frame: &SharedFrame,
+    ) -> Option<u64> {
+      self.value += 1;
+      // SAFETY: the queue's own Metal queue makes a command buffer that signals the event, committed after what was
+      // submitted before it, which it follows.
+      unsafe {
+        let hal = queue.as_hal::<engine_wgpu::hal::api::Metal>()?;
+        let commands = hal.as_raw().commandBuffer()?;
+        commands.encodeSignalEvent_value(objc2::runtime::ProtocolObject::from_ref(frame.event()), self.value);
+        commands.commit();
+      }
+      Some(self.value)
+    }
   }
 }

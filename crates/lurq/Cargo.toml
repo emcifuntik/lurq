@@ -387,6 +387,14 @@ windows = { version = "0.62.2", features = [
 # An engine of another version of wgpu than lurq's, which draws into `images::SharedFrames` (`examples/shared_frames.rs`).
 wgpu30 = { package = "wgpu", version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"] }
 
+# The engine of `examples/shared_frames.rs` on macOS: wgpu 30 under Metal, which makes a texture of the
+# `IOSurface` lurq shares and signals its `MTLSharedEvent`.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+wgpu30 = { package = "wgpu", version = "30", default-features = false, features = ["std", "parking_lot", "metal", "wgsl"] }
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice", "MTLTexture", "MTLPixelFormat", "MTLEvent", "MTLResource", "MTLCommandQueue", "MTLCommandBuffer", "objc2-io-surface"] }
+objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "IOSurfaceRef"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphicsContext", "NSWindow"] }
+
 [[test]]
 name = "resources_tests"
 required-features = ["http"]
@@ -576,6 +584,3 @@ required-features = ["winit"]
 name = "native_macos_occluded_capture"
 harness = false
 required-features = ["winit", "wgpu", "screenshot"]
-
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphicsContext", "NSWindow"] }

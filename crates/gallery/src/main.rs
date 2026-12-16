@@ -24,7 +24,7 @@ mod narrow;
 mod pages;
 mod playground;
 mod scene;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod shared_demo;
 mod shell;
 #[cfg(not(target_arch = "wasm32"))]

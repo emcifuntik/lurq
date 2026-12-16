@@ -52,6 +52,14 @@ objc2 = "0.6"
 core-video-sys = { version = "0.1", default-features = false }
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice", "MTLEvent"] }
 
+# The engine of the GPU Viewport page on macOS, of another version of wgpu than lurq's: wgpu 30 under Metal, which
+# makes a texture of the `IOSurface` lurq shares and signals its `MTLSharedEvent` (`src/shared_demo.rs`).
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu30 = { package = "wgpu", version = "30", default-features = false, features = ["std", "parking_lot", "metal", "wgsl"] }
+pollster = "0.4"
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice", "MTLTexture", "MTLPixelFormat", "MTLEvent", "MTLResource", "MTLCommandQueue", "MTLCommandBuffer", "objc2-io-surface"] }
+objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "IOSurfaceRef"] }
+
 # The gallery as a page: `scripts/gallery-web.py`. What it asks the browser for is in `src/web.rs`.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # A page names lurq's features itself, as a browser app does: the desktop set, with WebGL2 for a browser without

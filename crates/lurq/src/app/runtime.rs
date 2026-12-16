@@ -4077,7 +4077,6 @@ impl Tree {
             clip: scaled_clip,
             opacity: quad.opacity,
           });
-          #[cfg(windows)]
           if let Some(native) = data.native() {
             native.drawn_in(quad.width * scale, quad.height * scale);
           }

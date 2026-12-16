@@ -1,4 +1,7 @@
-#[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+#[cfg(any(
+  all(windows, any(feature = "wgpu", feature = "dx12")),
+  all(any(target_os = "macos", target_os = "ios"), feature = "wgpu")
+))]
 use crate::images::SharedFrames;
 #[cfg(feature = "wgpu")]
 use crate::images::WgpuExternalImageSlot;
@@ -16,7 +19,7 @@ impl_into_node!(
   ///   (`lurq::wgpu`).
   /// - **With a renderer of its own, of any version of wgpu or of none** ([`shared`](Self::shared)): it shows the
   ///   frames of `SharedFrames`, textures lurq makes of the box's size and shares by their handles, which the
-  ///   renderer draws into on its own device, at its own pace, and shows. On Windows.
+  ///   renderer draws into on its own device, at its own pace, and shows. On Windows, macOS and iOS.
   ///
   /// lurq samples what is shown where the box is laid out, without a copy, under the box's radius, opacity, clips
   /// and transform.
@@ -44,8 +47,12 @@ impl GpuViewport {
 
   /// A viewport that shows the frames another renderer draws into `frames`: the frame shown last, stretched to its
   /// box. The textures given out are of the box's size in physical pixels, from the first frame of the window that
-  /// draws it on. Before a frame is shown nothing is drawn, and what is under the viewport shows through.
-  #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+  /// draws it on. Before a frame is shown nothing is drawn, and what is under the viewport shows through. On Windows,
+  /// macOS and iOS.
+  #[cfg(any(
+    all(windows, any(feature = "wgpu", feature = "dx12")),
+    all(any(target_os = "macos", target_os = "ios"), feature = "wgpu")
+  ))]
   pub fn shared(frames: &SharedFrames) -> Self {
     Self::showing(frames.image_data())
   }

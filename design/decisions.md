@@ -34,9 +34,13 @@ dropped). When a decision is replaced, the old entry stays and says what replace
      Vulkan, and by lurq's own `dx12` renderer, where a `GpuViewport` of a wgpu slot draws nothing.
   4. They are shown by `GpuViewport::shared(frames)`, beside `GpuViewport::new(slot)`: one box whose pixels the app
      draws, in two ways. The gallery's page of `GpuViewport` shows it, drawn by wgpu 30 next to lurq's 31.
-  5. Not on macOS and iOS yet: the same type is to make `IOSurface`s there, shown as `CvPixelBufferFrames` are,
-     once it can be looked at on a Mac. Not in a browser: two devices of WebGPU share no texture. Linux is not
-     supported.
+  5. On macOS and iOS (Ivan, the same day: "давай тепер мак через IOSurface") the same type makes a ring of
+     `CVPixelBuffer`s of `BGRA`, each an `IOSurface`, which the renderer opens as a `MTLTexture` of its own device
+     (`newTextureWithDescriptor:iosurface:plane:`, and wgpu of any version through its hal), and an
+     `MTLSharedEvent` the renderer's queue signals. They are shown as `CvPixelBufferFrames` are, which keep the
+     frame before until a frame shown with a value of the event is written. A buffer is given out again once no
+     frame, window or texture of lurq's holds it. Not in a browser: two devices of WebGPU share no texture. Linux is
+     not supported.
 - **Why.** A seam of handles holds whatever version each side is at, and an update on either side breaks nothing;
   lurq already reads such textures for videos (`CardFrames`), so only the making, the sizing and the giving back
   are new. Following an engine's wgpu instead would tie lurq to its pace and still break between its releases.
@@ -45,7 +49,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **State.** Built on `feat/wgpu-31-external-drawing` (2026-12-16), in [PR #395](https://github.com/ivanzaida/lurq/pull/395), not merged. Windows: an engine of wgpu 30 draws
   into lurq on wgpu 31 in `examples/shared_frames.rs` and on the gallery's GPU Viewport page, looked at under the
   `wgpu` renderer on Direct3D 12 and Vulkan and under the `dx12` one, resized; `shared_frames_tests` hold it under
-  Direct3D 12 and Vulkan. macOS is open.
+  Direct3D 12 and Vulkan. macOS and iOS (`IOSurface`) built the same day and checked to compile for both, with a
+  test of the buffers' giving out, showing and resizing; not run on a Mac yet.
 
 ### An open modal is the layer it was; a moving layer's clips reuse their buffers (issues #386, #387)
 
