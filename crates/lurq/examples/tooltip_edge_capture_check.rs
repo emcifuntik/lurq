@@ -93,6 +93,7 @@ fn main() {
     tooltip: bool,
     x: u32,
     word: &'static str,
+    room: bool,
   }
   struct Scene;
   impl Component for Scene {
@@ -101,7 +102,7 @@ fn main() {
       Self
     }
     fn render(&self, ctx: &mut Ctx) -> Element {
-      let Props { tooltip, x, word } = ctx.props::<Props>().clone();
+      let Props { tooltip, x, word, room } = ctx.props::<Props>().clone();
       let cut = BOX.with(|held| held.clone());
       let text = Text::styled(
         word,
@@ -114,6 +115,12 @@ fn main() {
       .nowrap()
       .text_overflow(TextOverflow::Elipsis)
       .ref_element(cut.clone());
+      // As an app's cut title has it: no wider than the row that gives way.
+      let text = if room {
+        text.max_width(lurq::node::dimension::Dimension::Pct(100.0))
+      } else {
+        text
+      };
       let row = Row::new()
         .flex_shrink(1.0)
         .min_width(0.0)
@@ -162,7 +169,7 @@ fn main() {
     .unwrap()
   });
 
-  let capture = |backend: &'static str, tooltip: bool, x: u32, word: &'static str| -> CapturedFrame {
+  let capture = |backend: &'static str, tooltip: bool, x: u32, word: &'static str, room: bool| -> CapturedFrame {
     let (sender, receiver) = mpsc::channel();
     let target = RenderCaptureTarget::Bytes(Arc::new(move |frame| {
       let _ = sender.send(frame);
@@ -185,7 +192,7 @@ fn main() {
     ))));
     tree.set_scale_factor(1.5);
     let mut app = App::new();
-    tree.mount_root::<Scene>(&mut app, Props { tooltip, x, word });
+    tree.mount_root::<Scene>(&mut app, Props { tooltip, x, word, room });
     assert!(tree.pass(&mut app, &surface).rendered, "{backend}: no frame");
     let mut last = receiver.recv_timeout(Duration::from_secs(15)).expect("capture");
     // What the first frame sets off (the tooltip's observers, a render again) is drawn in the frames after it: the
@@ -213,10 +220,16 @@ fn main() {
   // Each word's last glyph has its ink in the last pixel column of its box at some of the places along a pixel.
   let mut differ = 0;
   let mut reached = 0;
-  for word in ["Banana", "Buff", "Wavy", "Tiff"] {
+  for (word, room) in ["Banana", "Buff", "Wavy", "Tiff"]
+    .into_iter()
+    .flat_map(|word| [(word, false), (word, true)])
+  {
     for backend in ["wgpu", "dx12"] {
       for x in (0..10).step_by(3) {
-        let (bare, held) = (capture(backend, false, x, word), capture(backend, true, x, word));
+        let (bare, held) = (
+          capture(backend, false, x, word, room),
+          capture(backend, true, x, word, room),
+        );
         let bounds = BOX.with(|held| held.bounds());
         let end = (bounds.x + bounds.width) * 1.5;
         let inked = (0..bare.width)
@@ -238,7 +251,7 @@ fn main() {
           differ += 1;
           let columns: std::collections::BTreeSet<u32> = diffs.iter().map(|(x, _)| *x).collect();
           println!(
-            "{word} {backend} at x {}: {} pixels differ, in columns {columns:?}",
+            "{word} (room {room}) {backend} at x {}: {} pixels differ, in columns {columns:?}",
             x as f32 / 10.0,
             diffs.len()
           );

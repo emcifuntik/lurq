@@ -1143,13 +1143,17 @@ impl ColorPickerView {
       );
     if !self.disabled {
       let (picked, theme) = (self.model.kept.picked.clone(), self.theme().clone());
+      // The window it is built in: one no person sees picks nothing from the screen.
+      let window = super::theme::current_window();
       button = button.on_click(move |_| {
         let picked = picked.clone();
-        EyeDropper::new().theme(&theme).pick_then(move |answer| {
-          if let Ok(Some(color)) = answer {
-            picked.set(Some(color));
-          }
-        });
+        EyeDropper::new()
+          .theme(&theme)
+          .pick_over(window.as_ref(), move |answer| {
+            if let Ok(Some(color)) = answer {
+              picked.set(Some(color));
+            }
+          });
       });
     }
     if let Some(id) = self.sub_id("eyedropper") {
