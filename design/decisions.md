@@ -11,6 +11,39 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-16
 
+### The render leaves the UI thread first
+
+- **Question.** lurq does all of a frame on one thread, the UI thread: input, components, layout, text, quads, glyphs,
+  and the GPU's acquire, encode, submit and present. Small apps fit; what does a large one do, and which of the
+  models UI toolkits use (one UI thread with background work, a render or compositor thread, parallel phases of a
+  frame, the app's logic off the UI thread, a thread for each window, an interruptible rebuild) comes first?
+- **Measured (2026-12-16).** Orchester at its `origin/master` on lurq 0.83.0 (by path), release, `perf_profile`, wgpu,
+  the seed `long-chats`, on a 160 Hz screen (6.25 ms a frame), each scenario twice, the machine busy with other
+  builds (the proportions held between runs, the absolute times are high):
+  - Steady frames (scrolling two long chats, typing) take 3–5 ms at the median and 6–7 ms at p95, at the budget:
+    scrolling missed 2–15 vsyncs a run; input to present is 8.5–11 ms at p95. The UI thread is busy 13–28% of the
+    time: the frame's length is the limit, not the thread's throughput.
+  - Of a steady frame's time on the UI thread, the render on the CPU (acquire, encode, submit, present, uploads) is
+    35–40% (1.5–2 ms), layout about 30%, quads and glyphs 15–20%, rebuild and commit 10–15%; text shaping is small
+    while its caches hold. No phase dominates.
+  - First visits spike: one pass of 500 ms, 403 ms of it in `render_encode`, on the first open of the Orchestrator
+    screen and not on the second (likely wgpu creating pipelines; not confirmed); 301 ms in one `subtree_refresh` on
+    the first open of Tasks (14 ms warm).
+- **Decision (Ivan, 2026-12-16: "Так, записати", to taking the render thread first).** The first step is a render
+  thread, the model of Chromium's compositor thread, Flutter's raster thread and Android's RenderThread: the UI
+  thread builds the frame's render list and hands it over, and the render thread acquires, encodes, submits and
+  presents. Components, effects, layout and text stay on the UI thread; windows and their events stay where the
+  platform keeps them (the main thread on macOS and iOS); the web build stays on one thread, behind `cfg` in lurq's
+  own module.
+- **Not decided here** (each its own entry when taken): scrolling and transform and opacity animations driven on
+  the render thread; shaping text in parallel; laying out independent subtrees in parallel; an interruptible
+  rebuild, or warming, for the cold first visits; setting signals from any thread; QuickJS on a thread of its own.
+  How a window's resize gets its synchronous frame is part of the render thread's design.
+- **Why.** It takes the largest single share (1.5–2 ms) off every steady frame, which brings p95 under a 160 Hz
+  budget, and a long encode (a pipeline built the first time) no longer holds input. It is the best-trodden of the
+  models. Parallel phases gain little while a frame is 3–5 ms of many small phases.
+- **State.** Decided; its design is not written, the work not started.
+
 ### An open modal is the layer it was; a moving layer's clips reuse their buffers (issues #386, #387)
 
 - **Question.** Each pass that rebuilt a component copied every open modal whole twice and laid the copy out again,
