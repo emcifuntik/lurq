@@ -149,6 +149,18 @@ pub trait RenderEngine {
     false
   }
 
+  /// Whether a frame given to the engine now would be drawn at once. One that draws on a thread of its own is not
+  /// ready while it draws the frame before or waits for the display to take the next; the tree's pass is then put
+  /// off, and the engine wakes the window's loop once it is ready (the loop asks for the frame again).
+  fn ready_for_frame(&self) -> bool {
+    true
+  }
+
+  /// Waits, for at most `timeout`, until the window's swapchain can take a frame without waiting: the frame
+  /// presented last has gone to the display. The acquire of the next frame then waits no more. An engine that
+  /// cannot tell returns at once.
+  fn wait_for_frame_slot(&mut self, _timeout: std::time::Duration) {}
+
   #[cfg(feature = "perf_profile")]
   fn last_profile(&self) -> Option<RenderProfile> {
     None

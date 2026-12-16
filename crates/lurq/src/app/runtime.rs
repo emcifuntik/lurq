@@ -2395,6 +2395,16 @@ impl Tree {
     engine
   }
 
+  /// Whether the window's engine would draw a frame at once: one on the render thread is not ready while it draws
+  /// the frame before or waits for the display to take the next. The shell starts no pass and asks for no redraw
+  /// until it is; the engine wakes the loop then, and the inputs that came meanwhile go into that frame.
+  pub(crate) fn ready_for_frame(&self) -> bool {
+    self
+      .render_engine
+      .as_ref()
+      .is_none_or(|engine| engine.ready_for_frame())
+  }
+
   /// Waits until the frames handed to this window's engine are drawn, for at most `timeout`.
   #[cfg(test)]
   pub(crate) fn finish_render_frames(&mut self, timeout: Duration) -> bool {

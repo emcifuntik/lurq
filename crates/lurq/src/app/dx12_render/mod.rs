@@ -399,6 +399,18 @@ impl RenderEngine for Dx12RenderEngine {
     Some(Box::new(std::mem::replace(self, Self::new())))
   }
 
+  fn wait_for_frame_slot(&mut self, timeout: std::time::Duration) {
+    let Some(state) = &mut self.state else {
+      return;
+    };
+    if state.frame_slot_waited || state.device_lost || state.frame_latency_waitable.is_invalid() {
+      return;
+    }
+    let timeout = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+    // SAFETY: the swap chain's frame latency object, open while the state that holds it is.
+    state.frame_slot_waited = unsafe { WaitForSingleObject(state.frame_latency_waitable, timeout) } == WAIT_OBJECT_0;
+  }
+
   fn profile_backend(&self) -> &'static str {
     "dx12"
   }
@@ -617,6 +629,9 @@ struct Dx12State {
   command_queue: ID3D12CommandQueue,
   swapchain: IDXGISwapChain3,
   frame_latency_waitable: HANDLE,
+  /// The frame latency object was waited on ahead of the next frame ([`RenderEngine::wait_for_frame_slot`]): the
+  /// frame does not wait on it again. It counts what it signals, and a second wait would last a refresh more.
+  frame_slot_waited: bool,
   rtv_heap: CpuDescriptorHeap,
   srv_heap: CpuDescriptorHeap,
   sampler_heap: CpuDescriptorHeap,
@@ -2358,6 +2373,7 @@ impl Dx12State {
       canvas_retired: std::array::from_fn(|_| Vec::new()),
       swapchain,
       frame_latency_waitable,
+      frame_slot_waited: false,
       rtv_heap,
       srv_heap,
       sampler_heap,
@@ -4302,7 +4318,7 @@ impl Dx12State {
   }
 
   unsafe fn wait_for_frame_latency(&mut self) -> Result<()> {
-    if self.device_lost || self.frame_latency_waitable.is_invalid() {
+    if std::mem::take(&mut self.frame_slot_waited) || self.device_lost || self.frame_latency_waitable.is_invalid() {
       return Ok(());
     }
 

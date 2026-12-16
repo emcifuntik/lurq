@@ -44,6 +44,10 @@ struct Told {
   lose: bool,
   /// While set, a frame waits before it is drawn.
   hold: bool,
+  /// While set, the display does not take the next frame (`wait_for_frame_slot` waits).
+  hold_slot: bool,
+  /// How many times the render thread waited for the display to take the next frame.
+  slot_waits: usize,
 }
 
 #[derive(Clone, Default)]
@@ -112,9 +116,38 @@ impl RenderEngine for Engine {
     true
   }
 
+  fn wait_for_frame_slot(&mut self, _timeout: Duration) {
+    let (lock, changed) = &*self.shared.0;
+    let mut told = changed.wait_while(lock.lock().unwrap(), |told| told.hold_slot).unwrap();
+    told.slot_waits += 1;
+    drop(told);
+    changed.notify_all();
+  }
+
   fn lost(&self) -> bool {
     self.lost
   }
+}
+
+/// Waits until `done` holds of what the engines did, for at most five seconds.
+fn wait_until(shared: &Shared, done: impl Fn(&Told) -> bool) {
+  let (lock, changed) = &*shared.0;
+  let (told, _) = changed
+    .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(5), |told| !done(told))
+    .unwrap();
+  assert!(done(&told), "the render thread did not get there in time");
+}
+
+/// Counts the wakes of the window's loop.
+fn count_wakes(tree: &Tree) -> Arc<std::sync::atomic::AtomicUsize> {
+  let wakes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+  tree.window().attach_shell(Arc::new({
+    let wakes = wakes.clone();
+    move || {
+      wakes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+  }));
+  wakes
 }
 
 /// The tests share the app's one render thread, and a frame one of them holds holds the others': they run one at
@@ -323,4 +356,89 @@ fn turning_the_render_thread_on_moves_the_engine_there() {
     Some(("lurq-render".to_owned(), (300, 120)))
   );
   assert_eq!(shared.with(|told| told.made), 2);
+}
+
+#[test]
+fn a_frame_is_put_off_until_the_display_can_take_it() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  let wakes = count_wakes(&tree);
+  shared.with(|told| told.hold_slot = true);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  assert_eq!(shared.drawn(), 1);
+
+  // Presented, and the display has not taken it: a frame built now would wait for it.
+  tree.request_redraw();
+  assert!(!tree.ready_for_frame());
+  assert_eq!(wakes.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+  // The display takes it: the window is ready, and its loop is woken for the frame it put off.
+  shared.with(|told| told.hold_slot = false);
+  wait_until(&shared, |told| told.slot_waits == 1);
+  finish(&mut tree);
+  let woken = std::time::Instant::now();
+  while wakes.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+    assert!(woken.elapsed() < Duration::from_secs(5), "the loop was not woken");
+    std::thread::yield_now();
+  }
+  assert!(tree.ready_for_frame());
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  finish(&mut tree);
+  assert_eq!(shared.drawn(), 2);
+}
+
+#[test]
+fn a_window_that_put_no_frame_off_is_not_woken() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  let wakes = count_wakes(&tree);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  wait_until(&shared, |told| told.slot_waits == 1);
+  // The window's side is told just after the engine waited.
+  let ready = std::time::Instant::now();
+  while !tree.ready_for_frame() {
+    assert!(
+      ready.elapsed() < Duration::from_secs(5),
+      "the window did not become ready"
+    );
+    std::thread::yield_now();
+  }
+  assert_eq!(wakes.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[test]
+fn the_first_frame_of_a_size_is_not_put_off() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  shared.with(|told| told.hold_slot = true);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  assert!(!tree.ready_for_frame());
+  tree.resize(320, 140);
+  assert!(
+    tree.ready_for_frame(),
+    "Windows stretches the last frame until one of the new size comes"
+  );
+  shared.with(|told| told.hold_slot = false);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  finish(&mut tree);
+  assert_eq!(shared.with(|told| told.drawn.last().unwrap().1), (320, 140));
+}
+
+#[test]
+fn a_frame_that_was_not_presented_does_not_wait_for_the_display() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  wait_until(&shared, |told| told.slot_waits == 1);
+  shared.with(|told| told.fail = 1);
+  tree.request_redraw();
+  let _ = tree.pass(&mut app, &Surface);
+  finish(&mut tree);
+  // Nothing was presented for the display to take.
+  assert!(tree.ready_for_frame());
+  assert_eq!(shared.with(|told| told.slot_waits), 1);
 }

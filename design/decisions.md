@@ -76,8 +76,23 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   while scrolling, where it was well under a millisecond on the UI thread). Part of the UI thread's figure is not
   measured: an input that came while the UI thread waited for an image waited in the system's queue, before the
   shell received it.
-- **State.** In work on `feat/render-thread`: the render thread, the profiler's part and their tests are built;
-  frames are not yet started when the swapchain can take them, so input waits longer than on the UI thread.
+- **A frame starts when the swapchain can take it (Ivan, 2026-12-16: "Так, у цій гілці").** The regression above
+  is fixed on the same branch, before anything ships, the way Chromium's BeginFrame and Flutter's vsync-driven
+  frames do it:
+  - After a window's frame is presented, the render thread waits until its swapchain can take the next one: on
+    the same DXGI frame latency object the engine waited on before its acquire, now ahead of it
+    (`RenderEngine::wait_for_frame_slot`); the acquire of the next frame then waits no more. It waits only when it
+    has no job in its queue, so another window's frame or a resize is not held behind it for longer than one
+    refresh, and for at most 50 ms.
+  - Until then the window is not ready (`RenderEngine::ready_for_frame`): the shell neither starts a pass nor asks
+    for a redraw, and the inputs that come meanwhile are dispatched and go into the next frame. The render thread
+    wakes the loop once the window is ready, if a frame was put off.
+  - A pass after a resize is not put off: the first frame of a size goes at once, as before.
+  - First measure (2026-12-16, four runs of each, on a machine a game held at 60% of the GPU, so only a sign): the
+    render thread's acquire no longer waits (0.02 ms at the median while scrolling, where it was 5.2), and input to
+    present at the median was 7.2 ms scrolling and 4.8 typing on the render thread, 6.8 and 5.9 on the UI thread.
+- **State.** In work on `feat/render-thread`: the render thread, the profiler's part, frames started when the
+  swapchain can take them, and their tests are built; the A/B is to be run again on a quiet machine.
 
 ### An open modal is the layer it was; a moving layer's clips reuse their buffers (issues #386, #387)
 

@@ -14,8 +14,12 @@
 //!
 //! - A frame is a copy of the render list: the UI thread builds the next one while the render thread draws this. The
 //!   glyph atlas in it is a snapshot (`Arc` pixels).
-//! - At most one frame of a window is drawn at a time: the next one is handed over once the one before is drawn, which
-//!   paces the UI thread to the display when presenting waits for it.
+//! - At most one frame of a window is drawn at a time, and the next one starts when the window's swapchain can take it.
+//!   Once a frame is presented the render thread waits for the display to take it
+//!   ([`RenderEngine::wait_for_frame_slot`]), and until then the window is not ready
+//!   ([`RenderEngine::ready_for_frame`]): the shell starts no pass, and the inputs that come meanwhile go into the next
+//!   frame, which is built when it can be shown at once. The render thread wakes the window's loop when it is ready. A
+//!   frame built before, and drawn when the display takes it, would show inputs a refresh old.
 //! - The first frame after a resize is drawn before the tree goes on (for at most [`SYNC_TIMEOUT`]): during a live
 //!   resize Windows stretches the last frame it got until one of the new size is presented.
 //! - Canvases are drawn by the app on the UI thread and read by the engine as it draws: a tree that has canvases waits
@@ -47,6 +51,10 @@ pub(crate) const SYNC_TIMEOUT: Duration = Duration::from_millis(250);
 
 /// How long taking the surface away, or letting an engine go, waits for the render thread.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// How long the render thread waits for a window's swapchain to take the next frame: a refresh of a slow display,
+/// with room. A window that cannot be seen may not be taken frames from at all.
+const SLOT_TIMEOUT: Duration = Duration::from_millis(50);
 
 type SendEngine = Box<dyn RenderEngine + Send>;
 
@@ -105,6 +113,10 @@ struct State {
   wants_redraw: bool,
   /// A frame failed or the engine wants another, since a frame was last handed over.
   pending: bool,
+  /// The last frame was presented, and the render thread has not yet waited for the swapchain to take the next.
+  awaiting_slot: bool,
+  /// The tree put a frame off for the window was not ready: the loop is woken when it is.
+  deferred: bool,
   lost: bool,
   /// The render thread panicked with this.
   failed: Option<String>,
@@ -168,11 +180,32 @@ fn send(job: Job) {
 }
 
 /// The render thread's loop: the engines of every window, each told its jobs in the order they were sent.
+///
+/// The windows whose frame was presented wait for their swapchain to take the next one when no job is left: a job
+/// that comes meanwhile waits at most for the display's next refresh.
 fn run(receiver: mpsc::Receiver<Job>) {
   let mut engines: HashMap<u64, Drawn> = HashMap::new();
   let windows: Arc<Mutex<Vec<std::sync::Weak<Window>>>> = Arc::default();
+  let mut awaiting: Vec<u64> = Vec::new();
   let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-    while let Ok(job) = receiver.recv() {
+    loop {
+      let job = match receiver.try_recv() {
+        Ok(job) => job,
+        Err(mpsc::TryRecvError::Disconnected) => break,
+        Err(mpsc::TryRecvError::Empty) => {
+          if !awaiting.is_empty() {
+            let id = awaiting.remove(0);
+            if let Some(drawn) = engines.get_mut(&id) {
+              wait_for_slot(drawn);
+            }
+            continue;
+          }
+          match receiver.recv() {
+            Ok(job) => job,
+            Err(_) => break,
+          }
+        }
+      };
       match job {
         Job::Add { id, engine, window } => {
           windows.lock().unwrap().push(Arc::downgrade(&window));
@@ -188,6 +221,7 @@ fn run(receiver: mpsc::Receiver<Job>) {
         }
         Job::Remove(id) => {
           // Dropped here: a wgpu engine's extensions are shut down on the thread that drew with them.
+          awaiting.retain(|awaited| *awaited != id);
           if let Some(Drawn { engine, window, .. }) = engines.remove(&id) {
             drop(engine);
             window.lock().removed = true;
@@ -212,8 +246,11 @@ fn run(receiver: mpsc::Receiver<Job>) {
           }
         }
         Job::Frame(id, frame) => {
-          if let Some(drawn) = engines.get_mut(&id) {
-            draw(drawn, *frame);
+          if let Some(drawn) = engines.get_mut(&id)
+            && draw(drawn, *frame)
+            && !awaiting.contains(&id)
+          {
+            awaiting.push(id);
           }
         }
         Job::Release(id) => {
@@ -251,7 +288,9 @@ struct Drawn {
   profile: Option<crate::app::profiler::ProfileContext>,
 }
 
-fn draw(drawn: &mut Drawn, frame: Frame) {
+/// Draws a window's frame; returns whether it was presented, and the window now waits for its swapchain to take
+/// the next.
+fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
   let Drawn { engine, window, .. } = drawn;
   #[cfg(feature = "perf_profile")]
   let scope = drawn.profile.as_ref().map(|context| context.begin_render());
@@ -289,6 +328,11 @@ fn draw(drawn: &mut Drawn, frame: Frame) {
       state.profile = profile;
       state.layers = layers;
     }
+    state.awaiting_slot = rendered;
+    if !rendered {
+      // Woken below: a frame put off is asked for again now.
+      state.deferred = false;
+    }
     let wake = !rendered || wants_redraw || lost;
     state.pending |= wake;
     wake
@@ -296,6 +340,22 @@ fn draw(drawn: &mut Drawn, frame: Frame) {
   window.changed.notify_all();
   if wake {
     (window.waker)();
+  }
+  rendered
+}
+
+/// Waits until the window's swapchain can take its next frame, then tells its tree it is ready, waking its loop if
+/// it put a frame off.
+fn wait_for_slot(drawn: &mut Drawn) {
+  drawn.engine.wait_for_frame_slot(SLOT_TIMEOUT);
+  let wake = {
+    let mut state = drawn.window.lock();
+    state.awaiting_slot = false;
+    std::mem::take(&mut state.deferred)
+  };
+  drawn.window.changed.notify_all();
+  if wake {
+    (drawn.window.waker)();
   }
 }
 
@@ -479,6 +539,23 @@ impl RenderEngine for ThreadedEngine {
 
   fn draws_later(&self) -> bool {
     true
+  }
+
+  fn ready_for_frame(&self) -> bool {
+    // The first frame of a size goes at once: Windows stretches the last one until it is presented.
+    if self.sync_next {
+      return true;
+    }
+    let mut state = self.window.lock();
+    // The pass hears of the render thread's panic as it hands its frame over.
+    if state.failed.is_some() {
+      return true;
+    }
+    let ready = state.drawn == state.given && !state.awaiting_slot;
+    if !ready {
+      state.deferred = true;
+    }
+    ready
   }
 
   fn finish_frames(&mut self, timeout: Duration) -> bool {

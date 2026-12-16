@@ -852,7 +852,8 @@ impl ManagedWindow {
   }
 
   fn check_redraw(&mut self) {
-    if self.tree.needs_redraw() {
+    // A window whose render thread is not ready yet is asked for its frame when it is: see `present_now`.
+    if self.tree.needs_redraw() && self.tree.ready_for_frame() {
       self.request_redraw();
     }
     if let Some(window) = &self.window {
@@ -874,6 +875,12 @@ impl ManagedWindow {
   }
 
   fn present_now(&mut self, app: &mut App, request_followup_redraw: bool) -> bool {
+    self.present(app, request_followup_redraw, true)
+  }
+
+  /// Runs a pass and presents its frame. `may_put_off`: the pass waits until the window's render thread is ready
+  /// for the frame (see below); an input of an MCP call has a pass of its own at once.
+  fn present(&mut self, app: &mut App, request_followup_redraw: bool, may_put_off: bool) -> bool {
     if let Some(w) = &self.window {
       let started_at = Instant::now();
       let setup_started_at = Instant::now();
@@ -917,6 +924,13 @@ impl ManagedWindow {
         if let Some(status_bar_tap) = &mut self.status_bar_tap {
           status_bar_tap.set_height(f64::from(safe_area.top));
         }
+      }
+      // The render thread still draws the frame before, or waits for the display to take the next: the pass is
+      // put off until it can be shown at once, and the inputs that come meanwhile go into it. The render thread
+      // wakes the loop then, which asks for the frame again.
+      if may_put_off && !self.tree.ready_for_frame() {
+        self.frames.settle();
+        return false;
       }
       self.frames.settle();
       #[cfg(feature = "perf_profile")]
@@ -1744,7 +1758,8 @@ impl ManagedSecondaryWindow {
   }
 
   fn check_redraw(&mut self, tree: &Tree) {
-    if tree.needs_redraw() {
+    // See the main window's `check_redraw`.
+    if tree.needs_redraw() && tree.ready_for_frame() {
       self.request_redraw();
     }
     if let Some(window) = &self.window {
@@ -1761,6 +1776,11 @@ impl ManagedSecondaryWindow {
   }
 
   fn present_now(&mut self, app: &mut App, tree: &mut Tree) -> bool {
+    self.present(app, tree, true)
+  }
+
+  /// See the main window's `present`.
+  fn present(&mut self, app: &mut App, tree: &mut Tree, may_put_off: bool) -> bool {
     if let Some(w) = &self.window {
       let size = surface_size(w);
       tree.set_scale_factor(w.scale_factor() as f32);
@@ -1778,6 +1798,11 @@ impl ManagedSecondaryWindow {
           left,
           keyboard: 0.0,
         });
+      }
+      // See the main window's `present_now`.
+      if may_put_off && !tree.ready_for_frame() {
+        self.frames.settle();
+        return false;
       }
       self.frames.settle();
       let started = Instant::now();
@@ -2285,7 +2310,7 @@ impl WinitHandler {
   fn present_mcp_input(&mut self, event_loop: &ActiveEventLoop) {
     if self.main.tree.take_mcp_input_present()
       && self.main.tree.needs_redraw()
-      && self.main.present_now(&mut self.app, false)
+      && self.main.present(&mut self.app, false, false)
     {
       self.main.apply_window_commands(event_loop);
     }
@@ -2296,7 +2321,7 @@ impl WinitHandler {
       };
       let tree = secondary.tree_mut();
       if tree.take_mcp_input_present() && tree.needs_redraw() {
-        self.secondaries[position].present_now(&mut self.app, tree);
+        self.secondaries[position].present(&mut self.app, tree, false);
       }
     }
   }
@@ -2711,8 +2736,9 @@ impl ApplicationHandler for WinitHandler {
         .is_some_and(|secondary| secondary.tree().has_continuous_redraw_video())
     });
     // A video's frames wake the loop as they come: it waits for them, and turns again at once only for a frame or
-    // a redraw that is still to be presented.
-    let main_has_continuous_video = self.main.video_to_present(now);
+    // a redraw that is still to be presented, and that the window's render thread is ready for (it wakes the loop
+    // when it is).
+    let main_has_continuous_video = self.main.video_to_present(now) && self.main.tree.ready_for_frame();
     let has_continuous_video = main_has_continuous_video || secondary_has_continuous_video;
     let redraw_pending =
       self.main.frames.pending() || self.secondaries.iter().any(|secondary| secondary.frames.pending());
