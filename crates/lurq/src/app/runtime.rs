@@ -87,6 +87,8 @@ mod ime;
 #[cfg(all(test, feature = "screenshot", feature = "raster"))]
 mod lost_engine_tests;
 mod navigation;
+#[cfg(all(test, feature = "screenshot", feature = "raster"))]
+mod transparent_window_tests;
 pub use ime::{AutofillPeer, KeyboardTraits, TextInputGeometry, TextInputSnapshot};
 #[cfg(test)]
 mod direction_tests;
@@ -203,14 +205,28 @@ const PASS_BREAKDOWN_THRESHOLD: Duration = Duration::from_millis(45);
 const TRANSPARENT_COLOR: Color = Color::new(0, 0, 0, 0);
 
 /// The frame clear colour: the app root's background, with palette roles
+/// resolved through the theme ([`root_page_color`]). Root rect edges are
+/// anti-aliased against this colour, so clearing a dark app to white could
+/// show a light seam at the window edge.
+///
+/// A transparent window is cleared to nothing whatever its root is: the root's
+/// own rect paints its background, with its corners and its alpha, and what is
+/// under the window shows around and through it.
+fn root_clear_color(root: Option<&Node>, app: &App, transparent: bool) -> Color {
+  if transparent {
+    TRANSPARENT_COLOR
+  } else {
+    root_page_color(root, app)
+  }
+}
+
+/// The colour of the app's page: the root's background, with palette roles
 /// resolved through the theme. The synthetic overlay host that wraps the root
 /// while modals or overlays are mounted is skipped. A root without a
-/// resolvable background is cleared to the theme's `Background`: white in the
-/// light palette, so an app that paints no background of its own is dark when
-/// the theme is, under text that takes the theme's foreground. Root rect edges
-/// are anti-aliased against this colour, so clearing a dark app to white could
-/// show a light seam at the window edge.
-fn root_clear_color(root: Option<&Node>, app: &App) -> Color {
+/// resolvable background is the theme's `Background`: white in the light
+/// palette, so an app that paints no background of its own is dark when the
+/// theme is, under text that takes the theme's foreground.
+fn root_page_color(root: Option<&Node>, app: &App) -> Color {
   let base = match root {
     Some(host) if host.has_synthetic_role(SyntheticNodeRole::OverlayHost) => host.children.first(),
     root => root,
@@ -1202,8 +1218,11 @@ pub(crate) struct SecondaryWindow {
   height: u32,
   /// Whether the OS window is created with native decorations.
   decorations: bool,
-  /// Whether the OS window is kept over the other windows of the desktop.
-  always_on_top: bool,
+  /// The OS window's ways with the desktop: transparent, hidden, kept on top, off the taskbar, never activated,
+  /// let the mouse through.
+  traits: crate::app::window::traits::WindowTraits,
+  /// Where the OS window is put, in physical pixels of the desktop; where the system puts it, without.
+  position: Option<(i32, i32)>,
   tree: Tree,
   open: bool,
   metadata: SecondaryWindowMetadata,
@@ -1237,7 +1256,8 @@ impl SecondaryWindow {
       width,
       height,
       decorations: true,
-      always_on_top: false,
+      traits: Default::default(),
+      position: None,
       tree,
       open: true,
       metadata: SecondaryWindowMetadata::default(),
@@ -1264,8 +1284,14 @@ impl SecondaryWindow {
     self
   }
 
-  fn with_always_on_top(mut self, always_on_top: bool) -> Self {
-    self.always_on_top = always_on_top;
+  fn with_traits(mut self, traits: crate::app::window::traits::WindowTraits) -> Self {
+    self.traits = traits;
+    self.tree.window().set_transparent(traits.transparent);
+    self
+  }
+
+  fn with_position(mut self, position: Option<(i32, i32)>) -> Self {
+    self.position = position;
     self
   }
 
@@ -1313,8 +1339,13 @@ impl SecondaryWindow {
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
-  pub(crate) fn always_on_top(&self) -> bool {
-    self.always_on_top
+  pub(crate) fn traits(&self) -> crate::app::window::traits::WindowTraits {
+    self.traits
+  }
+
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  pub(crate) fn position(&self) -> Option<(i32, i32)> {
+    self.position
   }
 
   pub(crate) fn tree(&self) -> &Tree {
@@ -1661,6 +1692,17 @@ impl Tree {
     }
     self.needs_redraw = true;
     self.pending_pass_reasons.layout_dirty = true;
+  }
+
+  /// Whether the frame is cleared to nothing: the window is transparent, and its engine presents with alpha, or
+  /// has not made its surface yet (an engine that cannot is told by its first frame, and the window is drawn
+  /// again on its page). Without an engine, a headless tree, as the window is.
+  pub(crate) fn clears_transparent(&self) -> bool {
+    self.window.transparent()
+      && self
+        .render_engine
+        .as_ref()
+        .is_none_or(|engine| engine.presents_alpha() != Some(false))
   }
 
   /// The reactive window handle for this tree's window. The shell pushes
@@ -2532,6 +2574,8 @@ impl Tree {
     }
     window.tree.profiling.set_open(false);
     window.tree.release_window_surface();
+    // The window's handles name nothing once it is closed (`WindowHandle::raw_window_handle`).
+    window.tree.window().set_parent(None);
 
     #[cfg(feature = "devtools")]
     if self
@@ -2568,7 +2612,8 @@ impl Tree {
       self.push_secondary_window(
         SecondaryWindow::new(request.title, request.width, request.height, tree)
           .with_decorations(request.decorations)
-          .with_always_on_top(request.always_on_top)
+          .with_traits(request.traits)
+          .with_position(request.position)
           .with_name(request.name),
       );
       changed = true;
@@ -3485,7 +3530,7 @@ impl Tree {
       && self.render_engine.is_some()
       && let (Ok(window), Ok(display)) = (surface.window_handle(), surface.display_handle())
     {
-      let clear_color = root_clear_color(self.root.as_ref(), app);
+      let clear_color = root_clear_color(self.root.as_ref(), app, self.clears_transparent());
       self.try_render_cached_render_list(app, clear_color, window, display, report.reasons)
     } else {
       None
@@ -3595,7 +3640,7 @@ impl Tree {
     if self.render_engine.is_none() {
       return report;
     }
-    let clear_color = root_clear_color(self.root.as_ref(), app);
+    let clear_color = root_clear_color(self.root.as_ref(), app, self.clears_transparent());
 
     // A surface without handles (`pass_headless`) gets layout only.
     let (Ok(window), Ok(display)) = (surface.window_handle(), surface.display_handle()) else {
@@ -3744,8 +3789,21 @@ impl Tree {
     // Who is told that their glass turned, once the frame's commands are made.
     let mut glass_looks: Vec<(crate::layout::glass::GlassLookHandler, bool)> = Vec::new();
     let (glass_now, glass_frame) = (self.now(), self.frame_count);
-    // The window's own page says whether the app is a dark one: an app may paint a dark page over a light theme.
-    let dark_appearance = crate::layout::glass_tone::dark_page(clear_color);
+    // The window's own page says whether the app is a dark one: an app may paint a dark page over a light theme. A
+    // transparent window is cleared to nothing, and its page is its root's background or the theme's.
+    let page = if clear_color.a() == 0 {
+      root_page_color(self.root.as_ref(), app)
+    } else {
+      clear_color
+    };
+    let dark_appearance = crate::layout::glass_tone::dark_page(page);
+    // What a glass reads under it before anything is painted: the clear colour as the window shows it. An opaque
+    // surface shows a clear without alpha in its colour; a transparent window's nothing is the desktop, not known.
+    let shown_clear = if clear_color.a() == 0 && !self.clears_transparent() {
+      Color::new(clear_color.r(), clear_color.g(), clear_color.b(), 255)
+    } else {
+      clear_color
+    };
 
     for (order, quad) in quads.iter().enumerate() {
       let scaled_clip = if quad.clip.active {
@@ -4247,7 +4305,7 @@ impl Tree {
           let mut tone = |backdrop: &crate::layout::backdrop::BackdropCmd, glass: &crate::layout::glass::GlassCmd| {
             let lightness = match surface.glass.follows {
               crate::layout::glass::GlassFollows::Backdrop => crate::layout::glass_tone::lightness_behind(
-                clear_color,
+                shown_clear,
                 &rects,
                 #[cfg(feature = "raster")]
                 &images,
@@ -4487,10 +4545,12 @@ impl Tree {
     #[cfg(feature = "perf_profile")]
     let _render_phase = self.profiling.context.phase(crate::app::profiler::Phase::Render);
     let scale_factor = self.scale_factor();
+    let transparent = self.window.transparent();
     let Some(render_engine) = &mut self.render_engine else {
       return report;
     };
     render_engine.set_scale_factor(scale_factor);
+    render_engine.set_transparent(transparent);
     #[cfg(feature = "canvas")]
     {
       let _canvas_start = profile_scope!();
@@ -4516,6 +4576,10 @@ impl Tree {
     if !rendered {
       self.needs_redraw = true;
       return report;
+    }
+    // A transparent window whose engine found it cannot present with alpha is drawn again, on its page.
+    if list.clear_color.a() == 0 && self.window.transparent() && render_engine.presents_alpha() == Some(false) {
+      self.needs_redraw = true;
     }
     // When the backend's present call returned: the CPU side of the present, which is all wgpu and DXGI's Present
     // report. A frame the render thread draws is presented later, and its sample waits for it.
@@ -7885,11 +7949,13 @@ impl Tree {
     let gpu_wall_start = Instant::now();
     let _gpu_start = profile_scope!();
     let scale_factor = self.scale_factor();
+    let transparent = self.window.transparent();
     let Some(render_engine) = &mut self.render_engine else {
       self.cached_render_list = Some(cached);
       return Some(false);
     };
     render_engine.set_scale_factor(scale_factor);
+    render_engine.set_transparent(transparent);
     #[cfg(feature = "perf_profile")]
     let _render_phase = self.profiling.context.phase(crate::app::profiler::Phase::Render);
     #[cfg(feature = "canvas")]
@@ -7923,6 +7989,10 @@ impl Tree {
     if !rendered {
       self.cached_render_list = Some(cached);
       return Some(false);
+    }
+    // As in a full pass: a transparent window drawn by an engine without alpha is drawn again, on its page.
+    if cached.list.clear_color.a() == 0 && self.window.transparent() && render_engine.presents_alpha() == Some(false) {
+      self.needs_redraw = true;
     }
     #[cfg(feature = "perf_profile")]
     if render_engine.draws_later() {

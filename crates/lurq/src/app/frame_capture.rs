@@ -40,9 +40,30 @@ pub(crate) fn capture_rows_to_rgba(
   pixels
 }
 
+/// A transparent window's pixels as straight alpha. Its frame holds premultiplied colour (what is drawn over a
+/// clear of nothing with alpha blending is): its half-clear pixels are darker until they are divided by their
+/// alpha.
+fn unpremultiply(pixels: &mut [u8]) {
+  for pixel in pixels.chunks_exact_mut(4) {
+    let alpha = pixel[3];
+    if alpha == 0 || alpha == 255 {
+      continue;
+    }
+    for channel in &mut pixel[..3] {
+      *channel = ((u32::from(*channel) * 255 + u32::from(alpha) / 2) / u32::from(alpha)).min(255) as u8;
+    }
+  }
+}
+
 /// Apply the window rounded-corner clip and deliver the captured pixels to
 /// the capture's target: saved as a PNG file, or handed to a bytes callback.
-pub(crate) fn finish_capture(mut pixels: Vec<u8>, capture: &RenderFrameCapture) {
+///
+/// `premultiplied` says the pixels are a transparent window's, whose colour is premultiplied by its alpha: they are
+/// made straight, as a PNG and a `CapturedFrame` hold them.
+pub(crate) fn finish_capture(mut pixels: Vec<u8>, capture: &RenderFrameCapture, premultiplied: bool) {
+  if premultiplied {
+    unpremultiply(&mut pixels);
+  }
   apply_capture_window_clip(&mut pixels, capture);
 
   match &capture.target {
@@ -175,6 +196,14 @@ fn capture_point_in_corner(x: f32, y: f32, center_x: f32, center_y: f32, radius:
 
 #[cfg(test)]
 mod tests {
+  #[test]
+  fn a_transparent_windows_pixels_are_made_straight() {
+    // Blue at alpha 192 over nothing, premultiplied; a pixel of nothing; an opaque one.
+    let mut pixels = vec![28, 75, 177, 192, 0, 0, 0, 0, 10, 20, 30, 255];
+    super::unpremultiply(&mut pixels);
+    assert_eq!(pixels, [37, 100, 235, 192, 0, 0, 0, 0, 10, 20, 30, 255]);
+  }
+
   use super::*;
   use crate::app::render_engine::RenderFrameCaptureWindowClip;
 

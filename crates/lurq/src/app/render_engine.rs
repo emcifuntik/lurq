@@ -80,6 +80,20 @@ pub trait RenderEngine {
   /// The window's physical pixels to one logical pixel (1.5 at a scale of 150%), told by the tree before each
   /// frame.
   fn set_scale_factor(&mut self, _scale_factor: f32) {}
+  /// Whether what the frame leaves undrawn shows what is under the window: the window was made transparent. The
+  /// engine presents with alpha, premultiplied, where the platform lets it; the frame's clear colour is nothing.
+  /// Told by the tree before each frame; it is the same for the life of
+  /// the window, and an engine reads it as it makes its surface.
+  fn set_transparent(&mut self, _transparent: bool) {}
+  /// Whether the window's frames are presented with their alpha: `Some(true)` for a surface that takes it,
+  /// `Some(false)` for an opaque one (the window is not transparent, the platform or the backend gives no surface
+  /// with alpha, or the composition could not be made), and `None` until the surface is made. It may be asked
+  /// before the engine is told the window is transparent. The tree clears a transparent window's frame to nothing only
+  /// while it is not `Some(false)`, and to the window's page otherwise, which an opaque surface shows. An engine that
+  /// does not say is taken to present no alpha.
+  fn presents_alpha(&self) -> Option<bool> {
+    Some(false)
+  }
   /// The engine draws a window of lurq's own tooling (DevTools), not one of the app's: it runs none of the app's
   /// additions to its frames (a `WgpuFrameExtension`). Told once, as the tree is given the engine.
   fn draws_tooling(&mut self) {}

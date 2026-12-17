@@ -105,6 +105,7 @@ enum Job {
   Remove(u64),
   Resize(u64, u32, u32),
   Scale(u64, f32),
+  Transparent(u64, bool),
   #[cfg(feature = "perf_profile")]
   Profile(u64, crate::app::profiler::ProfileContext),
   Frame(u64, Box<Frame>),
@@ -126,6 +127,8 @@ struct State {
   last_rendered: bool,
   /// The engine's `wants_redraw` after its last frame.
   wants_redraw: bool,
+  /// The engine's `presents_alpha` after its last frame: `None` until it has made its surface.
+  presents_alpha: Option<bool>,
   /// A frame failed or the engine wants another, since a frame was last handed over.
   pending: bool,
   /// The last frame was presented, and the render thread has not yet waited for the swapchain to take the next.
@@ -262,6 +265,7 @@ fn run(receiver: mpsc::Receiver<Job>, #[cfg(windows)] interrupt: &Interrupt) {
             Drawn {
               engine,
               window,
+              transparent: false,
               #[cfg(feature = "perf_profile")]
               profile: None,
             },
@@ -284,6 +288,12 @@ fn run(receiver: mpsc::Receiver<Job>, #[cfg(windows)] interrupt: &Interrupt) {
         Job::Scale(id, scale) => {
           if let Some(drawn) = engines.get_mut(&id) {
             drawn.engine.set_scale_factor(scale);
+          }
+        }
+        Job::Transparent(id, transparent) => {
+          if let Some(drawn) = engines.get_mut(&id) {
+            drawn.engine.set_transparent(transparent);
+            drawn.transparent = transparent;
           }
         }
         #[cfg(feature = "perf_profile")]
@@ -337,6 +347,8 @@ fn run(receiver: mpsc::Receiver<Job>, #[cfg(windows)] interrupt: &Interrupt) {
 struct Drawn {
   engine: SendEngine,
   window: Arc<Window>,
+  /// The window is transparent (`Job::Transparent`).
+  transparent: bool,
   /// The context of the pass whose frame comes next (`Job::Profile`, sent before it).
   #[cfg(feature = "perf_profile")]
   profile: Option<crate::app::profiler::ProfileContext>,
@@ -345,7 +357,12 @@ struct Drawn {
 /// Draws a window's frame; returns whether it was presented, and the window now waits for its swapchain to take
 /// the next.
 fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
-  let Drawn { engine, window, .. } = drawn;
+  let Drawn {
+    engine,
+    window,
+    transparent,
+    ..
+  } = drawn;
   #[cfg(feature = "perf_profile")]
   let scope = drawn.profile.as_ref().map(|context| context.begin_render());
   #[cfg(feature = "canvas")]
@@ -362,6 +379,7 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
   #[cfg(not(feature = "screenshot"))]
   let rendered = engine.render(&frame.list, window_handle, display_handle);
   let wants_redraw = engine.wants_redraw();
+  let presents_alpha = engine.presents_alpha();
   let lost = engine.lost();
   #[cfg(feature = "perf_profile")]
   let (profile, layers) = (engine.last_profile(), engine.layer_profile());
@@ -376,6 +394,11 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
     state.drawn += 1;
     state.last_rendered = rendered;
     state.wants_redraw = wants_redraw;
+    // The tree chose the frame's clear colour by what the engine said before: a transparent window whose surface
+    // turns out opaque is drawn again, on its page.
+    let opaque_now = std::mem::replace(&mut state.presents_alpha, presents_alpha) != presents_alpha
+      && *transparent
+      && presents_alpha == Some(false);
     state.lost = lost;
     #[cfg(feature = "perf_profile")]
     {
@@ -387,7 +410,7 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
       // Woken below: a frame put off is asked for again now.
       state.deferred = false;
     }
-    let wake = !rendered || wants_redraw || lost;
+    let wake = !rendered || wants_redraw || lost || opaque_now;
     state.pending |= wake;
     wake
   };
@@ -537,6 +560,8 @@ pub(crate) struct ThreadedEngine {
   #[cfg(feature = "canvas")]
   canvases: Vec<crate::canvas::CanvasHandle>,
   scale_factor: Option<f32>,
+  /// What the engine was last told of the window's transparency.
+  transparent: Option<bool>,
   /// The next frame is the first of a size: it is drawn before the tree goes on.
   sync_next: bool,
   /// No frame was drawn on the window's surface yet: the next waits for it longer ([`FIRST_FRAME_TIMEOUT`]).
@@ -570,6 +595,7 @@ impl ThreadedEngine {
       #[cfg(feature = "canvas")]
       canvases: Vec::new(),
       scale_factor: None,
+      transparent: None,
       sync_next: true,
       first_frame: true,
     }
@@ -657,6 +683,17 @@ impl RenderEngine for ThreadedEngine {
     if self.scale_factor != Some(scale_factor) {
       self.scale_factor = Some(scale_factor);
       send(Job::Scale(self.id, scale_factor));
+    }
+  }
+
+  fn presents_alpha(&self) -> Option<bool> {
+    self.window.lock().presents_alpha
+  }
+
+  fn set_transparent(&mut self, transparent: bool) {
+    if self.transparent != Some(transparent) {
+      self.transparent = Some(transparent);
+      send(Job::Transparent(self.id, transparent));
     }
   }
 
