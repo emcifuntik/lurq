@@ -20,11 +20,7 @@ pub(super) fn with_traits(attrs: WindowAttributes, traits: &WindowTraits) -> Win
   }
   #[cfg(windows)]
   {
-    // The frames of a transparent window are given to the compositor (see `app::composition`): the system draws
-    // no surface of its own under them, which would be the window's background.
-    attrs = attrs
-      .with_no_redirection_bitmap(traits.transparent)
-      .with_skip_taskbar(traits.skip_taskbar);
+    attrs = attrs.with_skip_taskbar(traits.skip_taskbar);
   }
   attrs
 }
@@ -41,7 +37,7 @@ pub(super) fn made(window: &Window, traits: &WindowTraits) {
     set_click_through(window, true);
   }
   #[cfg(windows)]
-  super::window_styles::keep(window, traits);
+  super::window_styles::keep(window, &WindowTraits::default(), traits);
 }
 
 /// Changes the open window's ways by `change`, from `traits`; gives back its ways after.
@@ -58,8 +54,9 @@ pub(super) fn change(window: Option<&Window>, traits: WindowTraits, change: Wind
       #[cfg(windows)]
       {
         use winit::platform::windows::WindowExtWindows;
+        // The style first: the taskbar gives a tool window no button.
+        super::window_styles::keep(window, &traits, &changed);
         window.set_skip_taskbar(changed.skip_taskbar);
-        super::window_styles::keep(window, &changed);
       }
     }
   }

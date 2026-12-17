@@ -2,9 +2,11 @@
 //!
 //! A swap chain made for a window's `HWND` is opaque: DXGI takes no alpha from it, and what the app leaves
 //! undrawn comes out in the clear colour. A swap chain made for composition takes premultiplied alpha, and is
-//! shown as the content of a visual the window's composition target holds. The shell makes a transparent
-//! window without a redirection surface (`WS_EX_NOREDIRECTIONBITMAP`), so that nothing of the system's is drawn
-//! under the visual, and the renderers (`wgpu` and `dx12`) present into it.
+//! shown as the content of a visual the window's composition target holds, over the window's own surface. The
+//! shell makes a transparent window as winit does (its own surface blended by its alpha, which nothing draws
+//! into), so that what is under the window shows where the visual leaves it clear; a renderer that draws to the
+//! window's own surface still shows. The renderers (`wgpu` under Direct3D 12, and `dx12`) present into the
+//! visual.
 
 use windows::{
   Win32::{

@@ -1,4 +1,4 @@
-//! A transparent window: its frame is cleared to nothing where the root has no background, and its engine is told
+//! A transparent window: its frame is cleared to nothing, whatever its root's background, and its engine is told
 //! it presents with alpha. A secondary window is made with the ways its options say, and the handle its build
 //! takes changes them.
 
@@ -67,9 +67,16 @@ fn a_transparent_window_is_cleared_to_nothing_where_its_root_has_no_background()
 }
 
 #[test]
-fn a_transparent_window_whose_root_has_a_background_is_cleared_to_it() {
-  let told = drawn(true, Column::new().background(Color::new(10, 20, 30, 255)));
-  assert_eq!(*told.clears.borrow(), [Color::new(10, 20, 30, 255)]);
+fn a_transparent_window_whose_root_has_a_background_is_cleared_to_nothing_all_the_same() {
+  // The root's rect paints its background, with its rounded corners and its alpha: a clear in its colour would
+  // fill the corners, and add its alpha under the rect's own.
+  let told = drawn(
+    true,
+    Column::new()
+      .background(Color::new(10, 20, 30, 128))
+      .corner_radius(16.0),
+  );
+  assert_eq!(*told.clears.borrow(), [Color::new(0, 0, 0, 0)]);
 }
 
 #[test]

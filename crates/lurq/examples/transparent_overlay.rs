@@ -1,6 +1,6 @@
 //! A badge over the desktop: a transparent window with no decorations, kept on top, off the taskbar, never
-//! activated and letting the mouse through, whose only drawing is a rounded pill. What is around the pill, and through
-//! it, is what is under the window.
+//! activated and letting the mouse through, whose root is a rounded, half-clear pill. What is around the pill, and
+//! through it, is what is under the window.
 //!
 //! cargo run -p lurq --example transparent_overlay --features winit,wgpu
 //! cargo run -p lurq --example transparent_overlay --features winit,wgpu,dx12 -- dx12
@@ -14,14 +14,14 @@ use lurq::{
     App, Tree, component::Component, ctx::Ctx, render_engine::RenderEngine, wgpu_render::WgpuRenderEngine,
     winit_shell::WinitWindow,
   },
-  components::{Column, Row, Text},
+  components::{Row, Text},
   layout::{Alignment, layout_kind::Justify},
   node::{Element, color::Color, dimension::Dimension},
   time::{Duration, Instant},
 };
 
-const WIDTH: u32 = 320;
-const HEIGHT: u32 = 120;
+const WIDTH: u32 = 260;
+const HEIGHT: u32 = 72;
 
 struct Badge;
 
@@ -33,23 +33,16 @@ impl Component for Badge {
   }
 
   fn render(&self, _ctx: &mut Ctx) -> impl Into<Element> {
-    // The root has no background: the window is cleared to nothing around the pill.
-    Column::new()
+    // The root is the pill: its rounded corners leave the window's corners undrawn, and its colour is not all of
+    // the way opaque, so what is under the window shows through it, tinted.
+    Row::new()
       .width(Dimension::Pct(100.0))
       .height(Dimension::Pct(100.0))
+      .corner_radius(HEIGHT as f32 / 2.0)
       .align_items(Alignment::Center)
       .justify(Justify::Center)
-      .child(
-        Row::new()
-          .width(260.0)
-          .height(72.0)
-          .corner_radius(36.0)
-          .align_items(Alignment::Center)
-          .justify(Justify::Center)
-          // Not all of the way opaque: what is under the window shows through the pill, tinted.
-          .background(Color::new(37, 99, 235, 192))
-          .child(Text::new("UA").color(Color::new(255, 255, 255, 255))),
-      )
+      .background(Color::new(37, 99, 235, 192))
+      .child(Text::new("UA").color(Color::new(255, 255, 255, 255)))
   }
 }
 
