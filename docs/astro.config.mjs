@@ -33,6 +33,7 @@ export default defineConfig({
                         'dates',
                         'modals',
                         'app-runtime',
+                        'render-thread',
                         'window-lifecycle-menus',
                         'ios',
                         'web',
