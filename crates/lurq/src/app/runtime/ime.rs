@@ -340,6 +340,12 @@ impl Tree {
     self.layout_engine.ime_cursor_area()
   }
 
+  /// Where the focused text input was last painted (x, y, width, height), in logical pixels from the window's
+  /// top-left corner; `None` before its first frame.
+  pub(crate) fn focused_text_input_bounds(&self) -> Option<(f32, f32, f32, f32)> {
+    self.layout_engine.text_input_frame().map(|frame| frame.bounds)
+  }
+
   /// Whether a key press is the input method's (`Process`) and is withheld,
   /// recording it so its release is recognised.
   pub(super) fn withhold_composition_key_down(&mut self, key: &str, code: &str) -> bool {

@@ -362,7 +362,8 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 objc2 = "0.6"
 # `objc2-core-foundation` gives `NSPoint` for `NSEvent::mouseLocation` (the pointer during a file drag).
 # `NSColorSampler` and `block2` for `lurq::eyedropper`: the system's sampler of a color from the screen.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSEvent", "NSResponder", "objc2-core-foundation", "NSColor", "NSColorSampler", "NSColorSpace", "block2"] }
+# The accessibility element a window's focused text input is to other processes (`winit_shell::macos_caret`).
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSEvent", "NSResponder", "objc2-core-foundation", "NSColor", "NSColorSampler", "NSColorSpace", "block2", "NSAccessibility", "NSAccessibilityConstants", "NSAccessibilityElement", "NSAccessibilityProtocols"] }
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSObject", "objc2-core-foundation", "NSData", "NSError", "NSURL", "NSArray", "NSEnumerator", "NSDictionary", "NSValue"] }
 
@@ -579,6 +580,11 @@ required-features = ["media"]
 name = "native_macos"
 harness = false
 required-features = ["winit"]
+
+[[test]]
+name = "native_macos_caret"
+harness = false
+required-features = ["winit", "wgpu"]
 
 [[test]]
 name = "native_macos_occluded_capture"
