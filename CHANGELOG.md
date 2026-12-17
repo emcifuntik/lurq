@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.84.0 — 2026-12-17
 
 Breaking:
 
@@ -14,7 +14,6 @@ Added:
 Changed:
 
 - **The `wgpu` renderer on Direct3D 12 says which card it draws on without NV12 textures.** A card whose Direct3D 12 has no NV12 format got its video frames through memory, and an app's decoder was told no card to decode on; it is told the card, and gives its frames of red, green and blue, or gray and color apart.
-
 - **`Text::color` colours a rich text** ([#391](https://github.com/ivanzaida/lurq/issues/391)). On a paragraph built with `Text::rich`, the runs that name no colour of their own are drawn in it, as a plain text is, where they were drawn in the foreground around it; a run with a colour keeps it, and a role of the palette follows the theme. `text_shadow`, `underline` and `strikethrough` reach its runs that have none of their own too.
 - **A tree driven headless opens no dialog of the system and picks nothing from the screen** ([#390](https://github.com/ivanzaida/lurq/issues/390)). In an app's tests (`Tree::pass_headless`, or a pass with nothing to draw with) a file dialog is answered at its first poll with nothing chosen, and `EyeDropper::pick` with `Err(Unsupported)`, where the system's dialog and the screen picker opened over the developer's screen and the test waited on them. A `FileDialogBroker` and `EyeDropper::stand_in` answer as before.
 - **An open modal that did not change is the layer it was** ([#386](https://github.com/ivanzaida/lurq/issues/386)). A pass that rebuilt any component copied every open modal whole twice, took the old layer's state into the copy and laid it out again, so its cost grew with what the modals held: a modal of 500 rows cost 7 ms a pass while a component beside it rendered. A modal whose declaration and place did not change keeps its layer, its layout and its state; one of 500 rows costs 0.18 ms, and one of 2,000 0.9 ms. What the modal holds, its owner's render, its place and the window change it as before. While a keyframe animation plays in it (a sheet sliding in, a spinner), a layer is built anew at each pass as before; a sheet or a drawer whose entrance is over is kept as any other modal.
