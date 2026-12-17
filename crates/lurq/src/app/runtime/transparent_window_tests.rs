@@ -1,4 +1,4 @@
-//! A transparent window: its frame is cleared to nothing where the root has no background, and its engine is told
+//! A transparent window: its frame is cleared to nothing, whatever its root's background, and its engine is told
 //! it presents with alpha. A secondary window is made with the ways its options say, and the handle its build
 //! takes changes them.
 
@@ -27,6 +27,8 @@ use crate::{
 struct Told {
   transparent: RefCell<Vec<bool>>,
   clears: RefCell<Vec<Color>>,
+  /// Whether the surface takes alpha, once a frame made it; `None` for a surface that takes it.
+  opaque_surface: bool,
 }
 
 struct Engine(Rc<Told>);
@@ -41,6 +43,14 @@ impl RenderEngine for Engine {
   fn render(&mut self, list: &RenderList, _window: WindowHandle<'_>, _display: DisplayHandle<'_>) -> bool {
     self.0.clears.borrow_mut().push(list.clear_color);
     true
+  }
+
+  fn presents_alpha(&self) -> Option<bool> {
+    if self.0.clears.borrow().is_empty() {
+      None
+    } else {
+      Some(!self.0.opaque_surface)
+    }
   }
 }
 
@@ -67,9 +77,35 @@ fn a_transparent_window_is_cleared_to_nothing_where_its_root_has_no_background()
 }
 
 #[test]
-fn a_transparent_window_whose_root_has_a_background_is_cleared_to_it() {
-  let told = drawn(true, Column::new().background(Color::new(10, 20, 30, 255)));
-  assert_eq!(*told.clears.borrow(), [Color::new(10, 20, 30, 255)]);
+fn a_transparent_window_whose_root_has_a_background_is_cleared_to_nothing_all_the_same() {
+  // The root's rect paints its background, with its rounded corners and its alpha: a clear in its colour would
+  // fill the corners, and add its alpha under the rect's own.
+  let told = drawn(
+    true,
+    Column::new()
+      .background(Color::new(10, 20, 30, 128))
+      .corner_radius(16.0),
+  );
+  assert_eq!(*told.clears.borrow(), [Color::new(0, 0, 0, 0)]);
+}
+
+#[test]
+fn a_transparent_window_whose_surface_takes_no_alpha_is_drawn_again_on_its_page() {
+  let page = Color::new(10, 20, 30, 255);
+  let told = Rc::new(Told {
+    opaque_surface: true,
+    ..Told::default()
+  });
+  let mut tree = Tree::new();
+  tree.render_engine = Some(Box::new(Engine(told.clone())));
+  tree.window().set_transparent(true);
+  tree.resize(200, 100);
+  tree.set_root(Column::new().background(page).corner_radius(16.0));
+  let mut app = App::new();
+  assert!(tree.pass(&mut app, &TestSurface).rendered);
+  // Its first frame made the surface, which takes no alpha: a clear of nothing would show black.
+  assert!(tree.pass(&mut app, &TestSurface).rendered, "it is drawn again");
+  assert_eq!(*told.clears.borrow(), [Color::new(0, 0, 0, 0), page]);
 }
 
 #[test]

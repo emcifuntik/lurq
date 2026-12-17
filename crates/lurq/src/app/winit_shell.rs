@@ -220,11 +220,11 @@ impl WinitWindow {
   }
 
   /// Makes the window show what is under it wherever the app draws nothing: a shaped window, a panel with
-  /// rounded corners and a shadow the app draws, an overlay. The frame is cleared to nothing where the root has
-  /// no background (a root with one covers the window as before), and is presented with its alpha.
+  /// rounded corners and a shadow the app draws, an overlay. The frame is cleared to nothing, the root's own
+  /// background is painted with its corners and its alpha, and the frame is presented with its alpha.
   ///
-  /// On Windows the frames go to the compositor through DirectComposition, and the window has no surface of the
-  /// system's under them; with lurq's renderers (`wgpu` under Direct3D 12, and `dx12`). On macOS and Linux it is
+  /// On Windows the frames go to the compositor through DirectComposition, with lurq's renderers (`wgpu` under
+  /// Direct3D 12, and `dx12`). On macOS and Linux it is
   /// as the system's compositor and the GPU's surface allow. Usually with `with_decorations(false)`: the system's
   /// frame and title bar stay opaque.
   pub fn with_transparent(mut self, transparent: bool) -> Self {

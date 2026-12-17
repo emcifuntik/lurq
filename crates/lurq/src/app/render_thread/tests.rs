@@ -48,6 +48,8 @@ struct Told {
   slot_waits: usize,
   /// What the engine was told of the window's transparency, and on which thread.
   transparent: Option<(bool, String)>,
+  /// Whether the engine's surface takes alpha, once it has drawn a frame.
+  alpha: bool,
 }
 
 #[derive(Clone, Default)]
@@ -162,6 +164,11 @@ impl RenderEngine for Engine {
   fn set_transparent(&mut self, transparent: bool) {
     let thread = current_thread();
     self.shared.with(|told| told.transparent = Some((transparent, thread)));
+  }
+
+  fn presents_alpha(&self) -> Option<bool> {
+    // The surface is made with the first frame.
+    self.shared.with(|told| (!told.drawn.is_empty()).then_some(told.alpha))
   }
 
   fn render(&mut self, _list: &RenderList, _window: WindowHandle<'_>, _display: DisplayHandle<'_>) -> bool {
@@ -632,4 +639,21 @@ fn a_transparent_window_s_engine_on_the_render_thread_is_told_it_is() {
     shared.with(|told| told.transparent.clone()),
     Some((true, "lurq-render".to_owned()))
   );
+  // Its surface takes no alpha: the tree hears of it and draws the window again, on its page.
+  assert!(!tree.clears_transparent());
+  assert!(tree.needs_redraw());
+}
+
+#[test]
+fn a_surface_with_alpha_is_told_to_the_tree_after_its_first_frame() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  shared.with(|told| told.alpha = true);
+  let (mut tree, mut app) = tree(&shared);
+  tree.window().set_transparent(true);
+  assert!(tree.clears_transparent(), "no surface yet: cleared to nothing");
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  finish(&mut tree);
+  assert!(tree.clears_transparent());
+  assert!(!tree.needs_redraw());
 }

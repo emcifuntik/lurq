@@ -63,7 +63,8 @@ pub(crate) fn lightness_behind(
           x,
           y,
           color: color_of(clear_color),
-          known: true,
+          // A transparent window is cleared to nothing: what is under it is the desktop's, not known.
+          known: clear_color.a() != 0,
         });
       }
     }
@@ -351,6 +352,16 @@ mod tests {
   #[test]
   fn the_window_alone_is_its_clear_colour() {
     assert_eq!(lightness(Vec::new()), 0.0);
+  }
+
+  #[test]
+  fn a_transparent_window_alone_is_not_known_and_what_covers_it_is() {
+    let (mut list, backdrop, glass) = scene(Vec::new());
+    list.clear_color = Color::new(0, 0, 0, 0);
+    assert_eq!(backdrop_lightness(&list, &backdrop, &glass), None, "the desktop is not black");
+    list.rects = vec![rect(1, [0.0, 0.0, 300.0, 300.0], Color::new(255, 255, 255, 255))];
+    let covered = backdrop_lightness(&list, &backdrop, &glass).unwrap();
+    assert!((covered - 1.0).abs() < 1e-4, "{covered}");
   }
 
   #[test]

@@ -103,7 +103,7 @@ impl RenderEngine for GlyphPainter {
           pixels.extend_from_slice(&screen.pixel(x, y));
         }
       }
-      crate::app::frame_capture::finish_capture(pixels, &capture);
+      crate::app::frame_capture::finish_capture(pixels, &capture, false);
     }
     true
   }

@@ -1526,7 +1526,14 @@ impl WgpuRenderEngine {
     self.adapter = None;
   }
 
-  fn create_surface(&mut self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> wgpu::Surface<'static> {
+  /// The window's surface. `drawing` is the backend of the device that draws to it, where there is one already
+  /// (one given, the app's other windows', or this engine's from before).
+  fn create_surface(
+    &mut self,
+    window: WindowHandle<'_>,
+    display: DisplayHandle<'_>,
+    drawing: Option<wgpu::Backend>,
+  ) -> wgpu::Surface<'static> {
     // The page's canvas has its surface since the device was asked for.
     #[cfg(target_arch = "wasm32")]
     if let Some(surface) = self
@@ -1537,9 +1544,11 @@ impl WgpuRenderEngine {
       return surface;
     }
     #[cfg(windows)]
-    if let Some(surface) = self.create_composition_surface(window) {
+    if let Some(surface) = self.create_composition_surface(window, drawing) {
       return surface;
     }
+    #[cfg(not(windows))]
+    let _ = drawing;
     let handles = WindowDisplayPair { window, display };
     let surface_target = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(&handles, &handles) }.unwrap();
     unsafe { self.instance.as_ref().unwrap().create_surface_unsafe(surface_target) }.unwrap()
@@ -1547,11 +1556,20 @@ impl WgpuRenderEngine {
 
   /// A transparent window's surface on Windows, under Direct3D 12: on a visual of the window's composition, which
   /// takes the frame's alpha, where a surface made for the window's `HWND` is opaque. `None` for any other window,
-  /// and where the composition cannot be made (the window is then drawn opaque, as it was).
+  /// and where the composition cannot be made: the window is then drawn opaque, on its page (`presents_alpha`).
   #[cfg(windows)]
-  fn create_composition_surface(&mut self, window: WindowHandle<'_>) -> Option<wgpu::Surface<'static>> {
+  fn create_composition_surface(
+    &mut self,
+    window: WindowHandle<'_>,
+    drawing: Option<wgpu::Backend>,
+  ) -> Option<wgpu::Surface<'static>> {
     self.composition = None;
-    if !self.transparent || !self.request.backends.contains(WgpuBackends::DX12) {
+    // A visual's surface is Direct3D 12's alone: a device of another backend has nothing to draw to it with.
+    let dx12 = match drawing {
+      Some(backend) => backend == wgpu::Backend::Dx12,
+      None => self.request.backends.contains(WgpuBackends::DX12),
+    };
+    if !self.transparent || !dx12 {
       return None;
     }
     let raw_window_handle::RawWindowHandle::Win32(handle) = window.as_raw() else {
@@ -1805,7 +1823,12 @@ impl WgpuRenderEngine {
         None => self.request.instance(),
       });
     }
-    let surface = self.create_surface(window, display);
+    let drawing = given
+      .as_ref()
+      .map(|made| &made.adapter)
+      .or(self.adapter.as_ref())
+      .map(|adapter| adapter.get_info().backend);
+    let surface = self.create_surface(window, display, drawing);
     // A device of another window whose card cannot draw to this one's: this window asks for one of its own.
     #[cfg(not(target_arch = "wasm32"))]
     if shared
@@ -2602,6 +2625,12 @@ impl RenderEngine for WgpuRenderEngine {
 
   fn set_transparent(&mut self, transparent: bool) {
     self.transparent = transparent;
+  }
+
+  fn presents_alpha(&self) -> Option<bool> {
+    use wgpu::CompositeAlphaMode::{Inherit, PostMultiplied, PreMultiplied};
+    let config = self.surface_config.as_ref()?;
+    Some(matches!(config.alpha_mode, PreMultiplied | PostMultiplied | Inherit))
   }
 
   fn draws_tooling(&mut self) {
@@ -4074,11 +4103,18 @@ impl RenderEngine for WgpuRenderEngine {
     #[cfg(feature = "perf_profile")]
     drop(_encode_phase);
 
+    // A frame presented with alpha is premultiplied: see `frame_capture::finish_capture`.
+    #[cfg(feature = "screenshot")]
+    let premultiplied = self.transparent && config.alpha_mode != wgpu::CompositeAlphaMode::Opaque;
     #[cfg(feature = "screenshot")]
     let frame_capture = self
       .pending_frame_capture
       .take()
-      .and_then(|capture| encode_wgpu_frame_capture(device, &mut encoder, window_texture, config.format, capture));
+      .and_then(|capture| encode_wgpu_frame_capture(device, &mut encoder, window_texture, config.format, capture))
+      .map(|mut readback| {
+        readback.premultiplied = premultiplied;
+        readback
+      });
     if let Some(proxy) = surface_proxy {
       proxy.put_onto(&mut encoder, &view);
     }
@@ -4262,6 +4298,8 @@ struct WgpuFrameCaptureReadback {
   format: wgpu::TextureFormat,
   padded_bytes_per_row: u32,
   capture: RenderFrameCapture,
+  /// Whether the frame's colour is premultiplied by its alpha: a transparent window's.
+  premultiplied: bool,
 }
 
 #[cfg(feature = "screenshot")]
@@ -4321,7 +4359,7 @@ impl WgpuFrameCaptureReadback {
       drop(data);
       self.buffer.unmap();
 
-      crate::app::frame_capture::finish_capture(pixels, &self.capture);
+      crate::app::frame_capture::finish_capture(pixels, &self.capture, self.premultiplied);
     });
   }
 }
@@ -4378,6 +4416,7 @@ fn encode_wgpu_frame_capture(
   );
 
   Some(WgpuFrameCaptureReadback {
+    premultiplied: false,
     buffer,
     format,
     padded_bytes_per_row,
@@ -5174,7 +5213,6 @@ fn render_target_format(surface_format: wgpu::TextureFormat) -> wgpu::TextureFor
   surface_format.remove_srgb_suffix()
 }
 
-/// The clear value for the non-sRGB render target: the colour's sRGB channels.
 /// How the surface's alpha is taken. An opaque window's is the surface's first. A transparent window's frame is
 /// premultiplied (it is cleared to nothing and drawn over with `ALPHA_BLENDING`, whose colour over nothing is the
 /// premultiplied colour): it is presented so where the surface lets it, else as the platform takes alpha from a
@@ -5217,6 +5255,7 @@ mod alpha_mode_tests {
   }
 }
 
+/// The clear value for the non-sRGB render target: the colour's sRGB channels.
 fn wgpu_clear_color(color: crate::node::color::Color) -> wgpu::Color {
   let [r, g, b, a] = color.to_f32_array();
   wgpu::Color {
