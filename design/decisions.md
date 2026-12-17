@@ -91,8 +91,29 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   - First measure (2026-12-16, four runs of each, on a machine a game held at 60% of the GPU, so only a sign): the
     render thread's acquire no longer waits (0.02 ms at the median while scrolling, where it was 5.2), and input to
     present at the median was 7.2 ms scrolling and 4.8 typing on the render thread, 6.8 and 5.9 on the UI thread.
-- **State.** In work on `feat/render-thread`: the render thread, the profiler's part, frames started when the
-  swapchain can take them, and their tests are built; the A/B is to be run again on a quiet machine.
+  - Measured to the display (2026-12-17, on a quiet mini PC: integrated GPU, a 144 Hz display, Orchester at
+    `99c4e58f`, two app sessions of four rounds each per thread, alternated, each frame matched to PresentMon's
+    record of when it was shown). The render thread is not later than the UI thread anywhere:
+
+    | Input to display | UI thread p50 / p95 | Render thread p50 / p95 |
+    | --- | --- | --- |
+    | Scrolling, window 800×500 | 31.5 / 34.3 ms | 27.1 / 31.9 ms |
+    | Typing, window 800×500 | 22.2 / 34.0 ms | 21.5 / 30.9 ms |
+    | Scrolling, default window (the GPU is the limit) | 52.9 / 58.9 ms | 43.2 / 54.1 ms |
+    | Typing, default window | 51.5 / 57.5 ms | 39.9 / 51.3 ms |
+
+    `render_acquire` was 0.01–0.02 ms at the median in every run (20, 30, 60 and 144 Hz). From present to display
+    took 17–20 ms there (the window composed by DWM, beside a second display), on both threads alike. lurq's own
+    input-to-present read the UI thread a millisecond lower while typing: it starts when the shell received the
+    input, and on the UI thread an input waited in the system's queue while the thread waited for the display.
+  - The same runs found two faults, fixed on the branch (PR 400): `lurq_act` failed with "UI changed since the last
+    layout" when a call came between a rebuild and the pass the render thread had put off (it now waits for the
+    layout, for at most 2 s); and the three-plane video shader, made of the NV12 one by replacing its text, panicked
+    on a checkout with CRLF line ends (`*.wgsl` are now checked out with LF, and the text is normalized first).
+- **State.** Built on `feat/render-thread`: the render thread, the profiler's part, frames started when the swapchain
+  can take them, their tests and the guide (`docs/.../render-thread.md`). Before it goes to master: the wasm build
+  (`take_send` of the wgpu engine is not `Send` there), merging master's wgpu 31, and a way for an app to keep its
+  windows on the UI thread other than `LURQ_RENDER_THREAD=0`.
 
 ### An open modal is the layer it was; a moving layer's clips reuse their buffers (issues #386, #387)
 
