@@ -503,6 +503,12 @@ pub struct WgpuRenderEngine {
   own_device: bool,
   /// The window's physical pixels to one logical pixel, which the extensions are told.
   scale_factor: f32,
+  /// Whether what the frame leaves undrawn shows what is under the window; see `RenderEngine::set_transparent`.
+  transparent: bool,
+  /// Where a transparent window's frames go on Windows: the visual its surface was made on. Kept as long as the
+  /// surface is.
+  #[cfg(windows)]
+  composition: Option<crate::app::composition::WindowComposition>,
   /// The errors of the app's own calls on the device that no extension was told of yet.
   untold: app_errors::Untold,
   /// Whether the device is lost: the card was reset or taken away.
@@ -1122,6 +1128,9 @@ impl WgpuRenderEngine {
       prepared: None,
       own_device: false,
       scale_factor: 1.0,
+      transparent: false,
+      #[cfg(windows)]
+      composition: None,
       untold: app_errors::Untold::default(),
       lost: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
       device_wait: 0,
@@ -1496,6 +1505,10 @@ impl WgpuRenderEngine {
 
     self.surface_config = None;
     self.surface = None;
+    #[cfg(windows)]
+    {
+      self.composition = None;
+    }
     self.surface_format = None;
     #[cfg(feature = "canvas")]
     {
@@ -1508,7 +1521,7 @@ impl WgpuRenderEngine {
     self.adapter = None;
   }
 
-  fn create_surface(&self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> wgpu::Surface<'static> {
+  fn create_surface(&mut self, window: WindowHandle<'_>, display: DisplayHandle<'_>) -> wgpu::Surface<'static> {
     // The page's canvas has its surface since the device was asked for.
     #[cfg(target_arch = "wasm32")]
     if let Some(surface) = self
@@ -1518,9 +1531,62 @@ impl WgpuRenderEngine {
     {
       return surface;
     }
+    #[cfg(windows)]
+    if let Some(surface) = self.create_composition_surface(window) {
+      return surface;
+    }
     let handles = WindowDisplayPair { window, display };
     let surface_target = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(&handles, &handles) }.unwrap();
     unsafe { self.instance.as_ref().unwrap().create_surface_unsafe(surface_target) }.unwrap()
+  }
+
+  /// A transparent window's surface on Windows, under Direct3D 12: on a visual of the window's composition, which
+  /// takes the frame's alpha, where a surface made for the window's `HWND` is opaque. `None` for any other window,
+  /// and where the composition cannot be made (the window is then drawn opaque, as it was).
+  #[cfg(windows)]
+  fn create_composition_surface(&mut self, window: WindowHandle<'_>) -> Option<wgpu::Surface<'static>> {
+    self.composition = None;
+    if !self.transparent || !self.request.backends.contains(WgpuBackends::DX12) {
+      return None;
+    }
+    let raw_window_handle::RawWindowHandle::Win32(handle) = window.as_raw() else {
+      return None;
+    };
+    let hwnd = windows::Win32::Foundation::HWND(handle.hwnd.get() as *mut _);
+    let composition = match crate::app::composition::WindowComposition::new(hwnd) {
+      Ok(composition) => composition,
+      Err(error) => {
+        tracing::warn!(target: "lurq::render", %error, "a transparent window's composition was not made; it is drawn opaque");
+        return None;
+      }
+    };
+    // Safety: the visual is a live `IDCompositionVisual`, which the surface holds a reference to.
+    let surface = unsafe {
+      self
+        .instance
+        .as_ref()?
+        .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CompositionVisual(composition.visual_raw()))
+    };
+    match surface {
+      Ok(surface) => {
+        self.composition = Some(composition);
+        Some(surface)
+      }
+      Err(error) => {
+        tracing::warn!(target: "lurq::render", %error, "a transparent window's surface was not made; it is drawn opaque");
+        None
+      }
+    }
+  }
+
+  /// Tells the compositor of the swap chain wgpu set on the visual as it configured the surface.
+  fn surface_configured(&self) {
+    #[cfg(windows)]
+    if let Some(composition) = &self.composition
+      && let Err(error) = composition.commit()
+    {
+      tracing::warn!(target: "lurq::render", %error, "a transparent window's frames were not given to the compositor");
+    }
   }
 
   fn configure_surface(
@@ -1560,7 +1626,7 @@ impl WgpuRenderEngine {
       width: self.width.max(1),
       height: self.height.max(1),
       present_mode: supported_present_mode(self.requested_present_mode, &caps.present_modes),
-      alpha_mode: caps.alpha_modes[0],
+      alpha_mode: surface_alpha_mode(&caps.alpha_modes, self.transparent),
       view_formats: if target_format == format {
         vec![]
       } else {
@@ -1571,6 +1637,7 @@ impl WgpuRenderEngine {
     };
     surface.configure(device, &config);
     self.surface = Some(surface);
+    self.surface_configured();
     self.surface_config = Some(config);
     self.surface_format = Some(format);
     target_format
@@ -1594,6 +1661,7 @@ impl WgpuRenderEngine {
       config.height = self.height;
       surface.configure(device, config);
     }
+    self.surface_configured();
     // A window of another size has other pixels behind its glass.
     if let Some(compositor) = self.layer_compositor.as_mut() {
       compositor.forget_backdrops();
@@ -2506,6 +2574,10 @@ impl RenderEngine for WgpuRenderEngine {
     self.scale_factor = scale_factor;
   }
 
+  fn set_transparent(&mut self, transparent: bool) {
+    self.transparent = transparent;
+  }
+
   fn draws_tooling(&mut self) {
     // The app's extensions are the app's windows': they are never initialized for this one.
     self.frame_extensions.clear();
@@ -2613,6 +2685,7 @@ impl RenderEngine for WgpuRenderEngine {
       // (and stays stalled) while resizing.
       wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
         surface.configure(device, config);
+        self.surface_configured();
         wait_for_frame_latency(surface);
         match surface.get_current_texture() {
           wgpu::CurrentSurfaceTexture::Success(texture) | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
@@ -4091,6 +4164,10 @@ impl RenderEngine for WgpuRenderEngine {
     }
     self.surface_config = None;
     self.surface = None;
+    #[cfg(windows)]
+    {
+      self.composition = None;
+    }
   }
 
   fn wants_redraw(&self) -> bool {
@@ -5042,6 +5119,48 @@ fn render_target_format(surface_format: wgpu::TextureFormat) -> wgpu::TextureFor
 }
 
 /// The clear value for the non-sRGB render target: the colour's sRGB channels.
+/// How the surface's alpha is taken. An opaque window's is the surface's first. A transparent window's frame is
+/// premultiplied (it is cleared to nothing and drawn over with `ALPHA_BLENDING`, whose colour over nothing is the
+/// premultiplied colour): it is presented so where the surface lets it, else as the platform takes alpha from a
+/// window (`Inherit`), else as straight alpha, which keeps the frame's alpha at least.
+fn surface_alpha_mode(modes: &[wgpu::CompositeAlphaMode], transparent: bool) -> wgpu::CompositeAlphaMode {
+  use wgpu::CompositeAlphaMode::{Inherit, PostMultiplied, PreMultiplied};
+  let first = modes.first().copied().unwrap_or(wgpu::CompositeAlphaMode::Opaque);
+  if !transparent {
+    return first;
+  }
+  [PreMultiplied, Inherit, PostMultiplied]
+    .into_iter()
+    .find(|mode| modes.contains(mode))
+    .unwrap_or(first)
+}
+
+#[cfg(test)]
+mod alpha_mode_tests {
+  use wgpu::CompositeAlphaMode::{Auto, Inherit, Opaque, PostMultiplied, PreMultiplied};
+
+  use super::surface_alpha_mode;
+
+  #[test]
+  fn an_opaque_window_takes_the_surfaces_first_mode() {
+    assert_eq!(surface_alpha_mode(&[Opaque], false), Opaque);
+    assert_eq!(surface_alpha_mode(&[Auto, Opaque, PreMultiplied], false), Auto);
+  }
+
+  #[test]
+  fn a_transparent_window_is_presented_premultiplied_where_the_surface_lets_it() {
+    // A composition swap chain on Windows.
+    assert_eq!(
+      surface_alpha_mode(&[Auto, Inherit, Opaque, PostMultiplied, PreMultiplied], true),
+      PreMultiplied
+    );
+    assert_eq!(surface_alpha_mode(&[Opaque, Inherit], true), Inherit);
+    assert_eq!(surface_alpha_mode(&[Opaque, PostMultiplied], true), PostMultiplied);
+    // A window's own swap chain takes no alpha: it stays opaque.
+    assert_eq!(surface_alpha_mode(&[Opaque], true), Opaque);
+  }
+}
+
 fn wgpu_clear_color(color: crate::node::color::Color) -> wgpu::Color {
   let [r, g, b, a] = color.to_f32_array();
   wgpu::Color {

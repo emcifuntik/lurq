@@ -65,15 +65,15 @@ use windows::{
       },
       Dxgi::{
         Common::{
-          DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
-          DXGI_FORMAT_R16_UINT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_R32G32B32A32_FLOAT,
-          DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
+          DXGI_ALPHA_MODE_IGNORE, DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+          DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_FORMAT_R16_UINT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32G32_FLOAT,
+          DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
         },
         CreateDXGIFactory2, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_CREATE_FACTORY_DEBUG, DXGI_CREATE_FACTORY_FLAGS,
         DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, DXGI_ERROR_DRIVER_INTERNAL_ERROR,
         DXGI_GPU_PREFERENCE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, DXGI_GPU_PREFERENCE_MINIMUM_POWER,
-        DXGI_GPU_PREFERENCE_UNSPECIFIED, DXGI_MWA_NO_ALT_ENTER, DXGI_SCALING_NONE, DXGI_SWAP_CHAIN_DESC1,
-        DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT, DXGI_SWAP_EFFECT_FLIP_DISCARD,
+        DXGI_GPU_PREFERENCE_UNSPECIFIED, DXGI_MWA_NO_ALT_ENTER, DXGI_SCALING_NONE, DXGI_SCALING_STRETCH,
+        DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT, DXGI_SWAP_EFFECT_FLIP_DISCARD,
         DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter1, IDXGIFactory4, IDXGIFactory6, IDXGIOutput, IDXGISwapChain2,
         IDXGISwapChain3,
       },
@@ -233,6 +233,8 @@ pub struct Dx12RenderEngine {
   lost: bool,
   /// The card the device is made on, where the app said one.
   card: crate::app::GraphicsCard,
+  /// Whether what the frame leaves undrawn shows what is under the window; see `RenderEngine::set_transparent`.
+  transparent: bool,
   #[cfg(feature = "canvas")]
   canvases: Vec<crate::canvas::CanvasHandle>,
   #[cfg(feature = "canvas")]
@@ -263,6 +265,7 @@ impl Dx12RenderEngine {
     Self {
       lost: false,
       card: crate::app::GraphicsCard::Any,
+      transparent: false,
       state: None,
       #[cfg(feature = "canvas")]
       canvases: Vec::new(),
@@ -331,7 +334,8 @@ impl Dx12RenderEngine {
 
     let hwnd = hwnd_from_window(window)?;
     #[cfg_attr(not(feature = "canvas"), allow(unused_mut))]
-    let mut state = unsafe { Dx12State::new(hwnd, self.width.max(1), self.height.max(1), self.card)? };
+    let mut state =
+      unsafe { Dx12State::new(hwnd, self.width.max(1), self.height.max(1), self.card, self.transparent)? };
     #[cfg(feature = "canvas")]
     {
       state.canvas_asset_budget = self.canvas_asset_budget;
@@ -584,6 +588,10 @@ impl RenderEngine for Dx12RenderEngine {
     self.state = None;
   }
 
+  fn set_transparent(&mut self, transparent: bool) {
+    self.transparent = transparent;
+  }
+
   #[cfg(feature = "perf_profile")]
   fn last_profile(&self) -> Option<RenderProfile> {
     Some(self.last_profile)
@@ -607,6 +615,9 @@ struct Dx12State {
   device: ID3D12Device,
   command_queue: ID3D12CommandQueue,
   swapchain: IDXGISwapChain3,
+  /// Where a transparent window's swap chain is shown: see `app::composition`. `None` for a swap chain made for
+  /// the window's `HWND`.
+  _composition: Option<crate::app::composition::WindowComposition>,
   frame_latency_waitable: HANDLE,
   rtv_heap: CpuDescriptorHeap,
   srv_heap: CpuDescriptorHeap,
@@ -2247,7 +2258,13 @@ fn frame_image_srv_range(frame_index: usize) -> (usize, usize) {
 }
 
 impl Dx12State {
-  unsafe fn new(hwnd: HWND, width: u32, height: u32, card: crate::app::GraphicsCard) -> Result<Self> {
+  unsafe fn new(
+    hwnd: HWND,
+    width: u32,
+    height: u32,
+    card: crate::app::GraphicsCard,
+    transparent: bool,
+  ) -> Result<Self> {
     let factory = create_factory()?;
     let adapter = choose_adapter(&factory, card)?;
     let device = create_device(&adapter)?;
@@ -2260,6 +2277,18 @@ impl Dx12State {
     };
     let command_queue: ID3D12CommandQueue = device.CreateCommandQueue(&queue_desc)?;
 
+    // A transparent window's swap chain is shown through the window's composition, which takes its alpha,
+    // premultiplied; one made for the `HWND` is opaque. Where the composition cannot be made the window is drawn
+    // opaque, as it was.
+    let composition = if transparent {
+      crate::app::composition::WindowComposition::new(hwnd)
+        .inspect_err(|error| {
+          tracing::warn!(target: "lurq::render", %error, "a transparent window's composition was not made; it is drawn opaque");
+        })
+        .ok()
+    } else {
+      None
+    };
     let swapchain_desc = DXGI_SWAP_CHAIN_DESC1 {
       Width: width.max(1),
       Height: height.max(1),
@@ -2268,23 +2297,37 @@ impl Dx12State {
       SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
       BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
       BufferCount: FRAME_COUNT as u32,
-      Scaling: DXGI_SCALING_NONE,
+      // A swap chain for composition is stretched to its visual; it is made and resized to the window's size.
+      Scaling: if composition.is_some() {
+        DXGI_SCALING_STRETCH
+      } else {
+        DXGI_SCALING_NONE
+      },
       SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
-      AlphaMode: DXGI_ALPHA_MODE_IGNORE,
+      AlphaMode: if composition.is_some() {
+        DXGI_ALPHA_MODE_PREMULTIPLIED
+      } else {
+        DXGI_ALPHA_MODE_IGNORE
+      },
       Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
     };
-    let swapchain1 = factory.CreateSwapChainForHwnd(
-      &command_queue.cast::<windows::core::IUnknown>()?,
-      hwnd,
-      &swapchain_desc,
-      None,
-      None::<&IDXGIOutput>,
-    )?;
+    let queue = command_queue.cast::<windows::core::IUnknown>()?;
+    let swapchain1 = match &composition {
+      Some(composition) => {
+        let swapchain1 = factory.CreateSwapChainForComposition(&queue, &swapchain_desc, None::<&IDXGIOutput>)?;
+        composition.show(&swapchain1)?;
+        swapchain1
+      }
+      None => {
+        let swapchain1 = factory.CreateSwapChainForHwnd(&queue, hwnd, &swapchain_desc, None, None::<&IDXGIOutput>)?;
+        factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER)?;
+        swapchain1
+      }
+    };
     let swapchain: IDXGISwapChain3 = swapchain1.cast()?;
     let swapchain2: IDXGISwapChain2 = swapchain.cast()?;
     swapchain2.SetMaximumFrameLatency(1)?;
     let frame_latency_waitable = swapchain2.GetFrameLatencyWaitableObject();
-    factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER)?;
 
     let rtv_heap = CpuDescriptorHeap::new(
       &device,
@@ -2348,6 +2391,7 @@ impl Dx12State {
       #[cfg(feature = "canvas")]
       canvas_retired: std::array::from_fn(|_| Vec::new()),
       swapchain,
+      _composition: composition,
       frame_latency_waitable,
       rtv_heap,
       srv_heap,

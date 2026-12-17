@@ -374,6 +374,7 @@ pub(crate) mod resize;
 mod resize_tests;
 #[cfg(test)]
 pub(crate) mod simulated_window;
+pub(crate) mod traits;
 #[cfg(feature = "mcp")]
 pub(crate) use handle::DialogWindow;
 pub use handle::WindowHandle;
@@ -408,6 +409,8 @@ pub(crate) enum WindowCommand {
   SetBorderColor(WindowBorderColor),
   SetIcon(Option<WindowIcon>),
   SetCornerRadius(WindowCornerRadius),
+  /// Change how the window is to the desktop: seen, kept on top, on the taskbar, given the focus or the mouse.
+  SetTrait(traits::WindowTraitChange),
   Move {
     x: i32,
     y: i32,
@@ -541,6 +544,9 @@ struct WindowInner {
   resize_reports: resize::ResizeReports,
   /// The system's handles of the window, recorded by the shell: the parent of a dialog of the system.
   parent: Option<parent::ParentWindow>,
+  /// What the app leaves undrawn shows what is under the window: the frame is cleared to nothing where the root
+  /// has no background, and the renderer presents with alpha.
+  transparent: bool,
   close_handler: Option<CloseHandler>,
   app_event_handler: Option<AppEventHandler>,
   /// Where the window's controls are, in a title bar the app draws itself: what the tree found at its last
@@ -621,6 +627,7 @@ impl Window {
         drawn: None,
         resize_reports: resize::ResizeReports::default(),
         parent: None,
+        transparent: false,
         close_handler: None,
         app_event_handler: None,
         controls: Arc::default(),
@@ -638,7 +645,7 @@ impl Window {
   }
 
   /// The shell records the system's handles of the window it made, and clears them as the window goes.
-  #[cfg_attr(not(all(feature = "winit", windows)), allow(dead_code))]
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
   pub(crate) fn set_parent(&self, parent: Option<parent::ParentWindow>) {
     self.inner.write().unwrap().parent = parent;
   }
@@ -646,6 +653,17 @@ impl Window {
   /// The system's handles of the window, where the shell recorded them.
   pub(crate) fn parent(&self) -> Option<parent::ParentWindow> {
     self.inner.read().unwrap().parent
+  }
+
+  /// Whether what the app leaves undrawn shows what is under the window; told by the shell as it is made.
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  pub(crate) fn set_transparent(&self, transparent: bool) {
+    self.inner.write().unwrap().transparent = transparent;
+  }
+
+  /// Whether what the app leaves undrawn shows what is under the window.
+  pub(crate) fn transparent(&self) -> bool {
+    self.inner.read().unwrap().transparent
   }
 
   /// Tells the window which file dialog broker serves it: its tree's.
@@ -834,7 +852,10 @@ impl Window {
     &self.frames
   }
 
-  pub(crate) fn handle(&self) -> WindowHandle {
+  /// A handle of the window, as `ctx.window()` gives a component: for code that has the tree and no `Ctx`,
+  /// such as what builds a window opened with [`WindowOpener::open_with`](crate::app::WindowOpener::open_with)
+  /// (`tree.window().handle()`), to keep and to show, hide or move the window with later.
+  pub fn handle(&self) -> WindowHandle {
     WindowHandle {
       info: self.info(),
       window: self.clone(),
