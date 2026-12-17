@@ -4635,8 +4635,17 @@ fn create_macos_native_bgra_cached_image_texture(
   native: crate::images::NativeImageData,
   buffer: crate::images::MacosCvPixelBuffer,
 ) -> Option<CachedImageTexture> {
-  // The buffer's own size: a picture's says nothing of frames another renderer draws, of the size of their box.
-  let (width, height) = buffer.size();
+  // The picture's size, the part of the buffer from its top left a decoder's picture is (a codec's 1088 rows hold
+  // 1080). Frames another renderer draws to their box have no picture of their own: the buffer is all of it.
+  let (width, height) = if native.is_shapeless() {
+    buffer.size()
+  } else {
+    let (buffer_width, buffer_height) = buffer.size();
+    (
+      image.image_width.min(buffer_width),
+      image.image_height.min(buffer_height),
+    )
+  };
   let (texture, cv_texture) = create_macos_native_plane_texture(
     device,
     buffer.as_ptr(),

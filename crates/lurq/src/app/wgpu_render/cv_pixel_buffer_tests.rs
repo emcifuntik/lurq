@@ -617,6 +617,32 @@ fn a_frame_of_red_green_and_blue_in_a_pixel_buffer_is_drawn_where_it_is_as_a_pic
 }
 
 #[test]
+fn a_buffer_of_red_green_and_blue_is_opened_as_its_picture_and_shared_frames_as_their_buffer() {
+  let Some((device, _queue)) = device() else {
+    eprintln!("skipped: no Metal device");
+    return;
+  };
+  let opened_size = |native: NativeImageData, picture: (u32, u32)| {
+    let super::CachedImageTexture::CvRgba { view, .. } = opened(&device, &image_of(native, picture.0, picture.1, 1))
+    else {
+      panic!("a frame of red, green and blue is a picture, of one view");
+    };
+    let size = view.texture().size();
+    (size.width, size.height)
+  };
+  // An app's decoder: as a codec's 1088 rows hold a picture of 1080, the rows under the picture are not drawn.
+  let frames = CvPixelBufferFrames::new();
+  frames.show(MacosCvPixelBuffer::bgra(40, 20).expect("a pixel buffer"));
+  let decoded = NativeImageData::from_cv_pixel_buffer_frames(40, 16, frames);
+  assert_eq!(opened_size(decoded, (40, 16)), (40, 16));
+  // Frames another renderer draws to their box: their picture says nothing, and the buffer is all of it.
+  let frames = CvPixelBufferFrames::new();
+  frames.show(MacosCvPixelBuffer::bgra(40, 20).expect("a pixel buffer"));
+  let shared = NativeImageData::from_cv_pixel_buffer_frames(1, 1, frames).shapeless();
+  assert_eq!(opened_size(shared, (1, 1)), (40, 20));
+}
+
+#[test]
 fn a_frame_the_apps_card_writes_is_shown_once_its_event_reaches_its_value() {
   use objc2_metal::{MTLDevice as _, MTLSharedEvent as _};
 
