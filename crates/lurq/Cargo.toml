@@ -584,3 +584,8 @@ required-features = ["winit"]
 name = "native_macos_occluded_capture"
 harness = false
 required-features = ["winit", "wgpu", "screenshot"]
+
+[[test]]
+name = "native_macos_edit_menu"
+harness = false
+required-features = ["winit"]

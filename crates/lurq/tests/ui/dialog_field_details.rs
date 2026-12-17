@@ -321,12 +321,14 @@ fn a_long_error_wraps_across_the_field_and_its_action_follows_the_last_line() {
     "a later line starts at the field's start"
   );
   let full = stage.text_quad("onboarding ").expect("the first line's last word");
+  let (use_x, use_y, use_width, use_height) = stage.bounds("use");
+  // A column beside the action ends where the action would start at the field's end; where the first line ends
+  // past it depends on the system's font.
   assert!(
-    full.y == first.y && full.x + full.width > field_x + field_width * 0.9,
+    full.y == first.y && full.x + full.width > field_x + field_width - use_width,
     "the first line is as wide as the field, not a column beside the action"
   );
   let last = stage.text_quad("·").expect("the last word");
-  let (use_x, use_y, use_width, use_height) = stage.bounds("use");
   assert!(use_x >= last.x + last.width, "the action after the last word");
   assert!(
     (use_y + use_height / 2.0 - (last.y + last.height / 2.0)).abs() < 2.0,

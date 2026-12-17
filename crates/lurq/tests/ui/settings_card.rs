@@ -788,8 +788,10 @@ fn a_recipe_keeps_a_settings_text_on_one_line_before_its_control_goes_under_it()
   let (x, _, width, _) = stage.bounds("card");
   assert!((x + width - (control.0 + control.2) - 14.0).abs() < 0.01, "at the end");
 
-  // And a text longer than the row, alone on its line, is broken in the row's width.
-  let (mut stage, control, description) = theme_card_in(app_with_least(Length::Auto), 150.0);
+  // And a text longer than the row, alone on its line, is broken in the row's width: a row 4 short of the text
+  // (the card's sides are 14 each), and no wider than 150, whatever the system's font.
+  let narrow = (14.0 + one_line - 4.0 + 14.0).min(150.0);
+  let (mut stage, control, description) = theme_card_in(app_with_least(Length::Auto), narrow);
   let (x, _, width, _) = stage.bounds("card");
   assert!(description.height > 20.0, "broken: {}", description.height);
   assert!(

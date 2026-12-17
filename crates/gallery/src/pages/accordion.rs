@@ -248,11 +248,21 @@ impl Component for AccordionPage {
       .bind(self.crates_open.clone())
       .style(CollapsiblePart::Root, |s| s.width(280.0).max_width(Length::Fill))
       // A header of the app's: the title and a count, a chevron that turns as it opens.
-      .header(Row::new().spacing(6.0).child(mono("3 crates in this workspace", 13.0)).child(mono("· 3", 13.0)))
+      // The title gives way in a narrow window, wrapping, where a monospaced font is wider than the row.
+      .header(
+        Row::new()
+          .spacing(6.0)
+          .flex_shrink(1.0)
+          .min_width(0.0)
+          .child(mono("3 crates in this workspace", 13.0).flex_shrink(1.0).min_width(0.0))
+          .child(mono("· 3", 13.0).flex_shrink(0.0)),
+      )
       .icon(icons::CHEVRON_RIGHT)
-      .rules(&lurq::ui::Recipe::new().state(lurq::ui::CollapsibleState::Open, CollapsiblePart::Chevron, |s| {
-        s.rotate(90.0)
-      }));
+      .rules(
+        &lurq::ui::Recipe::new().state(lurq::ui::CollapsibleState::Open, CollapsiblePart::Chevron, |s| {
+          s.rotate(90.0)
+        }),
+      );
     let revealed = self.revealed.clone();
     let reveal = Column::new()
       .spacing(8.0)

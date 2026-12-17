@@ -5,6 +5,7 @@
 Breaking:
 
 - **lurq draws with wgpu 31** (decided 2026-12-16, `design/decisions.md`), and `lurq::wgpu` is wgpu 31: an app's own wgpu code against it (a `WgpuFrameExtension`, a `GpuViewport`'s slot) follows wgpu 30's and 31's changes, among them `TextureDescriptor::texture_binding_view_dimension`, vertex buffers given as `Option`s, `get_mapped_range` returning a `Result`, `Queue::present`, `SurfaceConfiguration::color_space` and `create_texture_from_hal`'s two more arguments. lurq follows the newest wgpu, not any engine's: an engine of another version draws into lurq through `SharedFrames`.
+- **The Edit menu on a Mac has the system's items once, and `NavigationWords` has `start_dictation`.** A `NavigationWords` written out field by field must add it. AppKit put its own "Emoji & Symbols" and "Start Dictation…" into the Edit menu lurq makes, over lurq's own item of the characters and more than once into each menu: an app's bar had up to five of the one and three of the other. lurq tells AppKit not to add them (the registered defaults `NSDisabledCharacterPaletteMenuItem` and `NSDisabledDictationMenuItem`, which an app's own settings stand over) and puts "Start Dictation…" in the menu itself, after "Emoji & Symbols", in the app's locale (`NavigationWords::start_dictation`). Writing Tools and AutoFill are the system's, once each, as before.
 
 Added:
 

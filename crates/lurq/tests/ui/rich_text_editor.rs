@@ -2493,11 +2493,17 @@ fn edited_in(source: &str, width: f32) -> (Stage, RichTextController, Signal<Ric
 
 #[test]
 fn a_row_that_starts_with_code_starts_where_the_document_starts_it() {
-  // A word, and code too wide to stand beside it: the code starts the second row.
+  // A word, and code too wide to stand beside it: the code starts the second row. The narrowest editor from 150
+  // that holds the code whole on that row: a system's monospaced font may be too wide for 150.
   let source = "w `code_and_more`";
-  let (mut edited, editor, _) = edited_in(source, 150.0);
-  let content = edited.bounds(CONTENT);
-  let written = row_starts(&mut edited, content);
+  let written = (150..=300)
+    .map(|width| {
+      let (mut edited, ..) = edited_in(source, width as f32);
+      let content = edited.bounds(CONTENT);
+      row_starts(&mut edited, content)
+    })
+    .find(|rows| rows.len() == 2)
+    .unwrap_or_default();
   // The widest document that puts the code on a row of its own, as the editor does.
   let read = (40..=150)
     .rev()
@@ -2505,7 +2511,6 @@ fn a_row_that_starts_with_code_starts_where_the_document_starts_it() {
     .map(|width| row_starts(&mut read_in(source, width as f32), (-8.0, 0.0, 900.0, 300.0)))
     .find(|rows| rows.len() == 2)
     .unwrap_or_default();
-  let _ = &editor;
   assert_eq!((read.len(), written.len()), (2, 2), "the code starts a row of its own");
   assert!(
     close(read[1] - read[0], written[1] - written[0]),
