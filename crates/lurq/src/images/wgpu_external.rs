@@ -190,7 +190,8 @@ impl WgpuExternalImageSlot {
       ImagePixelFormat::Rgba8,
       NativeImageBackend::WgpuExternalRgba,
       state.clone(),
-    );
+    )
+    .shapeless();
     Self { state, native }
   }
 

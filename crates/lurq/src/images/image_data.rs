@@ -105,6 +105,8 @@ pub struct NativeImageData {
   payload: Arc<dyn Any + Send + Sync>,
   version: Arc<AtomicU64>,
   continuous_redraw: bool,
+  /// Drawn to the size of the box that shows it, with no shape of its own to keep: a `GpuViewport`'s.
+  shapeless: bool,
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -1009,7 +1011,20 @@ impl NativeImageData {
       payload: Arc::new(payload),
       version: Arc::new(AtomicU64::new(0)),
       continuous_redraw,
+      shapeless: false,
     }
+  }
+
+  /// The same picture, drawn to the size of the box that shows it: what a renderer draws for a `GpuViewport` (a
+  /// slot's view, shared frames). The layout keeps no shape of it, as it keeps a picture's or a video's.
+  pub(crate) fn shapeless(mut self) -> Self {
+    self.shapeless = true;
+    self
+  }
+
+  /// Whether the picture is drawn to its box's size and has no shape of its own ([`shapeless`](Self::shapeless)).
+  pub(crate) fn is_shapeless(&self) -> bool {
+    self.shapeless
   }
 
   pub fn image_data(&self) -> ImageData {

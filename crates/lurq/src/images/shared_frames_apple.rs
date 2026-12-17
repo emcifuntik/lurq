@@ -101,7 +101,7 @@ impl SharedFrames {
   pub fn with_textures(textures: usize) -> Self {
     let frames = CvPixelBufferFrames::new();
     // The picture's own size says nothing: the box is sized by the layout, and a buffer is drawn at its own size.
-    let native = NativeImageData::from_cv_pixel_buffer_frames(1, 1, frames.clone());
+    let native = NativeImageData::from_cv_pixel_buffer_frames(1, 1, frames.clone()).shapeless();
     Self {
       state: Arc::new(State {
         textures: textures.clamp(2, 8),

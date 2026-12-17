@@ -180,7 +180,8 @@ impl SharedFrames {
       NativeImageBackend::CardFrames,
       Arc::clone(&state),
       true,
-    );
+    )
+    .shapeless();
     Self { state, native }
   }
 
