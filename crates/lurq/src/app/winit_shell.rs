@@ -2840,7 +2840,14 @@ impl ApplicationHandler for WinitHandler {
       },
       now,
     );
-    event_loop.set_control_flow(wait.control_flow());
+    // A loop told to exit in this turn (the main window's `close()`, from its commands above) does not wait: winit
+    // on Windows waits for the next message after `about_to_wait` before it looks whether it is to exit, and with
+    // nothing more to come it would wait for ever, the app's windows still on the screen.
+    event_loop.set_control_flow(if event_loop.exiting() {
+      winit::event_loop::ControlFlow::Poll
+    } else {
+      wait.control_flow()
+    });
     let control_flow = wait.name();
     self.loop_cadence.record(
       now,
