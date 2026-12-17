@@ -161,7 +161,8 @@ impl WindowHandle {
 
   /// Makes the window one that never takes the focus: shown or pressed, it leaves the window the person works
   /// in active, and its keys go there. An overlay, an on-screen keyboard. On Windows only; elsewhere this does
-  /// nothing.
+  /// nothing. A window made never activated (`with_no_activate`, `WindowOptions::no_activate`) is shown without
+  /// being activated after this turns it back: a press activates it again.
   pub fn set_no_activate(&self, no_activate: bool) {
     self.set_trait(WindowTraitChange::NoActivate(no_activate));
   }
@@ -184,6 +185,11 @@ impl WindowHandle {
   /// after it was opened), and again once it is closed. The handle names the window only while it is open: what is
   /// done with it after the window closes is done to nothing, or to another window. Use it on the thread the loop
   /// runs on, in a handler or a component; a Win32 `HWND` may be used from any thread.
+  ///
+  /// On Windows winit sets the window's whole extended style from what it knows each time something of its own
+  /// changes (the window is shown or hidden, kept on top, let the mouse through, maximized): a style it does not
+  /// know, set through the handle, is gone then, and is set again after. What lurq wraps (`set_skip_taskbar`,
+  /// `set_no_activate`, `set_click_through`) stays.
   ///
   /// ```no_run
   /// # use lurq::app::window::WindowHandle;

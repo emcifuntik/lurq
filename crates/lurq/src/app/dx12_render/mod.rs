@@ -74,8 +74,8 @@ use windows::{
         DXGI_GPU_PREFERENCE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE, DXGI_GPU_PREFERENCE_MINIMUM_POWER,
         DXGI_GPU_PREFERENCE_UNSPECIFIED, DXGI_MWA_NO_ALT_ENTER, DXGI_SCALING_NONE, DXGI_SCALING_STRETCH,
         DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT, DXGI_SWAP_EFFECT_FLIP_DISCARD,
-        DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter1, IDXGIFactory4, IDXGIFactory6, IDXGIOutput, IDXGISwapChain2,
-        IDXGISwapChain3,
+        DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter1, IDXGIFactory4, IDXGIFactory6, IDXGIOutput, IDXGISwapChain1,
+        IDXGISwapChain2, IDXGISwapChain3,
       },
     },
     System::Threading::{CreateEventW, WaitForSingleObject},
@@ -592,6 +592,10 @@ impl RenderEngine for Dx12RenderEngine {
     self.transparent = transparent;
   }
 
+  fn presents_alpha(&self) -> Option<bool> {
+    Some(self.state.as_ref()?.composition.is_some())
+  }
+
   #[cfg(feature = "perf_profile")]
   fn last_profile(&self) -> Option<RenderProfile> {
     Some(self.last_profile)
@@ -617,7 +621,7 @@ struct Dx12State {
   swapchain: IDXGISwapChain3,
   /// Where a transparent window's swap chain is shown: see `app::composition`. `None` for a swap chain made for
   /// the window's `HWND`.
-  _composition: Option<crate::app::composition::WindowComposition>,
+  composition: Option<crate::app::composition::WindowComposition>,
   frame_latency_waitable: HANDLE,
   rtv_heap: CpuDescriptorHeap,
   srv_heap: CpuDescriptorHeap,
@@ -2173,6 +2177,7 @@ unsafe fn read_frame_capture(
   fence_value: u64,
   capture: RenderFrameCapture,
   readback: FrameCaptureReadback,
+  premultiplied: bool,
 ) {
   // Bounded, so a GPU that never finishes the copy fails the capture instead
   // of keeping this worker and the capture's requester waiting forever.
@@ -2224,7 +2229,7 @@ unsafe fn read_frame_capture(
   );
   let written_range = D3D12_RANGE { Begin: 0, End: 0 };
   readback.resource.Unmap(0, Some(&written_range));
-  finish_capture(pixels, &capture);
+  finish_capture(pixels, &capture, premultiplied);
 }
 
 fn dx12_frame_not_ready_error(stage: &str, detail: impl std::fmt::Display) -> Error {
@@ -2257,6 +2262,47 @@ fn frame_image_srv_range(frame_index: usize) -> (usize, usize) {
   (start, end)
 }
 
+/// The description of the window's swap chain: for composition (stretched to its visual, premultiplied alpha), or
+/// for the window's `HWND` (opaque).
+fn swap_chain_desc(width: u32, height: u32, composed: bool) -> DXGI_SWAP_CHAIN_DESC1 {
+  DXGI_SWAP_CHAIN_DESC1 {
+    Width: width.max(1),
+    Height: height.max(1),
+    Format: SWAPCHAIN_FORMAT,
+    Stereo: FALSE,
+    SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+    BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
+    BufferCount: FRAME_COUNT as u32,
+    Scaling: if composed {
+      DXGI_SCALING_STRETCH
+    } else {
+      DXGI_SCALING_NONE
+    },
+    SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+    AlphaMode: if composed {
+      DXGI_ALPHA_MODE_PREMULTIPLIED
+    } else {
+      DXGI_ALPHA_MODE_IGNORE
+    },
+    Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
+  }
+}
+
+/// A transparent window's swap chain, made for composition and shown in the window's visual.
+unsafe fn compose_swap_chain(
+  factory: &IDXGIFactory4,
+  queue: &windows::core::IUnknown,
+  hwnd: HWND,
+  width: u32,
+  height: u32,
+) -> Result<(IDXGISwapChain1, crate::app::composition::WindowComposition)> {
+  let composition = crate::app::composition::WindowComposition::new(hwnd)?;
+  let swapchain1 =
+    factory.CreateSwapChainForComposition(queue, &swap_chain_desc(width, height, true), None::<&IDXGIOutput>)?;
+  composition.show(&swapchain1)?;
+  Ok((swapchain1, composition))
+}
+
 impl Dx12State {
   unsafe fn new(
     hwnd: HWND,
@@ -2278,10 +2324,11 @@ impl Dx12State {
     let command_queue: ID3D12CommandQueue = device.CreateCommandQueue(&queue_desc)?;
 
     // A transparent window's swap chain is shown through the window's composition, which takes its alpha,
-    // premultiplied; one made for the `HWND` is opaque. Where the composition cannot be made the window is drawn
-    // opaque, as it was.
-    let composition = if transparent {
-      crate::app::composition::WindowComposition::new(hwnd)
+    // premultiplied; one made for the `HWND` is opaque. Where the composition cannot be made or shown the window
+    // is drawn opaque, on its page (`presents_alpha`).
+    let queue = command_queue.cast::<windows::core::IUnknown>()?;
+    let composed = if transparent {
+      compose_swap_chain(&factory, &queue, hwnd, width, height)
         .inspect_err(|error| {
           tracing::warn!(target: "lurq::render", %error, "a transparent window's composition was not made; it is drawn opaque");
         })
@@ -2289,39 +2336,13 @@ impl Dx12State {
     } else {
       None
     };
-    let swapchain_desc = DXGI_SWAP_CHAIN_DESC1 {
-      Width: width.max(1),
-      Height: height.max(1),
-      Format: SWAPCHAIN_FORMAT,
-      Stereo: FALSE,
-      SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-      BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-      BufferCount: FRAME_COUNT as u32,
-      // A swap chain for composition is stretched to its visual; it is made and resized to the window's size.
-      Scaling: if composition.is_some() {
-        DXGI_SCALING_STRETCH
-      } else {
-        DXGI_SCALING_NONE
-      },
-      SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
-      AlphaMode: if composition.is_some() {
-        DXGI_ALPHA_MODE_PREMULTIPLIED
-      } else {
-        DXGI_ALPHA_MODE_IGNORE
-      },
-      Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
-    };
-    let queue = command_queue.cast::<windows::core::IUnknown>()?;
-    let swapchain1 = match &composition {
-      Some(composition) => {
-        let swapchain1 = factory.CreateSwapChainForComposition(&queue, &swapchain_desc, None::<&IDXGIOutput>)?;
-        composition.show(&swapchain1)?;
-        swapchain1
-      }
+    let (swapchain1, composition) = match composed {
+      Some((swapchain1, composition)) => (swapchain1, Some(composition)),
       None => {
+        let swapchain_desc = swap_chain_desc(width, height, false);
         let swapchain1 = factory.CreateSwapChainForHwnd(&queue, hwnd, &swapchain_desc, None, None::<&IDXGIOutput>)?;
         factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER)?;
-        swapchain1
+        (swapchain1, None)
       }
     };
     let swapchain: IDXGISwapChain3 = swapchain1.cast()?;
@@ -2391,7 +2412,7 @@ impl Dx12State {
       #[cfg(feature = "canvas")]
       canvas_retired: std::array::from_fn(|_| Vec::new()),
       swapchain,
-      _composition: composition,
+      composition,
       frame_latency_waitable,
       rtv_heap,
       srv_heap,
@@ -2784,7 +2805,9 @@ impl Dx12State {
       return;
     }
     let fence = self.fence.clone();
-    std::thread::spawn(move || unsafe { read_frame_capture(&fence, fence_value, capture, readback) });
+    // A transparent window's frame is premultiplied: see `frame_capture::finish_capture`.
+    let premultiplied = self.composition.is_some();
+    std::thread::spawn(move || unsafe { read_frame_capture(&fence, fence_value, capture, readback, premultiplied) });
   }
 
   unsafe fn upload_frame_bytes(&mut self, data: &[u8], alignment: usize) -> Result<UploadSlice> {
