@@ -231,6 +231,8 @@ pub(super) struct WindowState {
   /// Inputs dispatched since the window's last presented frame, oldest first.
   #[cfg(feature = "perf_profile")]
   pending_inputs: VecDeque<PendingInput>,
+  /// The frames its render thread draws, and the passes that wait for them.
+  pub(super) render: super::render_frames::RenderFrames,
 }
 
 impl Default for ProfilingHandle {
@@ -545,11 +547,15 @@ impl ProfilingHandle {
         scope_identity: id.into(),
         #[cfg(feature = "perf_profile")]
         pending_inputs: VecDeque::new(),
+        render: Default::default(),
       },
     );
     // A producer still holding the replaced slot can no longer be observed.
     if let Some(replaced) = replaced {
       replaced.phase.set_open(false);
+      if let Some(slot) = &replaced.render.slot {
+        slot.set_open(false);
+      }
     }
     Some(phase)
   }
@@ -577,6 +583,9 @@ impl ProfilingHandle {
     if let Some(window) = state.windows.get_mut(id) {
       window.status.open = open;
       window.phase.set_open(open && !closed);
+      if let Some(slot) = &window.render.slot {
+        slot.set_open(open && !closed);
+      }
     }
   }
 
@@ -598,7 +607,7 @@ impl ProfilingHandle {
     self.record_locked(&mut state, window, started, data);
   }
 
-  fn record_locked(&self, state: &mut State, window: &str, started: Instant, data: SampleData) {
+  pub(super) fn record_locked(&self, state: &mut State, window: &str, started: Instant, data: SampleData) {
     let Some(metadata) = state.windows.get(window) else {
       return;
     };
@@ -757,16 +766,47 @@ impl ProfilingHandle {
       return;
     }
     let mut state = self.inner.state.lock().unwrap_or_else(|error| error.into_inner());
+    self.inputs_presented_locked(&mut state, window, presented);
+  }
+
+  /// [`Self::inputs_presented`] with the collector's lock held.
+  #[cfg(feature = "perf_profile")]
+  pub(super) fn inputs_presented_locked(&self, state: &mut State, window: &str, presented: Option<(u64, Instant)>) {
+    self.inputs_presented_until(state, window, presented, u64::MAX);
+  }
+
+  /// The id the next input of any window is given: the inputs of a window waiting for a frame now have smaller
+  /// ones.
+  #[cfg(feature = "perf_profile")]
+  pub(super) fn next_interaction(state: &State) -> u64 {
+    state.next_interaction
+  }
+
+  /// [`Self::inputs_presented_locked`] for the inputs waiting with an id below `before` alone: a frame the render
+  /// thread presents answers the inputs dispatched before its pass ended, not those dispatched while it drew.
+  #[cfg(feature = "perf_profile")]
+  pub(super) fn inputs_presented_until(
+    &self,
+    state: &mut State,
+    window: &str,
+    presented: Option<(u64, Instant)>,
+    before: u64,
+  ) {
     let Some(metadata) = state.windows.get_mut(window) else {
       return;
     };
-    if metadata.pending_inputs.is_empty() {
+    let count = metadata
+      .pending_inputs
+      .iter()
+      .take_while(|input| input.interaction_id < before)
+      .count();
+    if count == 0 {
       return;
     }
     let mut pending = std::mem::take(&mut metadata.pending_inputs);
-    for input in pending.drain(..) {
+    for input in pending.drain(..count) {
       let (started, data) = input.sample(presented);
-      self.record_locked(&mut state, window, started, data);
+      self.record_locked(state, window, started, data);
     }
     // Keeps the queue's allocation for the next frame's inputs.
     if let Some(metadata) = state.windows.get_mut(window) {

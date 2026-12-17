@@ -179,6 +179,12 @@ fn sample_json(sample: &ProfileSample, detailed: bool) -> Value {
           }
           value
         }).collect::<Vec<_>>(),
+        // Additive within schema_version 1: the frame's spans on the window's render thread, on the clock of
+        // `spans`; empty for a frame drawn on the pass's own thread.
+        "render_spans": pass.render_spans.iter().map(|span| json!({
+          "phase": span.phase.name(), "depth": span.depth,
+          "start_ms": span.start_ns as f64 / 1e6, "end_ms": span.end_ns as f64 / 1e6
+        })).collect::<Vec<_>>(),
         "dropped_spans": pass.dropped_spans,
         "reasons": pass.reasons.names().collect::<Vec<_>>(),
         "present": pass.present.map(|present| json!({

@@ -453,6 +453,7 @@ fn sample(sequence: u64, window: &str, started_ms: f64, total_ms: f64, rendered:
       frame: rendered.then(FrameProfile::default),
       spans: Vec::new(),
       dropped_spans: 0,
+      render_spans: Vec::new(),
       reasons: crate::app::PassReasons::default(),
       present: None,
       counters: None,

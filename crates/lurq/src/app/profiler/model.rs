@@ -510,6 +510,10 @@ pub struct PassSample {
   pub spans: Vec<PhaseSpan>,
   /// Spans past `MAX_SPANS_PER_PASS`, not kept.
   pub dropped_spans: u32,
+  /// The frame's spans on the window's render thread (`Tree::set_render_thread`): the frame itself first
+  /// (`render`, depth 0), then its phases, ordered by start, on the clock of `spans`. They overlap the next pass's
+  /// spans, not this one's. Empty for a frame drawn on the pass's own thread.
+  pub render_spans: Vec<PhaseSpan>,
   /// Why the pass ran (`PassReport::reasons`).
   pub reasons: PassReasons,
   /// Some for a presented pass.

@@ -399,6 +399,24 @@ impl Dx12RenderEngine {
 }
 
 impl RenderEngine for Dx12RenderEngine {
+  fn take_send(&mut self) -> Option<Box<dyn RenderEngine + Send>> {
+    Some(Box::new(std::mem::replace(self, Self::new())))
+  }
+
+  fn frame_slot_waitable(&self) -> Option<std::os::windows::io::RawHandle> {
+    let state = self.state.as_ref()?;
+    if state.frame_slot_waited || state.device_lost || state.frame_latency_waitable.is_invalid() {
+      return None;
+    }
+    Some(state.frame_latency_waitable.0)
+  }
+
+  fn frame_slot_taken(&mut self) {
+    if let Some(state) = &mut self.state {
+      state.frame_slot_waited = true;
+    }
+  }
+
   fn profile_backend(&self) -> &'static str {
     "dx12"
   }
@@ -603,6 +621,11 @@ impl RenderEngine for Dx12RenderEngine {
   }
 }
 
+// SAFETY: Direct3D 12 and DXGI objects are free-threaded; the events (`HANDLE`s) are waited on and closed by
+// whichever thread holds the state; the upload arenas' mapped pointers are written only by the engine that owns
+// them, and one thread holds it at a time. The state moves to the window's render thread; it is never shared.
+unsafe impl Send for Dx12State {}
+
 struct Dx12State {
   #[cfg(feature = "canvas")]
   canvas_sources: Vec<crate::canvas::CanvasHandle>,
@@ -619,6 +642,9 @@ struct Dx12State {
   /// the window's `HWND`.
   _composition: Option<crate::app::composition::WindowComposition>,
   frame_latency_waitable: HANDLE,
+  /// The frame latency object was waited on ahead of the next frame ([`RenderEngine::frame_slot_taken`]): the
+  /// frame does not wait on it again. It counts what it signals, and a second wait would last a refresh more.
+  frame_slot_waited: bool,
   rtv_heap: CpuDescriptorHeap,
   srv_heap: CpuDescriptorHeap,
   sampler_heap: CpuDescriptorHeap,
@@ -2393,6 +2419,7 @@ impl Dx12State {
       swapchain,
       _composition: composition,
       frame_latency_waitable,
+      frame_slot_waited: false,
       rtv_heap,
       srv_heap,
       sampler_heap,
@@ -4346,7 +4373,7 @@ impl Dx12State {
   }
 
   unsafe fn wait_for_frame_latency(&mut self) -> Result<()> {
-    if self.device_lost || self.frame_latency_waitable.is_invalid() {
+    if std::mem::take(&mut self.frame_slot_waited) || self.device_lost || self.frame_latency_waitable.is_invalid() {
       return Ok(());
     }
 

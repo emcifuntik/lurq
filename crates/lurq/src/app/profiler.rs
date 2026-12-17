@@ -36,6 +36,10 @@ mod firefox_export_tests;
 mod latency_tests;
 mod model;
 mod phase_slot;
+mod render_frames;
+#[cfg(all(test, feature = "perf_profile"))]
+mod render_thread_tests;
+pub(crate) use render_frames::{DeferredPass, DrawnFrame};
 #[cfg(all(test, feature = "perf_profile"))]
 mod phase_tests;
 pub(crate) mod producer;

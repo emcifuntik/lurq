@@ -392,6 +392,19 @@ pub(crate) enum McpWaitMode {
   Idle,
 }
 
+/// An MCP call that found its window's tree rebuilt since its last layout (the refs it acts on are laid out where
+/// they were), run again once a pass has laid the window out. A window that draws on lurq's render thread starts
+/// its pass only when its swapchain can take a frame, so a call between two passes meets such a tree more often.
+pub(crate) struct McpDeferredCall {
+  pub(crate) request: shared::McpRequest,
+  /// The window it waits on, as the call's ref named it.
+  pub(crate) window: String,
+  /// Times it has run and been deferred.
+  pub(crate) attempts: u8,
+  /// When it first ran.
+  pub(crate) since: std::time::Instant,
+}
+
 /// Per-tree MCP server state; present only on the root tree.
 pub struct McpState {
   pub(crate) shared: Arc<McpShared>,
@@ -586,8 +599,13 @@ impl Tree {
     let Some(state) = self.mcp.take() else {
       return false;
     };
-    let mut did_work = false;
-    while let Ok(request) = state.receiver.try_recv() {
+    // Calls deferred until their window was laid out, before the ones queued after them; one still waiting runs
+    // nothing, and asks the loop for nothing more than the frame it already asked for and a wake at its deadline
+    // (`Tree::next_timer_at`). The calls after it wait in the queue: they run in the order they were sent.
+    let mut did_work = tools::run_deferred(self, app, &state);
+    while self.mcp_deferred.is_empty()
+      && let Ok(request) = state.receiver.try_recv()
+    {
       // The caller stopped waiting (its reply deadline passed, or it went
       // away) and was already answered with an error: running the call now
       // would act after the client was told it failed.

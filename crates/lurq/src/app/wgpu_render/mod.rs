@@ -533,6 +533,9 @@ pub struct WgpuRenderEngine {
   device: Option<wgpu::Device>,
   queue: Option<wgpu::Queue>,
   requested_present_mode: wgpu::PresentMode,
+  /// The swapchain was waited on ahead of the next frame ([`RenderEngine::frame_slot_taken`]): its acquire does
+  /// not wait again. The frame latency object counts what it signals, and a second wait would last a refresh more.
+  frame_slot_waited: bool,
   quad_pipeline: Option<wgpu::RenderPipeline>,
   glyph_pipeline: Option<wgpu::RenderPipeline>,
   #[cfg(feature = "raster")]
@@ -1146,6 +1149,7 @@ impl WgpuRenderEngine {
       device: None,
       queue: None,
       requested_present_mode: wgpu::PresentMode::Fifo,
+      frame_slot_waited: false,
       quad_pipeline: None,
       glyph_pipeline: None,
       #[cfg(feature = "raster")]
@@ -1509,6 +1513,7 @@ impl WgpuRenderEngine {
     {
       self.composition = None;
     }
+    self.frame_slot_waited = false;
     self.surface_format = None;
     #[cfg(feature = "canvas")]
     {
@@ -1638,6 +1643,7 @@ impl WgpuRenderEngine {
     surface.configure(device, &config);
     self.surface = Some(surface);
     self.surface_configured();
+    self.frame_slot_waited = false;
     self.surface_config = Some(config);
     self.surface_format = Some(format);
     target_format
@@ -2394,31 +2400,44 @@ fn supported_present_mode(requested: wgpu::PresentMode, supported: &[wgpu::Prese
   }
 }
 
-/// Waits until a DX12 swap chain is ready for the next frame, before `get_current_texture`.
+/// wgpu-core's own frame timeout for `get_current_texture`.
+const FRAME_LATENCY_WAIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Waits until a DX12 swap chain is ready for the next frame, before `get_current_texture`, for at most
+/// `timeout`. Returns whether it is: false on a timeout, on other backends, and when the surface has no swap
+/// chain yet.
 ///
 /// With wgpu's default `Dx12UseFrameLatencyWaitableObject::Wait`, `get_current_texture` waits on the
 /// swap chain's frame latency object while it holds the device's fence lock. That wait lasts until
 /// vblank, and `Queue::submit` needs the same lock, so no other thread can submit work meanwhile.
 /// The instance is created with `DontWait`, and this waits on the same object with no wgpu lock held.
-/// It does nothing on other backends, or when the surface has no swap chain yet.
-fn wait_for_frame_latency(surface: &wgpu::Surface<'_>) {
+fn wait_for_frame_latency(surface: &wgpu::Surface<'_>, timeout: std::time::Duration) -> bool {
   #[cfg(windows)]
   {
-    use windows::Win32::System::Threading::WaitForSingleObject;
+    use windows::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
 
-    // wgpu-core's own frame timeout for `get_current_texture`.
-    const FRAME_LATENCY_WAIT_TIMEOUT_MS: u32 = 1000;
-
-    // SAFETY: the HAL surface is only read. The handle belongs to the swap chain, which lurq
-    // reconfigures only on this thread, so it stays open through the wait below.
-    let handle = unsafe { surface.as_hal::<wgpu::hal::api::Dx12>() }.and_then(|hal| unsafe { hal.waitable_handle() });
-    if let Some(handle) = handle {
+    if let Some(handle) = frame_latency_waitable(surface) {
+      let timeout = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
       // SAFETY: `handle` is the swap chain's frame latency waitable object, a valid handle.
-      unsafe { WaitForSingleObject(handle, FRAME_LATENCY_WAIT_TIMEOUT_MS) };
+      return unsafe { WaitForSingleObject(handle, timeout) } == WAIT_OBJECT_0;
     }
+    false
   }
   #[cfg(not(windows))]
-  let _ = surface;
+  {
+    let _ = (surface, timeout);
+    false
+  }
+}
+
+/// The swap chain's frame latency waitable object, on DX12.
+///
+/// The handle belongs to the swap chain, which lurq reconfigures only on the thread that draws with it, so it stays
+/// open through a wait there.
+#[cfg(windows)]
+fn frame_latency_waitable(surface: &wgpu::Surface<'_>) -> Option<windows::Win32::Foundation::HANDLE> {
+  // SAFETY: the HAL surface is only read.
+  unsafe { surface.as_hal::<wgpu::hal::api::Dx12>() }.and_then(|hal| unsafe { hal.waitable_handle() })
 }
 
 struct WindowDisplayPair<'a> {
@@ -2543,6 +2562,13 @@ mod extension_tests {
 }
 
 impl RenderEngine for WgpuRenderEngine {
+  // In a browser the engine holds the page canvas's surface in an `Rc` and is not `Send`: it draws where it is made,
+  // as the trait's default says, and a browser has no render thread of lurq's.
+  #[cfg(not(target_arch = "wasm32"))]
+  fn take_send(&mut self) -> Option<Box<dyn RenderEngine + Send>> {
+    Some(Box::new(std::mem::replace(self, Self::new())))
+  }
+
   fn profile_backend(&self) -> &'static str {
     "wgpu"
   }
@@ -2661,6 +2687,7 @@ impl RenderEngine for WgpuRenderEngine {
         .retain(|key, _| live_images.contains(&key.image_id));
     }
 
+    let frame_slot_waited = std::mem::take(&mut self.frame_slot_waited);
     let device = self.device.as_ref().unwrap();
     let queue = self.queue.as_ref().unwrap();
     let surface = self.surface.as_ref().unwrap();
@@ -2674,7 +2701,9 @@ impl RenderEngine for WgpuRenderEngine {
       .profile_context
       .as_ref()
       .map(|context| context.phase(crate::app::profiler::Phase::RenderAcquire));
-    wait_for_frame_latency(surface);
+    if !frame_slot_waited {
+      wait_for_frame_latency(surface, FRAME_LATENCY_WAIT_TIMEOUT);
+    }
     let output = match surface.get_current_texture() {
       wgpu::CurrentSurfaceTexture::Success(texture) | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
         FrameTarget::Surface(texture)
@@ -2686,7 +2715,7 @@ impl RenderEngine for WgpuRenderEngine {
       wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
         surface.configure(device, config);
         self.surface_configured();
-        wait_for_frame_latency(surface);
+        wait_for_frame_latency(surface, FRAME_LATENCY_WAIT_TIMEOUT);
         match surface.get_current_texture() {
           wgpu::CurrentSurfaceTexture::Success(texture) | wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
             FrameTarget::Surface(texture)
@@ -4157,6 +4186,25 @@ impl RenderEngine for WgpuRenderEngine {
     self.device_is_lost() || self.card_is_back
   }
 
+  #[cfg(windows)]
+  fn frame_slot_waitable(&self) -> Option<std::os::windows::io::RawHandle> {
+    if self.frame_slot_waited {
+      return None;
+    }
+    // See `frame_latency_waitable`: the surface is reconfigured only on the thread that draws with it.
+    self
+      .surface
+      .as_ref()
+      .and_then(frame_latency_waitable)
+      .map(|handle| handle.0)
+  }
+
+  fn frame_slot_taken(&mut self) {
+    if self.surface.is_some() {
+      self.frame_slot_waited = true;
+    }
+  }
+
   fn release_window_surface(&mut self) {
     let _own = app_errors::OwnWork::begin();
     if let Some(device) = &self.device {
@@ -4168,6 +4216,7 @@ impl RenderEngine for WgpuRenderEngine {
     {
       self.composition = None;
     }
+    self.frame_slot_waited = false;
   }
 
   fn wants_redraw(&self) -> bool {
@@ -4905,10 +4954,17 @@ fn write_rgba_texture_data(queue: &wgpu::Queue, texture: &wgpu::Texture, width: 
 /// The shader of a picture of three planes: the NV12 one, with the two of color read from two textures.
 #[cfg(feature = "raster")]
 fn i420_shader_source() -> String {
-  let nv12 = concat!(
+  i420_from_nv12(concat!(
     include_str!("shaders/image_nv12.wgsl"),
     include_str!("shaders/yuv.wgsl")
-  );
+  ))
+}
+
+/// The I420 shader made of the NV12 one's source. A checkout may hold that source with CRLF line ends (Git's
+/// `core.autocrlf` on Windows): its lines are read as LF ones, or the parts replaced below are not found in it.
+#[cfg(feature = "raster")]
+fn i420_from_nv12(nv12: &str) -> String {
+  let nv12 = nv12.replace("\r\n", "\n");
   let bindings = "@group(0) @binding(2) var uv_tex: texture_2d<f32>;\n@group(0) @binding(3) var img_sampler: sampler;";
   let sample = "let uv = textureSample(uv_tex, img_sampler, in.uv).rg;";
   assert!(

@@ -9,7 +9,126 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-17
+
+### 0.84.0 ships with the render thread
+
+- **Question.** master's Unreleased holds enough for 0.84.0 (wgpu 31, `SharedFrames`, the Mac's Edit menu, fixes),
+  while the render thread is still on `feat/render-thread`. Release now, or wait for it?
+- **Decision (Ivan, 2026-12-17: "Разом із рендер-тредом").** 0.84.0 is released with the render thread in it.
+- **Why.** Both break an app's own GPU code: wgpu 31 changes `lurq::wgpu`, and the render thread makes
+  `WgpuFrameExtension` `Send`. An app ports its extensions once, in one release.
+- **What the branch needs first.** Its wasm build (the wgpu engine's `take_send` does not compile where the engine
+  is not `Send`), master merged into it, and a way for an app to keep its windows on the UI thread other than
+  `LURQ_RENDER_THREAD=0`: `WinitWindow::with_render_thread(false)` (Claude, 2026-12-17), with the variable still
+  turning it off for a build that did not.
+- **State.** In work on `feat/render-thread`.
+
 ## 2026-12-16
+
+### The render leaves the UI thread first
+
+- **Question.** lurq does all of a frame on one thread, the UI thread: input, components, layout, text, quads, glyphs,
+  and the GPU's acquire, encode, submit and present. Small apps fit; what does a large one do, and which of the
+  models UI toolkits use (one UI thread with background work, a render or compositor thread, parallel phases of a
+  frame, the app's logic off the UI thread, a thread for each window, an interruptible rebuild) comes first?
+- **Measured (2026-12-16).** Orchester at its `origin/master` on lurq 0.83.0 (by path), release, `perf_profile`, wgpu,
+  the seed `long-chats`, on a 160 Hz screen (6.25 ms a frame), each scenario twice, the machine busy with other
+  builds (the proportions held between runs, the absolute times are high):
+  - Steady frames (scrolling two long chats, typing) take 3–5 ms at the median and 6–7 ms at p95, at the budget:
+    scrolling missed 2–15 vsyncs a run; input to present is 8.5–11 ms at p95. The UI thread is busy 13–28% of the
+    time: the frame's length is the limit, not the thread's throughput.
+  - Of a steady frame's time on the UI thread, the render on the CPU (acquire, encode, submit, present, uploads) is
+    35–40% (1.5–2 ms), layout about 30%, quads and glyphs 15–20%, rebuild and commit 10–15%; text shaping is small
+    while its caches hold. No phase dominates.
+  - First visits spike: one pass of 500 ms, 403 ms of it in `render_encode`, on the first open of the Orchestrator
+    screen and not on the second (likely wgpu creating pipelines; not confirmed); 301 ms in one `subtree_refresh` on
+    the first open of Tasks (14 ms warm).
+- **Decision (Ivan, 2026-12-16: "Так, записати", to taking the render thread first).** The first step is a render
+  thread, the model of Chromium's compositor thread, Flutter's raster thread and Android's RenderThread: the UI
+  thread builds the frame's render list and hands it over, and the render thread acquires, encodes, submits and
+  presents. Components, effects, layout and text stay on the UI thread; windows and their events stay where the
+  platform keeps them (the main thread on macOS and iOS); the web build stays on one thread, behind `cfg` in lurq's
+  own module.
+- **Not decided here** (each its own entry when taken): scrolling and transform and opacity animations driven on
+  the render thread; shaping text in parallel; laying out independent subtrees in parallel; an interruptible
+  rebuild, or warming, for the cold first visits; setting signals from any thread; QuickJS on a thread of its own.
+  How a window's resize gets its synchronous frame is part of the render thread's design.
+- **Why.** It takes the largest single share (1.5–2 ms) off every steady frame, which brings p95 under a 160 Hz
+  budget, and a long encode (a pipeline built the first time) no longer holds input. It is the best-trodden of the
+  models. Parallel phases gain little while a frame is 3–5 ms of many small phases.
+- **Design (Claude, 2026-12-16, on `feat/render-thread`).**
+  - **One render thread for the app, `lurq-render`, not one for each window.** wgpu's engines share their device
+    with the engines made on the same thread (`WgpuDevice::shared`, a `thread_local!`), and the app's extensions,
+    its viewports' views and a video's textures are of that device. Flutter's raster thread and Chromium's
+    compositor thread are one for all as well.
+  - **A proxy in the engine's place.** The tree keeps calling a `RenderEngine`: on the render thread it is a
+    `ThreadedEngine`, which hands each frame over (a copy of the render list; the glyph atlas in it is an `Arc`
+    snapshot) and returns. `RenderEngine::take_send` moves an engine there (lurq's wgpu and DX12 engines can; an
+    app's own engine draws on the UI thread unless it says so), `finish_frames` waits for the frames handed over,
+    `redraw_pending` asks for another frame when the render thread could not draw one or its engine wants one,
+    `draws_later` tells the profiler that the present comes later.
+  - **Where the threads wait for each other.** One frame of a window at a time: the next is handed over once the
+    one before is drawn, which paces the UI thread to the display. The first frame of a size is drawn before the
+    pass returns, for a live resize. A tree with canvases waits for its frame before it paints them again (the app
+    paints them on the UI thread, the engine reads them as it draws). Taking the surface away and letting an engine
+    go wait for the render thread. Every wait gives up after 250 ms (2 s for the surface), so a hung device or a
+    DXGI call that waits for the window's own thread does not hang the window.
+  - **`WgpuFrameExtension: Send`.** Extensions are initialized, prepared and told on the render thread. A break
+    for an app with an extension that is not `Send`.
+  - **On Windows first.** The winit shell turns it on there (`Tree::set_render_thread`); `LURQ_RENDER_THREAD=0`
+    keeps the windows on the UI thread. macOS and iOS ask for a view on the main thread when a surface is made of
+    it, which the render thread does not do yet; the web has one thread.
+  - **The profiler.** The render thread's phases are published in a slot of the window's own
+    (`ProfileContext::for_render_thread`); a pass whose frame the render thread draws keeps its sample until the
+    frame is drawn, and then has the frame's spans (`render_spans`), its render profile and its own present, and
+    the inputs the frame answers are presented by it.
+- **Measured (2026-12-16).** Orchester as above, one build, `LURQ_RENDER_THREAD=0` against the render thread, eight
+  runs of each, alternated: scrolling a long chat missed 6 vsyncs in 484 frames where it missed 41 in 486, and a
+  pass of typing took 1.6 ms at the median where it took 2.6. But input to present grew: 11.1 ms at the median
+  while scrolling (5.5 on the UI thread), 9.1 ms at p95 while typing (6.4). The UI thread now builds a frame before
+  the swapchain can take it, and the render thread waits for an image (`render_acquire`, 4.9 ms at the median
+  while scrolling, where it was well under a millisecond on the UI thread). Part of the UI thread's figure is not
+  measured: an input that came while the UI thread waited for an image waited in the system's queue, before the
+  shell received it.
+- **A frame starts when the swapchain can take it (Ivan, 2026-12-16: "Так, у цій гілці").** The regression above
+  is fixed on the same branch, before anything ships, the way Chromium's BeginFrame and Flutter's vsync-driven
+  frames do it:
+  - After a window's frame is presented, the render thread waits until its swapchain can take the next one: on
+    the same DXGI frame latency object the engine waited on before its acquire, now ahead of it
+    (`RenderEngine::wait_for_frame_slot`); the acquire of the next frame then waits no more. It waits only when it
+    has no job in its queue, so another window's frame or a resize is not held behind it for longer than one
+    refresh, and for at most 50 ms.
+  - Until then the window is not ready (`RenderEngine::ready_for_frame`): the shell neither starts a pass nor asks
+    for a redraw, and the inputs that come meanwhile are dispatched and go into the next frame. The render thread
+    wakes the loop once the window is ready, if a frame was put off.
+  - A pass after a resize is not put off: the first frame of a size goes at once, as before.
+  - First measure (2026-12-16, four runs of each, on a machine a game held at 60% of the GPU, so only a sign): the
+    render thread's acquire no longer waits (0.02 ms at the median while scrolling, where it was 5.2), and input to
+    present at the median was 7.2 ms scrolling and 4.8 typing on the render thread, 6.8 and 5.9 on the UI thread.
+  - Measured to the display (2026-12-17, on a quiet mini PC: integrated GPU, a 144 Hz display, Orchester at
+    `99c4e58f`, two app sessions of four rounds each per thread, alternated, each frame matched to PresentMon's
+    record of when it was shown). The render thread is not later than the UI thread anywhere:
+
+    | Input to display | UI thread p50 / p95 | Render thread p50 / p95 |
+    | --- | --- | --- |
+    | Scrolling, window 800×500 | 31.5 / 34.3 ms | 27.1 / 31.9 ms |
+    | Typing, window 800×500 | 22.2 / 34.0 ms | 21.5 / 30.9 ms |
+    | Scrolling, default window (the GPU is the limit) | 52.9 / 58.9 ms | 43.2 / 54.1 ms |
+    | Typing, default window | 51.5 / 57.5 ms | 39.9 / 51.3 ms |
+
+    `render_acquire` was 0.01–0.02 ms at the median in every run (20, 30, 60 and 144 Hz). From present to display
+    took 17–20 ms there (the window composed by DWM, beside a second display), on both threads alike. lurq's own
+    input-to-present read the UI thread a millisecond lower while typing: it starts when the shell received the
+    input, and on the UI thread an input waited in the system's queue while the thread waited for the display.
+  - The same runs found two faults, fixed on the branch (PR 400): `lurq_act` failed with "UI changed since the last
+    layout" when a call came between a rebuild and the pass the render thread had put off (it now waits for the
+    layout, for at most 2 s); and the three-plane video shader, made of the NV12 one by replacing its text, panicked
+    on a checkout with CRLF line ends (`*.wgsl` are now checked out with LF, and the text is normalized first).
+- **State.** Built on `feat/render-thread`: the render thread, the profiler's part, frames started when the swapchain
+  can take them, their tests and the guide (`docs/.../render-thread.md`). Before it goes to master: the wasm build
+  (`take_send` of the wgpu engine is not `Send` there), merging master's wgpu 31, and a way for an app to keep its
+  windows on the UI thread other than `LURQ_RENDER_THREAD=0`.
 
 ### wgpu 31, and frames another renderer draws (`images::SharedFrames`)
 

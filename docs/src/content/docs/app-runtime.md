@@ -57,6 +57,8 @@ tree.set_root(lurq::components::Text::new("Hello"));
 
 Use a factory, not a prebuilt render engine. Secondary windows, including DevTools, can inherit the same renderer choice by asking the factory for their own engine instance.
 
+The factory is called on the UI thread. On Windows the engine it makes is then moved to lurq's render thread, which draws every window's frames ([The Render Thread](../render-thread/)); an app's own engine stays on the UI thread unless it can be moved (`RenderEngine::take_send`).
+
 ```rust
 tree.set_render_engine_factory(|| {
   Box::new(lurq::app::wgpu_render::WgpuRenderEngine::new())
@@ -211,7 +213,7 @@ winit shell, the emulator and MCP's `lurq_touch` all go through these; a test dr
 - perf overlay updates,
 - DevTools pick/overlay state.
 
-The shell observes `needs_redraw`, requests a redraw, then calls `Tree::pass(app, window)`.
+The shell observes `needs_redraw`, requests a redraw, then calls `Tree::pass(app, window)`. On Windows the pass hands its frame to the render thread and returns, and the shell starts a window's next pass only when the render thread can take its frame at once; the inputs that come meanwhile go into that frame ([How A Frame Goes](../render-thread/#how-a-frame-goes)).
 
 While a video plays, the shell presents its frames, and the redraws asked for meanwhile, straight from the loop. A
 window that cannot be seen presents none: its surface gives no frame to draw into.
