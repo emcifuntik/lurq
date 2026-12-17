@@ -3,7 +3,9 @@
 //! the window lets an input method compose only while a text input that takes
 //! composition has focus, with its candidate window at that input's caret.
 //! On Windows a hidden system caret follows the same caret while the window
-//! has focus, for other processes to find ([`super::system_caret`]).
+//! has focus, for other processes to find ([`super::system_caret`]); on macOS
+//! the window's view says the input is its focused accessibility element, at
+//! that caret ([`super::macos_caret`]).
 
 use winit::{
   dpi::{LogicalPosition, LogicalSize},
@@ -32,6 +34,8 @@ pub(super) struct ImeSync {
   area: Option<ImeCursorArea>,
   #[cfg(windows)]
   caret: super::system_caret::SystemCaret,
+  #[cfg(target_os = "macos")]
+  caret: super::macos_caret::MacosCaret,
 }
 
 impl ImeSync {
@@ -68,5 +72,11 @@ impl ImeSync {
     // A thread has one caret: a window that has lost focus gives it up.
     #[cfg(windows)]
     self.caret.follow(window, area.filter(|_| window.has_focus()));
+    // A window keeps its focused element while another has the focus: the system asks the key window's.
+    #[cfg(target_os = "macos")]
+    self.caret.follow(
+      window,
+      area.map(|area| super::macos_caret::CaretPlace::new(area, tree.focused_text_input_bounds())),
+    );
   }
 }

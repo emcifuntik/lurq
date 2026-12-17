@@ -47,6 +47,8 @@ mod loop_wait;
 #[cfg(test)]
 mod loop_wait_tests;
 #[cfg(target_os = "macos")]
+mod macos_caret;
+#[cfg(target_os = "macos")]
 mod macos_controls;
 #[cfg(target_os = "macos")]
 mod macos_urls;
