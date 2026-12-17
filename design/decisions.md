@@ -50,7 +50,13 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   into lurq on wgpu 31 in `examples/shared_frames.rs` and on the gallery's GPU Viewport page, looked at under the
   `wgpu` renderer on Direct3D 12 and Vulkan and under the `dx12` one, resized; `shared_frames_tests` hold it under
   Direct3D 12 and Vulkan. macOS and iOS (`IOSurface`) built the same day and checked to compile for both, with a
-  test of the buffers' giving out, showing and resizing; not run on a Mac yet.
+  test of the buffers' giving out, showing and resizing. Run on a Mac on 2026-12-17 (apple-checks.md, 9): the test
+  passes on Metal; the example's triangle and the gallery's rings of wgpu 30 are drawn with the bytes written,
+  resized hundreds of times without an empty box, a torn row, a ring run out or memory kept; the gallery's engine
+  ends with its page; the decoders' frames and the sample clip are as before. Two things fixed there: a viewport of
+  shared frames kept the shape of its 300 by 150 and did not fill its share of a column (on Windows too), and a
+  `BGRA` frame larger than its picture would have been drawn whole. Not seen: sixty a second (the session's timers
+  slept 40% long, so the engine drew 40), a Mac with two cards, iOS.
 
 ### An open modal is the layer it was; a moving layer's clips reuse their buffers (issues #386, #387)
 
