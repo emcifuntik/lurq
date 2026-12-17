@@ -2487,6 +2487,9 @@ mod extension_tests {
 }
 
 impl RenderEngine for WgpuRenderEngine {
+  // In a browser the engine holds the page canvas's surface in an `Rc` and is not `Send`: it draws where it is made,
+  // as the trait's default says, and a browser has no render thread of lurq's.
+  #[cfg(not(target_arch = "wasm32"))]
   fn take_send(&mut self) -> Option<Box<dyn RenderEngine + Send>> {
     Some(Box::new(std::mem::replace(self, Self::new())))
   }
