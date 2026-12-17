@@ -92,22 +92,24 @@ pub struct WinitWindow {
   attrs: WindowAttributes,
   start_without_focus: bool,
   corner_radius: Option<WindowCornerRadius>,
+  render_thread: bool,
   on_tick: Option<TickFn>,
   on_paint: Option<PaintFn>,
   on_position_changed: Option<PositionChangedFn>,
   on_size_changed: Option<SizeChangedFn>,
 }
 
-/// The windows draw on lurq's render thread on Windows (`Tree::set_render_thread`), unless `LURQ_RENDER_THREAD`
-/// is `0`. Elsewhere they draw on the UI thread: macOS and iOS ask for their views on the main thread when a surface
-/// is made of them, which the render thread does not do yet.
-fn draw_on_render_thread(tree: &mut Tree) {
+/// The windows draw on lurq's render thread on Windows (`Tree::set_render_thread`), unless the app said otherwise
+/// ([`WinitWindow::with_render_thread`]) or `LURQ_RENDER_THREAD` is `0`. Elsewhere they draw on the UI thread: macOS
+/// and iOS ask for their views on the main thread when a surface is made of them, which the render thread does not
+/// do yet.
+fn draw_on_render_thread(tree: &mut Tree, wanted: bool) {
   #[cfg(target_os = "windows")]
-  if std::env::var_os("LURQ_RENDER_THREAD").is_none_or(|value| value != "0") {
+  if wanted && std::env::var_os("LURQ_RENDER_THREAD").is_none_or(|value| value != "0") {
     tree.set_render_thread(true);
   }
   #[cfg(not(target_os = "windows"))]
-  let _ = tree;
+  let _ = (tree, wanted);
 }
 
 impl WinitWindow {
@@ -118,11 +120,21 @@ impl WinitWindow {
       attrs: WindowAttributes::default(),
       start_without_focus: false,
       corner_radius: None,
+      render_thread: true,
       on_tick: None,
       on_paint: None,
       on_position_changed: None,
       on_size_changed: None,
     }
+  }
+
+  /// Whether the windows draw on lurq's render thread, on by default where there is one (Windows): the UI thread
+  /// lays a frame out and hands it over, and the render thread encodes, submits and presents it while the UI thread
+  /// goes on to the next input. `false` keeps them on the UI thread, for an app whose own render engine or frame
+  /// extension must stay there. `LURQ_RENDER_THREAD=0` turns it off as well, for a build that did not.
+  pub fn with_render_thread(mut self, on: bool) -> Self {
+    self.render_thread = on;
+    self
   }
 
   pub fn with_title(mut self, title: &str) -> Self {
@@ -299,7 +311,7 @@ impl WinitWindow {
     }
     let mut tree = self.tree;
     tree.window().attach_shell(waker.clone());
-    draw_on_render_thread(&mut tree);
+    draw_on_render_thread(&mut tree, self.render_thread);
     #[cfg(feature = "mcp")]
     tree.set_mcp_waker(waker.clone());
     // A paste's text comes from the browser a turn later; see `clipboard::web`.

@@ -23,15 +23,25 @@ turns it on.
 | | Draws on |
 | --- | --- |
 | Windows, `WinitWindow` | The render thread, with `wgpu` (Direct3D 12 or Vulkan) and with lurq's `dx12` renderer. |
-| Windows, `LURQ_RENDER_THREAD=0` | The UI thread, as before. |
+| Windows, `WinitWindow::with_render_thread(false)` or `LURQ_RENDER_THREAD=0` | The UI thread, as before. |
 | macOS and iOS | The UI thread. A surface of a view is made on the main thread there, which the render thread does not do yet. |
 | A browser | The UI thread: a page has one thread ([Web](../web/)). |
 | A tree driven by the app or its tests (`Tree::pass`, `pass_headless`) | The UI thread, unless the tree is told otherwise. |
 
-`Tree::set_render_thread(on)` turns it on or off for a tree and the windows it opens. `WinitWindow` turns it on for
-its windows on Windows when it starts, unless the environment variable `LURQ_RENDER_THREAD` is `0`; that is the
-switch to compare the two, or to go back if something draws wrong. Told after the tree's engine was made, the tree
-makes the engine again with its [factory](../app-runtime/#render-engine-factory).
+`WinitWindow` turns it on for its windows on Windows when it starts. An app keeps them on the UI thread with
+`WinitWindow::with_render_thread(false)`, for a render engine or a frame extension of its own that must stay there.
+The environment variable `LURQ_RENDER_THREAD=0` does the same for a build that did not: it is the switch to compare
+the two, or to go back if something draws wrong.
+
+```rust
+WinitWindow::new(app, tree)
+  .with_render_thread(false)
+  .run();
+```
+
+`Tree::set_render_thread(on)` turns it on or off for a tree and the windows it opens, for a tree driven without
+`WinitWindow`. Told after the tree's engine was made, the tree makes the engine again with its
+[factory](../app-runtime/#render-engine-factory).
 
 There is one render thread for the whole app, not one for each window. lurq's `wgpu` engines share their device
 with the engines made on the same thread, and the app's frame extensions, its viewports' views and a video's

@@ -9,6 +9,21 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-17
+
+### 0.84.0 ships with the render thread
+
+- **Question.** master's Unreleased holds enough for 0.84.0 (wgpu 31, `SharedFrames`, the Mac's Edit menu, fixes),
+  while the render thread is still on `feat/render-thread`. Release now, or wait for it?
+- **Decision (Ivan, 2026-12-17: "Разом із рендер-тредом").** 0.84.0 is released with the render thread in it.
+- **Why.** Both break an app's own GPU code: wgpu 31 changes `lurq::wgpu`, and the render thread makes
+  `WgpuFrameExtension` `Send`. An app ports its extensions once, in one release.
+- **What the branch needs first.** Its wasm build (the wgpu engine's `take_send` does not compile where the engine
+  is not `Send`), master merged into it, and a way for an app to keep its windows on the UI thread other than
+  `LURQ_RENDER_THREAD=0`: `WinitWindow::with_render_thread(false)` (Claude, 2026-12-17), with the variable still
+  turning it off for a build that did not.
+- **State.** In work on `feat/render-thread`.
+
 ## 2026-12-16
 
 ### The render leaves the UI thread first
