@@ -52,6 +52,8 @@ mod macos_controls;
 mod macos_urls;
 mod native_resize;
 mod notched_wheel;
+#[cfg(windows)]
+mod system_caret;
 #[cfg(test)]
 mod touch_delivery_tests;
 mod trackpad_gestures;
@@ -1196,6 +1198,10 @@ impl ManagedWindow {
       }
       WindowEvent::Focused(focused) => {
         self.tree.window().set_focused(focused);
+        // The thread's system caret goes with the focus: given up at once when it is lost.
+        if let Some(window) = &self.window {
+          self.ime.apply(window, &self.tree);
+        }
         // A window that takes focus may be coming back from the system's settings.
         if focused {
           sync_system_motion(app);
@@ -1845,6 +1851,9 @@ impl ManagedSecondaryWindow {
       }
       WindowEvent::Focused(focused) => {
         tree.window().set_focused(focused);
+        if let Some(window) = &self.window {
+          self.ime.apply(window, tree);
+        }
         if focused {
           sync_system_motion(app);
         }

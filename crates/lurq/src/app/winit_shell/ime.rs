@@ -2,6 +2,8 @@
 //! same on Windows and macOS: winit's `Ime` events become [`ImeEvent`]s, and
 //! the window lets an input method compose only while a text input that takes
 //! composition has focus, with its candidate window at that input's caret.
+//! On Windows a hidden system caret follows the same caret while the window
+//! has focus, for other processes to find ([`super::system_caret`]).
 
 use winit::{
   dpi::{LogicalPosition, LogicalSize},
@@ -28,6 +30,8 @@ pub(super) fn to_ime_event(ime: Ime) -> ImeEvent {
 pub(super) struct ImeSync {
   target: Option<usize>,
   area: Option<ImeCursorArea>,
+  #[cfg(windows)]
+  caret: super::system_caret::SystemCaret,
 }
 
 impl ImeSync {
@@ -51,19 +55,18 @@ impl ImeSync {
       self.target = target;
       self.area = None;
     }
-    if target.is_none() {
-      return;
+    let area = target.and_then(|_| tree.ime_cursor_area());
+    if area != self.area {
+      if let Some(area) = area {
+        window.set_ime_cursor_area(
+          LogicalPosition::new(f64::from(area.x), f64::from(area.y)),
+          LogicalSize::new(f64::from(area.width), f64::from(area.height)),
+        );
+      }
+      self.area = area;
     }
-    let area = tree.ime_cursor_area();
-    if area == self.area {
-      return;
-    }
-    if let Some(area) = area {
-      window.set_ime_cursor_area(
-        LogicalPosition::new(f64::from(area.x), f64::from(area.y)),
-        LogicalSize::new(f64::from(area.width), f64::from(area.height)),
-      );
-    }
-    self.area = area;
+    // A thread has one caret: a window that has lost focus gives it up.
+    #[cfg(windows)]
+    self.caret.follow(window, area.filter(|_| window.has_focus()));
   }
 }
