@@ -119,7 +119,14 @@ mod macos {
         }
         last = Instant::now();
         let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
-        let file = app.mainMenu().unwrap().itemAtIndex(1).unwrap().submenu().unwrap();
+        // Found by its title: the application's menu, and lurq's Edit menu, may stand before it.
+        let file = app
+          .mainMenu()
+          .unwrap()
+          .itemWithTitle(&NSString::from_str("File"))
+          .expect("the File menu")
+          .submenu()
+          .unwrap();
         match phase {
           0 => file.performActionForItemAtIndex(0),
           1 => {
@@ -129,7 +136,8 @@ mod macos {
           2 => {
             assert_eq!(check.activations.load(Ordering::SeqCst), 2);
             assert_eq!(check.keys.load(Ordering::SeqCst), 0, "menu-owned keys reached the tree");
-            send_key(&app, "x", 7);
+            // A key no menu owns: lurq's Edit menu has Command-X (Cut).
+            send_key(&app, "k", 40);
             controller.set(bar(false));
           }
           3 => {

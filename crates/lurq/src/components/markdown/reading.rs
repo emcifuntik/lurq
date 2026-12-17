@@ -556,7 +556,7 @@ mod tests {
     );
     assert!(value.text[line..].starts_with("<div"));
     // What the line says round its words is shown where they start and end.
-    assert_eq!(shown.ranges(line..line + 4), vec![]);
+    assert_eq!(shown.ranges(line..line + 4), Vec::<std::ops::Range<usize>>::new());
     let all = value.text.find("An HTML block.").unwrap();
     assert_eq!(shown.ranges(all..all + 14), vec![words..words + 14]);
   }
