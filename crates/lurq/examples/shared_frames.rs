@@ -271,9 +271,17 @@ fn fs_main(in: Out) -> @location(0) vec4<f32> {
   /// The engine's thread: it draws a frame each sixtieth of a second into a texture lurq gives it, until `stop`.
   fn run_engine(frames: SharedFrames, stop: Arc<AtomicBool>) {
     let start = Instant::now();
+    let mut next = start;
     let mut engine: Option<Engine> = None;
     while !stop.load(Ordering::Acquire) {
-      std::thread::sleep(FRAME);
+      // Each frame has its time, a sixtieth of a second after the last one's, and the engine sleeps until it: a
+      // system that wakes a sleep late (macOS lets a timer run late by a part of its length) takes that from the next
+      // sleep, not from the frame rate. An engine that falls behind starts again from now, and draws no frames twice.
+      next += FRAME;
+      match next.checked_duration_since(Instant::now()) {
+        Some(wait) => std::thread::sleep(wait),
+        None => next = Instant::now(),
+      }
       // lurq says which card it draws on once its renderer has started; the engine's device is of that card.
       if engine.is_none() {
         engine = engine_on(&frames);
