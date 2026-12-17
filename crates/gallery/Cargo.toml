@@ -28,12 +28,17 @@ lurq = { path = "../lurq", features = ["http", "persistent_storage"] }
 
 # The decoder of the Video Player page that stands for an app's own: a Direct3D 11 device that writes
 # textures lurq draws (`src/card_demo.rs`). And DirectX 12, which `--renderer dx12` draws the gallery with.
+# And the engine of the GPU Viewport page, of another version of wgpu than lurq's, which draws into the textures
+# lurq shares with it (`src/shared_demo.rs`).
 [target.'cfg(windows)'.dependencies]
 lurq = { path = "../lurq", features = ["dx12"] }
+wgpu30 = { package = "wgpu", version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"] }
+pollster = "0.4"
 windows = { version = "0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D12",
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Security",
@@ -46,6 +51,14 @@ core-foundation-sys = "0.8"
 objc2 = "0.6"
 core-video-sys = { version = "0.1", default-features = false }
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice", "MTLEvent"] }
+
+# The engine of the GPU Viewport page on macOS, of another version of wgpu than lurq's: wgpu 30 under Metal, which
+# makes a texture of the `IOSurface` lurq shares and signals its `MTLSharedEvent` (`src/shared_demo.rs`).
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu30 = { package = "wgpu", version = "30", default-features = false, features = ["std", "parking_lot", "metal", "wgsl"] }
+pollster = "0.4"
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice", "MTLTexture", "MTLPixelFormat", "MTLEvent", "MTLResource", "MTLCommandQueue", "MTLCommandBuffer", "objc2-io-surface"] }
+objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "IOSurfaceRef"] }
 
 # The gallery as a page: `scripts/gallery-web.py`. What it asks the browser for is in `src/web.rs`.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

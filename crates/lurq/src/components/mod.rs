@@ -8,7 +8,7 @@ mod draggable;
 mod drop_zone;
 #[cfg(feature = "form")]
 mod form;
-#[cfg(all(feature = "raster", feature = "wgpu"))]
+#[cfg(all(feature = "raster", any(feature = "wgpu", all(windows, feature = "dx12"))))]
 mod gpu_viewport;
 mod grid;
 #[cfg(feature = "raster")]
@@ -72,7 +72,7 @@ pub use form::{
   FormSecondaryButtonProps, FormSliderInput, FormSliderInputProps, FormTextInput, FormTextInputProps, FormValue,
   FormValues, ResolvedControl, ValidationResult, validators,
 };
-#[cfg(all(feature = "raster", feature = "wgpu"))]
+#[cfg(all(feature = "raster", any(feature = "wgpu", all(windows, feature = "dx12"))))]
 pub use gpu_viewport::GpuViewport;
 pub use grid::Grid;
 #[cfg(feature = "raster")]

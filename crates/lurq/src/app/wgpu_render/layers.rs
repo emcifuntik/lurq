@@ -235,7 +235,7 @@ impl LayerCompositor {
       vertex: wgpu::VertexState {
         module: &shader,
         entry_point: Some("vs_main"),
-        buffers: &[QuadVertex::desc()],
+        buffers: &[Some(QuadVertex::desc())],
         compilation_options: Default::default(),
       },
       fragment: Some(wgpu::FragmentState {
@@ -309,7 +309,7 @@ impl LayerCompositor {
         vertex: wgpu::VertexState {
           module: blur_shader,
           entry_point: Some("vs_main"),
-          buffers: &[QuadVertex::desc()],
+          buffers: &[Some(QuadVertex::desc())],
           compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -499,6 +499,7 @@ impl LayerCompositor {
         | wgpu::TextureUsages::COPY_SRC
         | wgpu::TextureUsages::COPY_DST,
       view_formats: &[],
+      texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     let uniform = device.create_buffer(&wgpu::BufferDescriptor {

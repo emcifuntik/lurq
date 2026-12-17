@@ -27,6 +27,8 @@ mod layers;
 mod planes_drawn;
 #[cfg(test)]
 mod quad_tests;
+#[cfg(all(test, windows, feature = "raster"))]
+mod shared_frames_tests;
 mod surface_proxy;
 mod vertex;
 #[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
@@ -274,8 +276,6 @@ enum CachedImageTexture {
     bind_group: wgpu::BindGroup,
     view: wgpu::TextureView,
     _held: MacosNativeRgbaTexture,
-    width: u32,
-    height: u32,
     version: u64,
   },
   Rgba {
@@ -429,16 +429,13 @@ impl CachedImageTexture {
   fn is_compatible(&self, image: &crate::images::ImageCmd) -> bool {
     match self {
       Self::ExternalRgba { .. } => false,
-      // Frames of a pixel buffer: the same frames while the picture is as large.
+      // Frames of a pixel buffer, each drawn at its buffer's own size: another frame is another version
+      // (`is_another_frame_of_the_card`).
       #[cfg(any(target_os = "macos", target_os = "ios"))]
-      Self::CvRgba { width, height, .. } => {
-        *width == image.image_width
-          && *height == image.image_height
-          && image
-            .native
-            .as_ref()
-            .is_some_and(|native| native.backend() == crate::images::NativeImageBackend::MacosCvPixelBufferNv12)
-      }
+      Self::CvRgba { .. } => image
+        .native
+        .as_ref()
+        .is_some_and(|native| native.backend() == crate::images::NativeImageBackend::MacosCvPixelBufferNv12),
       Self::Rgba {
         width,
         height,
@@ -465,7 +462,7 @@ impl CachedImageTexture {
       }
       #[cfg(windows)]
       Self::Card(opened) => {
-        card_frames::of(image).is_some_and(|frames| opened.is_of(frames, (image.image_width, image.image_height)))
+        card_frames::of(image).is_some_and(|frames| opened.is_of(&frames, (image.image_width, image.image_height)))
       }
     }
   }
@@ -738,10 +735,9 @@ fn device_descriptor_with(
 ) -> wgpu::DeviceDescriptor<'static> {
   // A frame of a video that stays on the card is an NV12 texture, where the card has them.
   #[cfg(all(windows, feature = "raster"))]
-  let optional_features = optional_features
-    | wgpu::Features::TEXTURE_FORMAT_NV12
-    // Under Vulkan such a frame is a texture of Direct3D given to it by its handle.
-    | wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32;
+  // Under Vulkan such a frame is a texture of Direct3D given to it by its handle, which wgpu takes where the
+  // driver has `VK_KHR_external_memory_win32`, without being asked.
+  let optional_features = optional_features | wgpu::Features::TEXTURE_FORMAT_NV12;
   // A frame of ten bits that stays on the card is two planes of 16-bit unorm.
   #[cfg(all(any(target_os = "macos", target_os = "ios"), feature = "raster"))]
   let optional_features = optional_features | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM;
@@ -1537,7 +1533,13 @@ impl WgpuRenderEngine {
     let format = self
       .surface_format
       .filter(|format| caps.formats.contains(format))
-      .or_else(|| caps.formats.iter().copied().find(|format| !format.is_srgb()))
+      .or_else(|| {
+        caps
+          .formats
+          .iter()
+          .copied()
+          .find(|format| format.remove_srgb_suffix() == *format)
+      })
       .unwrap_or(caps.formats[0]);
     let target_format = render_target_format(format);
 
@@ -1565,6 +1567,7 @@ impl WgpuRenderEngine {
         vec![target_format]
       },
       desired_maximum_frame_latency: SURFACE_FRAME_LATENCY,
+      color_space: wgpu::SurfaceColorSpace::Auto,
     };
     surface.configure(device, &config);
     self.surface = Some(surface);
@@ -1843,7 +1846,7 @@ impl WgpuRenderEngine {
       vertex: wgpu::VertexState {
         module: &quad_shader,
         entry_point: Some("vs_main"),
-        buffers: &[QuadVertex::desc(), QuadInstance::desc()],
+        buffers: &[Some(QuadVertex::desc()), Some(QuadInstance::desc())],
         compilation_options: Default::default(),
       },
       fragment: Some(wgpu::FragmentState {
@@ -1916,7 +1919,7 @@ impl WgpuRenderEngine {
       vertex: wgpu::VertexState {
         module: &glyph_shader,
         entry_point: Some("vs_main"),
-        buffers: &[QuadVertex::desc(), GlyphInstance::desc()],
+        buffers: &[Some(QuadVertex::desc()), Some(GlyphInstance::desc())],
         compilation_options: Default::default(),
       },
       fragment: Some(wgpu::FragmentState {
@@ -2054,7 +2057,7 @@ impl WgpuRenderEngine {
         vertex: wgpu::VertexState {
           module: &image_shader,
           entry_point: Some("vs_main"),
-          buffers: &[QuadVertex::desc(), ImageInstance::desc()],
+          buffers: &[Some(QuadVertex::desc()), Some(ImageInstance::desc())],
           compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -2082,7 +2085,7 @@ impl WgpuRenderEngine {
         vertex: wgpu::VertexState {
           module: &nv12_image_shader,
           entry_point: Some("vs_main"),
-          buffers: &[QuadVertex::desc(), ImageInstance::desc()],
+          buffers: &[Some(QuadVertex::desc()), Some(ImageInstance::desc())],
           compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -2156,7 +2159,7 @@ impl WgpuRenderEngine {
         vertex: wgpu::VertexState {
           module: &i420_image_shader,
           entry_point: Some("vs_main"),
-          buffers: &[QuadVertex::desc(), ImageInstance::desc()],
+          buffers: &[Some(QuadVertex::desc()), Some(ImageInstance::desc())],
           compilation_options: Default::default(),
         },
         fragment: Some(wgpu::FragmentState {
@@ -2299,6 +2302,7 @@ impl WgpuRenderEngine {
           format: config.format,
           usage: config.usage,
           view_formats: &config.view_formats,
+          texture_binding_view_dimension: None,
         },
       )));
     }
@@ -2678,6 +2682,7 @@ impl RenderEngine for WgpuRenderEngine {
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
       });
       let view = texture.create_view(&Default::default());
       let glyph_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -2969,7 +2974,7 @@ impl RenderEngine for WgpuRenderEngine {
           let size = (img.image_width, img.image_height);
           // Kept though nothing opens them: they are not asked for again in each frame.
           let opened =
-            card_frames::Opened::open(device, frames, size, &self.card_leases, &mut self.card_readers, &bind);
+            card_frames::Opened::open(device, &frames, size, &self.card_leases, &mut self.card_readers, &bind);
           self
             .image_texture_cache
             .insert(img.image_id, CachedImageTexture::Card(opened));
@@ -4018,7 +4023,7 @@ impl RenderEngine for WgpuRenderEngine {
     if self.device_is_lost() {
       output.texture().destroy();
     }
-    output.present();
+    output.present(queue);
     let _present_dur = profile_elapsed!(_present_start);
     #[cfg(feature = "perf_profile")]
     drop(_present_phase);
@@ -4118,9 +4123,9 @@ impl FrameTarget {
     }
   }
 
-  fn present(self) {
+  fn present(self, queue: &wgpu::Queue) {
     if let Self::Surface(output) = self {
-      output.present();
+      queue.present(output);
     }
   }
 }
@@ -4166,7 +4171,16 @@ impl WgpuFrameCaptureReadback {
         }
       }
 
-      let data = slice.get_mapped_range();
+      let data = match slice.get_mapped_range() {
+        Ok(data) => data,
+        Err(error) => {
+          self
+            .capture
+            .target
+            .fail(format!("failed to read the screenshot's readback buffer: {error}"));
+          return;
+        }
+      };
       let bgra = matches!(
         self.format,
         wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
@@ -4358,6 +4372,7 @@ fn create_rgba_frame_texture(
     format: wgpu::TextureFormat::Rgba8UnormSrgb,
     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   write_rgba_texture_data(queue, &texture, width, height, data);
   let view = texture.create_view(&Default::default());
@@ -4436,6 +4451,7 @@ fn create_nv12_cached_image_texture(
     format: wgpu::TextureFormat::R8Unorm,
     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   let uv_texture = device.create_texture(&wgpu::TextureDescriptor {
     label: Some("lurq_nv12_uv"),
@@ -4450,6 +4466,7 @@ fn create_nv12_cached_image_texture(
     format: wgpu::TextureFormat::Rg8Unorm,
     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   if !write_nv12_image_textures(queue, &y_texture, &uv_texture, image) {
     return None;
@@ -4618,11 +4635,22 @@ fn create_macos_native_bgra_cached_image_texture(
   native: crate::images::NativeImageData,
   buffer: crate::images::MacosCvPixelBuffer,
 ) -> Option<CachedImageTexture> {
+  // The picture's size, the part of the buffer from its top left a decoder's picture is (a codec's 1088 rows hold
+  // 1080). Frames another renderer draws to their box have no picture of their own: the buffer is all of it.
+  let (width, height) = if native.is_shapeless() {
+    buffer.size()
+  } else {
+    let (buffer_width, buffer_height) = buffer.size();
+    (
+      image.image_width.min(buffer_width),
+      image.image_height.min(buffer_height),
+    )
+  };
   let (texture, cv_texture) = create_macos_native_plane_texture(
     device,
     buffer.as_ptr(),
-    image.image_width,
-    image.image_height,
+    width,
+    height,
     0,
     objc2_metal::MTLPixelFormat::BGRA8Unorm_sRGB,
     wgpu::TextureFormat::Bgra8UnormSrgb,
@@ -4655,8 +4683,6 @@ fn create_macos_native_bgra_cached_image_texture(
       _buffer: buffer,
       _cv_texture: cv_texture,
     },
-    width: image.image_width,
-    height: image.image_height,
     version: image.version,
   })
 }
@@ -4743,6 +4769,7 @@ fn create_macos_native_plane_texture(
         height,
         depth: 1,
       },
+      None,
     )
   };
   let texture = unsafe {
@@ -4761,7 +4788,10 @@ fn create_macos_native_plane_texture(
         format: wgpu_format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
       },
+      wgpu::TextureUses::UNINITIALIZED,
+      true,
     )
   };
   Some((texture, CvMetalTexture { ptr: cv_texture }))
@@ -4880,6 +4910,7 @@ fn create_i420_cached_image_texture(
       format: wgpu::TextureFormat::R8Unorm,
       usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
       view_formats: &[],
+      texture_binding_view_dimension: None,
     })
   };
   let textures = [
@@ -5300,6 +5331,7 @@ mod tests {
       alpha_mode: wgpu::CompositeAlphaMode::Opaque,
       view_formats: vec![],
       desired_maximum_frame_latency: 1,
+      color_space: wgpu::SurfaceColorSpace::Auto,
     });
 
     // A burst of size events (a live resize) only records the latest size.
@@ -5366,8 +5398,8 @@ fn canvas_image_flag(native: &Option<crate::images::NativeImageData>) -> f32 {
   #[cfg(windows)]
   if native
     .as_ref()
-    .and_then(|n| n.payload::<crate::images::CardFrames>())
-    .is_some_and(crate::images::CardFrames::is_rgba)
+    .and_then(crate::images::NativeImageData::card_frames)
+    .is_some_and(|frames| frames.is_rgba())
   {
     return 1.;
   }

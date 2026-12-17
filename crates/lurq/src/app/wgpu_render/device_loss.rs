@@ -476,6 +476,7 @@ mod refused {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
       })
       .create_view(&Default::default())
   }
@@ -581,6 +582,7 @@ mod told_by_wgpu {
       format: wgpu::TextureFormat::Rgba8Unorm,
       usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
       view_formats: &[],
+      texture_binding_view_dimension: None,
     });
     let _view = texture.create_view(&Default::default());
     queue.submit([device.create_command_encoder(&Default::default()).finish()]);
@@ -648,6 +650,7 @@ mod tests {
       format: wgpu::TextureFormat::Rgba8Unorm,
       usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
       view_formats: &[],
+      texture_binding_view_dimension: None,
     });
     let _view = texture.create_view(&Default::default());
     queue.submit([device.create_command_encoder(&Default::default()).finish()]);
@@ -724,6 +727,7 @@ mod tests {
       format: wgpu::TextureFormat::Rgba8Unorm,
       usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
       view_formats: &[],
+      texture_binding_view_dimension: None,
     });
     again.queue.write_texture(
       texture.as_image_copy(),

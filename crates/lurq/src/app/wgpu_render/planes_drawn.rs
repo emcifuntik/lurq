@@ -94,6 +94,7 @@ pub(super) fn drawn(
     format: wgpu::TextureFormat::Rgba8Unorm,
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   let view = target.create_view(&Default::default());
   let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
@@ -146,7 +147,7 @@ pub(super) fn drawn(
   device
     .poll(wgpu::PollType::wait_indefinitely())
     .expect("the card answers");
-  let mapped = read.slice(..).get_mapped_range();
+  let mapped = read.slice(..).get_mapped_range().expect("the buffer is mapped");
   let mut pixels = Vec::with_capacity((width * height * 4) as usize);
   for line in mapped.chunks(row as usize) {
     pixels.extend_from_slice(&line[..(width * 4) as usize]);

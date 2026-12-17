@@ -10,11 +10,11 @@ pub(super) fn pipeline(
   mode: u8,
 ) -> RenderPipeline {
   let attributes = vertex_attr_array![0=>Float32x2,1=>Float32x2,2=>Float32x4];
-  let buffers = [VertexBufferLayout {
+  let buffers = [Some(VertexBufferLayout {
     array_stride: std::mem::size_of::<Vertex>() as u64,
     step_mode: VertexStepMode::Vertex,
     attributes: &attributes,
-  }];
+  })];
   let stencil = StencilFaceState {
     // A whole-tile composite ignores the stencil: its own clipping was already
     // applied to the draws inside the layer.

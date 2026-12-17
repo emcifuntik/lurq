@@ -3181,12 +3181,21 @@ impl Dx12State {
     let card = match image
       .native
       .as_ref()
-      .and_then(|native| native.payload::<crate::images::CardFrames>())
+      .and_then(crate::images::NativeImageData::card_frames)
     {
-      Some(frames) => match self.card_frame(image, frames)? {
+      Some(frames) => match self.card_frame(image, &frames)? {
         Some(card) => Some(card),
         None => return Ok(()),
       },
+      // Frames another renderer draws, none shown yet.
+      None
+        if image
+          .native
+          .as_ref()
+          .is_some_and(|native| native.backend() == crate::images::NativeImageBackend::CardFrames) =>
+      {
+        return Ok(());
+      }
       None => None,
     };
     let descriptor_index = if let Some(index) = canvas_descriptor {
