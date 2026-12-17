@@ -1551,7 +1551,7 @@ impl WgpuRenderEngine {
 
   /// A transparent window's surface on Windows, under Direct3D 12: on a visual of the window's composition, which
   /// takes the frame's alpha, where a surface made for the window's `HWND` is opaque. `None` for any other window,
-  /// and where the composition cannot be made (the window is then drawn opaque, as it was).
+  /// and where the composition cannot be made: the window is then drawn opaque, on its page (`presents_alpha`).
   #[cfg(windows)]
   fn create_composition_surface(
     &mut self,
@@ -2599,6 +2599,12 @@ impl RenderEngine for WgpuRenderEngine {
 
   fn set_transparent(&mut self, transparent: bool) {
     self.transparent = transparent;
+  }
+
+  fn presents_alpha(&self) -> Option<bool> {
+    use wgpu::CompositeAlphaMode::{Inherit, PostMultiplied, PreMultiplied};
+    let config = self.surface_config.as_ref()?;
+    Some(matches!(config.alpha_mode, PreMultiplied | PostMultiplied | Inherit))
   }
 
   fn draws_tooling(&mut self) {
@@ -4068,11 +4074,18 @@ impl RenderEngine for WgpuRenderEngine {
     #[cfg(feature = "perf_profile")]
     drop(_encode_phase);
 
+    // A frame presented with alpha is premultiplied: see `frame_capture::finish_capture`.
+    #[cfg(feature = "screenshot")]
+    let premultiplied = self.transparent && config.alpha_mode != wgpu::CompositeAlphaMode::Opaque;
     #[cfg(feature = "screenshot")]
     let frame_capture = self
       .pending_frame_capture
       .take()
-      .and_then(|capture| encode_wgpu_frame_capture(device, &mut encoder, window_texture, config.format, capture));
+      .and_then(|capture| encode_wgpu_frame_capture(device, &mut encoder, window_texture, config.format, capture))
+      .map(|mut readback| {
+        readback.premultiplied = premultiplied;
+        readback
+      });
     if let Some(proxy) = surface_proxy {
       proxy.put_onto(&mut encoder, &view);
     }
@@ -4236,6 +4249,8 @@ struct WgpuFrameCaptureReadback {
   format: wgpu::TextureFormat,
   padded_bytes_per_row: u32,
   capture: RenderFrameCapture,
+  /// Whether the frame's colour is premultiplied by its alpha: a transparent window's.
+  premultiplied: bool,
 }
 
 #[cfg(feature = "screenshot")]
@@ -4295,7 +4310,7 @@ impl WgpuFrameCaptureReadback {
       drop(data);
       self.buffer.unmap();
 
-      crate::app::frame_capture::finish_capture(pixels, &self.capture);
+      crate::app::frame_capture::finish_capture(pixels, &self.capture, self.premultiplied);
     });
   }
 }
@@ -4352,6 +4367,7 @@ fn encode_wgpu_frame_capture(
   );
 
   Some(WgpuFrameCaptureReadback {
+    premultiplied: false,
     buffer,
     format,
     padded_bytes_per_row,

@@ -1682,6 +1682,17 @@ impl Tree {
     self.pending_pass_reasons.layout_dirty = true;
   }
 
+  /// Whether the frame is cleared to nothing: the window is transparent, and its engine presents with alpha, or
+  /// has not made its surface yet (an engine that cannot is told by its first frame, and the window is drawn
+  /// again on its page). Without an engine, a headless tree, as the window is.
+  fn clears_transparent(&self) -> bool {
+    self.window.transparent()
+      && self
+        .render_engine
+        .as_ref()
+        .is_none_or(|engine| engine.presents_alpha() != Some(false))
+  }
+
   /// The reactive window handle for this tree's window. The shell pushes
   /// position updates here; size and scale are kept in sync by `resize` and
   /// `set_scale_factor`.
@@ -2470,6 +2481,8 @@ impl Tree {
     if let Some(engine) = &mut window.tree.render_engine {
       engine.release_window_surface();
     }
+    // The window's handles name nothing once it is closed (`WindowHandle::raw_window_handle`).
+    window.tree.window().set_parent(None);
 
     #[cfg(feature = "devtools")]
     if self
@@ -3412,7 +3425,7 @@ impl Tree {
       && self.render_engine.is_some()
       && let (Ok(window), Ok(display)) = (surface.window_handle(), surface.display_handle())
     {
-      let clear_color = root_clear_color(self.root.as_ref(), app, self.window.transparent());
+      let clear_color = root_clear_color(self.root.as_ref(), app, self.clears_transparent());
       self.try_render_cached_render_list(app, clear_color, window, display, report.reasons)
     } else {
       None
@@ -3522,7 +3535,7 @@ impl Tree {
     if self.render_engine.is_none() {
       return report;
     }
-    let clear_color = root_clear_color(self.root.as_ref(), app, self.window.transparent());
+    let clear_color = root_clear_color(self.root.as_ref(), app, self.clears_transparent());
 
     // A surface without handles (`pass_headless`) gets layout only.
     let (Ok(window), Ok(display)) = (surface.window_handle(), surface.display_handle()) else {
@@ -3679,6 +3692,13 @@ impl Tree {
       clear_color
     };
     let dark_appearance = crate::layout::glass_tone::dark_page(page);
+    // What a glass reads under it before anything is painted: the clear colour as the window shows it. An opaque
+    // surface shows a clear without alpha in its colour; a transparent window's nothing is the desktop, not known.
+    let shown_clear = if clear_color.a() == 0 && !self.clears_transparent() {
+      Color::new(clear_color.r(), clear_color.g(), clear_color.b(), 255)
+    } else {
+      clear_color
+    };
 
     for (order, quad) in quads.iter().enumerate() {
       let scaled_clip = if quad.clip.active {
@@ -4180,7 +4200,7 @@ impl Tree {
           let mut tone = |backdrop: &crate::layout::backdrop::BackdropCmd, glass: &crate::layout::glass::GlassCmd| {
             let lightness = match surface.glass.follows {
               crate::layout::glass::GlassFollows::Backdrop => crate::layout::glass_tone::lightness_behind(
-                clear_color,
+                shown_clear,
                 &rects,
                 #[cfg(feature = "raster")]
                 &images,
@@ -4451,6 +4471,10 @@ impl Tree {
     if !rendered {
       self.needs_redraw = true;
       return report;
+    }
+    // A transparent window whose engine found it cannot present with alpha is drawn again, on its page.
+    if list.clear_color.a() == 0 && self.window.transparent() && render_engine.presents_alpha() == Some(false) {
+      self.needs_redraw = true;
     }
     // When the backend's present call returned: the CPU side of the present,
     // which is all wgpu and DXGI's Present report.
@@ -7855,6 +7879,10 @@ impl Tree {
     if !rendered {
       self.cached_render_list = Some(cached);
       return Some(false);
+    }
+    // As in a full pass: a transparent window drawn by an engine without alpha is drawn again, on its page.
+    if cached.list.clear_color.a() == 0 && self.window.transparent() && render_engine.presents_alpha() == Some(false) {
+      self.needs_redraw = true;
     }
     #[cfg(feature = "perf_profile")]
     self.profiling.presented(Instant::now());

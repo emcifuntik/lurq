@@ -34,8 +34,9 @@ impl WindowComposition {
     unsafe {
       // Made without a device that draws: the content is a swap chain, which needs none.
       let device: IDCompositionDevice = DCompositionCreateDevice2(None::<&IUnknown>)?;
-      // Over the window's child windows, as its frames are drawn over them in a window that has its own surface.
-      let target = device.CreateTargetForHwnd(hwnd, true)?;
+      // Under the window's child windows, as a window's own surface is: a native control the app puts in the
+      // window shows over what lurq draws.
+      let target = device.CreateTargetForHwnd(hwnd, false)?;
       let visual = device.CreateVisual()?;
       target.SetRoot(&visual)?;
       device.Commit()?;

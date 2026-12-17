@@ -4,10 +4,11 @@
 //!
 //! winit sets a window's whole extended style each time one of its own flags changes (shown, maximized, given
 //! the mouse or not), and with it would take these off. While the app asks for one of them the window is
-//! subclassed, and each change of its extended style keeps it on. lurq takes off only what it put on: a style the
-//! app set itself through the window's handle is the app's. While the window may not be activated, the
-//! subclass keeps it from being activated as it is shown or moved, which winit's `ShowWindow(SW_SHOW)` does for a
-//! window made active.
+//! subclassed, and each change of its extended style keeps it on. lurq takes off only what it put on, and leaves
+//! alone a style the app set through the window's handle; winit does not: it sets the whole extended style from
+//! its own flags whenever one of them changes, and a style of the app's it does not know is gone then. While the window
+//! may not be activated, the subclass keeps it from being activated as it is shown or moved, which winit's
+//! `ShowWindow(SW_SHOW)` does for a window made active.
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::{
@@ -163,9 +164,14 @@ mod tests {
     // The app asked lurq for no activation and took it back: it goes.
     let on = changed(0, &WindowTraits::default(), &inactive());
     assert_eq!(changed(on, &inactive(), &WindowTraits::default()), 0);
-    // A style the app set through the window's handle, lurq never asked for: it stays, through winit's changes too.
+    // A style the app set through the window's handle, which lurq was never asked for: lurq leaves it, as the
+    // app's other ways change.
     let own = WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0;
     assert_eq!(changed(own, &WindowTraits::default(), &WindowTraits::default()), own);
-    assert_eq!(kept(own, 0), own);
+    let on_top = WindowTraits {
+      always_on_top: true,
+      ..WindowTraits::default()
+    };
+    assert_eq!(changed(own, &WindowTraits::default(), &on_top), own);
   }
 }
