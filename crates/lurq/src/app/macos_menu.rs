@@ -127,6 +127,7 @@ impl NativeMenu {
         consumed: HashSet::new(),
       })
     });
+    keep_system_edit_items_out();
     let old_menu = app.mainMenu();
     let old_services = app.servicesMenu();
     Self {
@@ -149,6 +150,25 @@ impl Drop for NativeMenu {
       AnyObject::set_class(&self.delegate, self.original_class);
     }
     STATE.with(|s| *s.borrow_mut() = None);
+  }
+}
+
+/// Tells AppKit not to put its own "Emoji & Symbols" and "Start Dictation…" into the Edit menu: lurq's has them.
+/// AppKit inserts them into a menu it takes for an Edit menu more than once (each bar lurq set had two of each over
+/// lurq's item, the first more), and finds lurq's item of the characters no reason not to. Registered defaults, which
+/// the app's own and the user's settings still stand over, and kept for the process: the bar lurq sets again is
+/// built the same way.
+fn keep_system_edit_items_out() {
+  // SAFETY: the shared defaults are made and read on any thread, and the dictionary holds what it is given.
+  unsafe {
+    let defaults: Retained<AnyObject> = msg_send![objc2::class!(NSUserDefaults), standardUserDefaults];
+    let yes: Retained<AnyObject> = msg_send![objc2::class!(NSNumber), numberWithBool: true];
+    let registered: Retained<AnyObject> = msg_send![objc2::class!(NSMutableDictionary), new];
+    for key in ["NSDisabledCharacterPaletteMenuItem", "NSDisabledDictationMenuItem"] {
+      let key = NSString::from_str(key);
+      let _: () = msg_send![&*registered, setObject: &*yes, forKey: &*key];
+    }
+    let _: () = msg_send![&*defaults, registerDefaults: &*registered];
   }
 }
 
@@ -297,6 +317,17 @@ pub(crate) fn sync() {
       }
       emoji.setKeyEquivalentModifierMask(NSEventModifierFlags::Control | NSEventModifierFlags::Command);
       built.addItem(&emoji);
+      // And the system's dictation, which AppKit is told not to add (`keep_system_edit_items_out`), where the
+      // application starts it.
+      let dictation = sel!(startDictation:);
+      let starts: bool = unsafe { msg_send![&*app, respondsToSelector: dictation] };
+      if starts {
+        let start = item(mtm, &words.navigation.start_dictation, "", Some(dictation));
+        unsafe {
+          start.setTarget(Some(&app));
+        }
+        built.addItem(&start);
+      }
     }
     add_submenu(&bar, mtm, &model.title, &built);
   }

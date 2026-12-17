@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Breaking:
+
+- **The Edit menu on a Mac has the system's items once, and `NavigationWords` has `start_dictation`.** A `NavigationWords` written out field by field must add it. AppKit put its own "Emoji & Symbols" and "Start Dictation…" into the Edit menu lurq makes, over lurq's own item of the characters and more than once into each menu: an app's bar had up to five of the one and three of the other. lurq tells AppKit not to add them (the registered defaults `NSDisabledCharacterPaletteMenuItem` and `NSDisabledDictationMenuItem`, which an app's own settings stand over) and puts "Start Dictation…" in the menu itself, after "Emoji & Symbols", in the app's locale (`NavigationWords::start_dictation`). Writing Tools and AutoFill are the system's, once each, as before.
+
 Changed:
 
 - **`Text::color` colours a rich text** ([#391](https://github.com/ivanzaida/lurq/issues/391)). On a paragraph built with `Text::rich`, the runs that name no colour of their own are drawn in it, as a plain text is, where they were drawn in the foreground around it; a run with a colour keeps it, and a role of the palette follows the theme. `text_shadow`, `underline` and `strikethrough` reach its runs that have none of their own too.
