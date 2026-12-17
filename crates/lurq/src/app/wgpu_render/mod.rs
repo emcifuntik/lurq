@@ -4826,10 +4826,17 @@ fn write_rgba_texture_data(queue: &wgpu::Queue, texture: &wgpu::Texture, width: 
 /// The shader of a picture of three planes: the NV12 one, with the two of color read from two textures.
 #[cfg(feature = "raster")]
 fn i420_shader_source() -> String {
-  let nv12 = concat!(
+  i420_from_nv12(concat!(
     include_str!("shaders/image_nv12.wgsl"),
     include_str!("shaders/yuv.wgsl")
-  );
+  ))
+}
+
+/// The I420 shader made of the NV12 one's source. A checkout may hold that source with CRLF line ends (Git's
+/// `core.autocrlf` on Windows): its lines are read as LF ones, or the parts replaced below are not found in it.
+#[cfg(feature = "raster")]
+fn i420_from_nv12(nv12: &str) -> String {
+  let nv12 = nv12.replace("\r\n", "\n");
   let bindings = "@group(0) @binding(2) var uv_tex: texture_2d<f32>;\n@group(0) @binding(3) var img_sampler: sampler;";
   let sample = "let uv = textureSample(uv_tex, img_sampler, in.uv).rg;";
   assert!(

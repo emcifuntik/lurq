@@ -1160,6 +1160,10 @@ pub struct Tree {
   /// Parked `lurq_wait` replies, resolved as this tree's frames complete.
   #[cfg(feature = "mcp")]
   pub(crate) mcp_wait_entries: Vec<crate::mcp::McpWaitEntry>,
+  /// MCP calls run again once their window is laid out (a `lurq_act` that met a tree rebuilt since its last
+  /// layout); on the root tree, which drains the calls.
+  #[cfg(feature = "mcp")]
+  pub(crate) mcp_deferred: Vec<crate::mcp::McpDeferredCall>,
   /// Set when an MCP call delivered held input (a `press`, a `move` while
   /// something is held, ...); the shell presents right after the drain, as it
   /// does from inside a real mouse-move stream.
@@ -1616,6 +1620,8 @@ impl Tree {
       mcp: None,
       #[cfg(feature = "mcp")]
       mcp_wait_entries: Vec::new(),
+      #[cfg(feature = "mcp")]
+      mcp_deferred: Vec::new(),
       #[cfg(feature = "mcp")]
       mcp_input_present: false,
     };
