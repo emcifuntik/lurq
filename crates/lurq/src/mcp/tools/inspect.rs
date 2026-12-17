@@ -311,7 +311,34 @@ pub(super) fn inspect_tool(tree: &mut Tree, state: &McpState, args: &serde_json:
   Ok(McpToolOutput::Json(result))
 }
 
-pub(super) fn act_tool(tree: &mut Tree, app: &App, state: &McpState, args: &serde_json::Value) -> McpToolResult {
+/// What `lurq_act` came to.
+pub(super) enum Act {
+  Done(McpToolResult),
+  /// The ref's window was rebuilt since its last layout, so its bounds and hit testing are of the tree before:
+  /// a frame was asked for, and the call runs again once the window is laid out.
+  LayoutStale {
+    window: String,
+  },
+}
+
+/// The error a `lurq_act` meets when its window is still not laid out after waiting for it.
+pub(super) const LAYOUT_STALE: &str = "UI changed since the last layout; wait for a frame and inspect again";
+
+pub(super) fn act_tool(tree: &mut Tree, app: &App, state: &McpState, args: &serde_json::Value) -> Act {
+  match act_or_stale(tree, app, state, args) {
+    Ok(Ok(output)) => Act::Done(Ok(output)),
+    Ok(Err(window)) => Act::LayoutStale { window },
+    Err(error) => Act::Done(Err(error)),
+  }
+}
+
+/// `Ok(Err(window))` when the ref's window is not laid out since its tree was rebuilt.
+fn act_or_stale(
+  tree: &mut Tree,
+  app: &App,
+  state: &McpState,
+  args: &serde_json::Value,
+) -> Result<Result<McpToolOutput, String>, String> {
   let ref_id = args
     .get("ref")
     .and_then(|value| value.as_str())
@@ -354,7 +381,10 @@ pub(super) fn act_tool(tree: &mut Tree, app: &App, state: &McpState, args: &serd
       return Err(format!("ref {ref_id:?} does not support {action}"));
     }
     if target.layout_is_stale() {
-      return Err("UI changed since the last layout; wait for a frame and inspect again".into());
+      // The pass that lays the rebuilt tree out may not have started yet (a window on lurq's render thread starts
+      // one when its swapchain can take the frame): ask for it, and run again after it.
+      target.request_redraw();
+      return Ok(Err(record.window.clone()));
     }
     let resolved = ResolvedRef {
       window: record.window.clone(),
@@ -382,10 +412,10 @@ pub(super) fn act_tool(tree: &mut Tree, app: &App, state: &McpState, args: &serd
     &serde_json::json!({"action": input, "ref": ref_id}),
     None,
   )?;
-  Ok(McpToolOutput::Json(serde_json::json!({
+  Ok(Ok(McpToolOutput::Json(serde_json::json!({
     "dispatched": true,
     "action": action,
     "ref": ref_id,
     "window": record.window,
-  })))
+  }))))
 }
