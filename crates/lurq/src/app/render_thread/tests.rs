@@ -8,7 +8,11 @@ use std::{
 use raw_window_handle::{DisplayHandle, HasDisplayHandle, HasWindowHandle, WindowHandle};
 
 use crate::{
-  app::{App, render_engine::RenderEngine, runtime::Tree},
+  app::{
+    App,
+    render_engine::{RenderEngine, SlotInterrupt, SlotWait},
+    runtime::Tree,
+  },
   components::Text,
   layout::render_list::RenderList,
 };
@@ -48,6 +52,8 @@ struct Told {
   hold_slot: bool,
   /// How many times the render thread waited for the display to take the next frame.
   slot_waits: usize,
+  /// How many of those waits a job cut short.
+  slot_interrupts: usize,
 }
 
 #[derive(Clone, Default)]
@@ -116,12 +122,17 @@ impl RenderEngine for Engine {
     true
   }
 
-  fn wait_for_frame_slot(&mut self, _timeout: Duration) {
-    let (lock, changed) = &*self.shared.0;
-    let mut told = changed.wait_while(lock.lock().unwrap(), |told| told.hold_slot).unwrap();
-    told.slot_waits += 1;
-    drop(told);
-    changed.notify_all();
+  fn wait_for_frame_slot(&mut self, _timeout: Duration, interrupt: &SlotInterrupt) -> SlotWait {
+    loop {
+      if !self.shared.with(|told| told.hold_slot) {
+        self.shared.with(|told| told.slot_waits += 1);
+        return SlotWait::Ready;
+      }
+      if interrupt.wait(Duration::from_millis(1)) {
+        self.shared.with(|told| told.slot_interrupts += 1);
+        return SlotWait::Interrupted;
+      }
+    }
   }
 
   fn lost(&self) -> bool {
@@ -441,4 +452,40 @@ fn a_frame_that_was_not_presented_does_not_wait_for_the_display() {
   // Nothing was presented for the display to take.
   assert!(tree.ready_for_frame());
   assert_eq!(shared.with(|told| told.slot_waits), 1);
+}
+
+#[test]
+fn a_window_waiting_for_its_display_does_not_hold_up_another() {
+  let _one = one_at_a_time();
+  let (held, other) = (Shared::default(), Shared::default());
+  let (mut held_tree, mut held_app) = tree(&held);
+  let (mut other_tree, mut other_app) = tree(&other);
+  let wakes = count_wakes(&held_tree);
+
+  // The first window's display does not take its frame: the render thread waits for it.
+  held.with(|told| told.hold_slot = true);
+  assert!(held_tree.pass(&mut held_app, &Surface).rendered);
+  finish(&mut held_tree);
+  held_tree.request_redraw();
+  assert!(!held_tree.ready_for_frame());
+
+  // A frame of the other window is drawn meanwhile, not after the display's refresh.
+  let started = std::time::Instant::now();
+  assert!(other_tree.pass(&mut other_app, &Surface).rendered);
+  finish(&mut other_tree);
+  assert!(started.elapsed() < Duration::from_secs(1));
+  assert_eq!(other.drawn(), 1);
+  assert!(held.with(|told| told.slot_interrupts) >= 1);
+
+  // The first window still waits for its display, and is woken when it takes the frame.
+  assert!(!held_tree.ready_for_frame());
+  assert_eq!(held.with(|told| told.slot_waits), 0);
+  held.with(|told| told.hold_slot = false);
+  wait_until(&held, |told| told.slot_waits == 1);
+  let woken = std::time::Instant::now();
+  while wakes.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+    assert!(woken.elapsed() < Duration::from_secs(5), "the loop was not woken");
+    std::thread::yield_now();
+  }
+  assert!(held_tree.ready_for_frame());
 }

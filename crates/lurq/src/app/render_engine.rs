@@ -4,6 +4,136 @@ use raw_window_handle::{DisplayHandle, WindowHandle};
 use crate::app::profile_types::RenderProfile;
 use crate::layout::render_list::RenderList;
 
+/// How a wait for a window's frame slot ([`RenderEngine::wait_for_frame_slot`]) ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlotWait {
+  /// The swapchain can take the next frame, or the engine cannot tell.
+  Ready,
+  /// The timeout passed first.
+  TimedOut,
+  /// The interrupt was raised first: the slot is to be waited for again.
+  Interrupted,
+}
+
+/// What cuts a wait for a frame slot short ([`RenderEngine::wait_for_frame_slot`]).
+///
+/// It stays raised until a wait sees it: one raised before the wait starts ends it at once. On Windows it is an
+/// event, which an engine waits on beside its swapchain's waitable ([`wait_with`](Self::wait_with)).
+pub struct SlotInterrupt {
+  #[cfg(windows)]
+  event: windows::Win32::Foundation::HANDLE,
+  #[cfg(not(windows))]
+  raised: (std::sync::Mutex<bool>, std::sync::Condvar),
+}
+
+// SAFETY: the event is a kernel object, which any thread may set and wait on.
+#[cfg(windows)]
+unsafe impl Send for SlotInterrupt {}
+// SAFETY: as above.
+#[cfg(windows)]
+unsafe impl Sync for SlotInterrupt {}
+
+impl Default for SlotInterrupt {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+impl SlotInterrupt {
+  pub fn new() -> Self {
+    #[cfg(windows)]
+    {
+      // Auto-reset: the wait that sees it lowers it.
+      // SAFETY: no name and no security attributes; the handle is closed on drop.
+      let event = unsafe { windows::Win32::System::Threading::CreateEventW(None, false, false, None) }
+        .expect("lurq could not make an event for its render thread");
+      Self { event }
+    }
+    #[cfg(not(windows))]
+    {
+      Self {
+        raised: Default::default(),
+      }
+    }
+  }
+
+  /// Ends the wait in progress, or the next one.
+  pub fn raise(&self) {
+    #[cfg(windows)]
+    // SAFETY: the event is open while `self` is.
+    unsafe {
+      let _ = windows::Win32::System::Threading::SetEvent(self.event);
+    }
+    #[cfg(not(windows))]
+    {
+      *self.raised.0.lock().unwrap_or_else(|error| error.into_inner()) = true;
+      self.raised.1.notify_all();
+    }
+  }
+
+  /// Waits, for at most `timeout`, until it is raised, and lowers it: whether it was.
+  pub fn wait(&self, timeout: std::time::Duration) -> bool {
+    #[cfg(windows)]
+    {
+      // SAFETY: the event is open while `self` is.
+      let result = unsafe { windows::Win32::System::Threading::WaitForSingleObject(self.event, millis(timeout)) };
+      result == windows::Win32::Foundation::WAIT_OBJECT_0
+    }
+    #[cfg(not(windows))]
+    {
+      let (lock, changed) = &self.raised;
+      let (mut raised, _) = changed
+        .wait_timeout_while(
+          lock.lock().unwrap_or_else(|error| error.into_inner()),
+          timeout,
+          |raised| !*raised,
+        )
+        .unwrap_or_else(|error| error.into_inner());
+      std::mem::take(&mut *raised)
+    }
+  }
+
+  /// Waits, for at most `timeout`, on `waitable` (a swapchain's frame latency object) and on the interrupt at
+  /// once. Both raised: the waitable is taken, and the interrupt stays raised.
+  ///
+  /// # Safety
+  ///
+  /// `waitable` is a handle the system can wait on, open until this returns.
+  #[cfg(windows)]
+  pub unsafe fn wait_with(&self, waitable: std::os::windows::io::RawHandle, timeout: std::time::Duration) -> SlotWait {
+    use windows::Win32::{
+      Foundation::{HANDLE, WAIT_OBJECT_0},
+      System::Threading::WaitForMultipleObjects,
+    };
+    let handles = [HANDLE(waitable), self.event];
+    // SAFETY: both handles are open, by the caller's word and while `self` is.
+    let result = unsafe { WaitForMultipleObjects(&handles, false, millis(timeout)) };
+    if result == WAIT_OBJECT_0 {
+      SlotWait::Ready
+    } else if result.0 == WAIT_OBJECT_0.0 + 1 {
+      SlotWait::Interrupted
+    } else {
+      SlotWait::TimedOut
+    }
+  }
+}
+
+#[cfg(windows)]
+impl Drop for SlotInterrupt {
+  fn drop(&mut self) {
+    // SAFETY: made in `new`, closed once.
+    unsafe {
+      let _ = windows::Win32::Foundation::CloseHandle(self.event);
+    }
+  }
+}
+
+#[cfg(windows)]
+fn millis(timeout: std::time::Duration) -> u32 {
+  // `INFINITE` is `u32::MAX`: a timeout that long is as good as none.
+  u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX - 1)
+}
+
 /// A finished CPU-side frame capture: tightly packed RGBA8 pixels.
 #[cfg(feature = "screenshot")]
 pub struct CapturedFrame {
@@ -158,8 +288,14 @@ pub trait RenderEngine {
 
   /// Waits, for at most `timeout`, until the window's swapchain can take a frame without waiting: the frame
   /// presented last has gone to the display. The acquire of the next frame then waits no more. An engine that
-  /// cannot tell returns at once.
-  fn wait_for_frame_slot(&mut self, _timeout: std::time::Duration) {}
+  /// cannot tell returns [`SlotWait::Ready`] at once.
+  ///
+  /// The wait ends early when `interrupt` is raised: the render thread raises it when work comes for any of its
+  /// windows, and waits again once that is done. An engine with a waitable of the system's waits on it and on the
+  /// interrupt at once ([`SlotInterrupt::wait_with`]).
+  fn wait_for_frame_slot(&mut self, _timeout: std::time::Duration, _interrupt: &SlotInterrupt) -> SlotWait {
+    SlotWait::Ready
+  }
 
   #[cfg(feature = "perf_profile")]
   fn last_profile(&self) -> Option<RenderProfile> {

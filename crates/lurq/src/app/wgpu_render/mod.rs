@@ -2348,10 +2348,7 @@ fn wait_for_frame_latency(surface: &wgpu::Surface<'_>, timeout: std::time::Durat
   {
     use windows::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
 
-    // SAFETY: the HAL surface is only read. The handle belongs to the swap chain, which lurq
-    // reconfigures only on this thread, so it stays open through the wait below.
-    let handle = unsafe { surface.as_hal::<wgpu::hal::api::Dx12>() }.and_then(|hal| unsafe { hal.waitable_handle() });
-    if let Some(handle) = handle {
+    if let Some(handle) = frame_latency_waitable(surface) {
       let timeout = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
       // SAFETY: `handle` is the swap chain's frame latency waitable object, a valid handle.
       return unsafe { WaitForSingleObject(handle, timeout) } == WAIT_OBJECT_0;
@@ -2363,6 +2360,16 @@ fn wait_for_frame_latency(surface: &wgpu::Surface<'_>, timeout: std::time::Durat
     let _ = (surface, timeout);
     false
   }
+}
+
+/// The swap chain's frame latency waitable object, on DX12.
+///
+/// The handle belongs to the swap chain, which lurq reconfigures only on the thread that draws with it, so it stays
+/// open through a wait there.
+#[cfg(windows)]
+fn frame_latency_waitable(surface: &wgpu::Surface<'_>) -> Option<windows::Win32::Foundation::HANDLE> {
+  // SAFETY: the HAL surface is only read.
+  unsafe { surface.as_hal::<wgpu::hal::api::Dx12>() }.and_then(|hal| unsafe { hal.waitable_handle() })
 }
 
 struct WindowDisplayPair<'a> {
@@ -4106,12 +4113,24 @@ impl RenderEngine for WgpuRenderEngine {
     self.device_is_lost() || self.card_is_back
   }
 
-  fn wait_for_frame_slot(&mut self, timeout: std::time::Duration) {
-    if !self.frame_slot_waited
-      && let Some(surface) = &self.surface
-    {
-      self.frame_slot_waited = wait_for_frame_latency(surface, timeout);
+  fn wait_for_frame_slot(
+    &mut self,
+    timeout: std::time::Duration,
+    interrupt: &crate::app::render_engine::SlotInterrupt,
+  ) -> crate::app::render_engine::SlotWait {
+    use crate::app::render_engine::SlotWait;
+    if self.frame_slot_waited {
+      return SlotWait::Ready;
     }
+    #[cfg(windows)]
+    if let Some(handle) = self.surface.as_ref().and_then(frame_latency_waitable) {
+      // SAFETY: see `frame_latency_waitable`: the surface is not reconfigured during the wait.
+      let wait = unsafe { interrupt.wait_with(handle.0, timeout) };
+      self.frame_slot_waited = wait == SlotWait::Ready;
+      return wait;
+    }
+    let _ = (timeout, interrupt);
+    SlotWait::Ready
   }
 
   fn release_window_surface(&mut self) {

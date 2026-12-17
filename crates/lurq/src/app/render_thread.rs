@@ -40,7 +40,10 @@ use crate::app::profile_types::{LayerProfile, RenderProfile};
 #[cfg(feature = "screenshot")]
 use crate::app::render_engine::RenderFrameCapture;
 use crate::{
-  app::{render_engine::RenderEngine, window::WindowWaker},
+  app::{
+    render_engine::{RenderEngine, SlotInterrupt, SlotWait},
+    window::WindowWaker,
+  },
   layout::render_list::RenderList,
 };
 
@@ -155,6 +158,8 @@ impl Window {
 
 struct Service {
   jobs: mpsc::Sender<Job>,
+  /// Raised with every job: a window waiting for its display does not hold up the jobs of the others.
+  interrupt: Arc<SlotInterrupt>,
   next_id: std::sync::atomic::AtomicU64,
 }
 
@@ -162,13 +167,18 @@ fn service() -> &'static Service {
   static SERVICE: OnceLock<Service> = OnceLock::new();
   SERVICE.get_or_init(|| {
     let (jobs, receiver) = mpsc::channel();
+    let interrupt = Arc::new(SlotInterrupt::new());
     tracing::info!(target: "lurq::render_thread", "the app's windows draw on lurq's render thread");
     std::thread::Builder::new()
       .name("lurq-render".into())
-      .spawn(move || run(receiver))
+      .spawn({
+        let interrupt = interrupt.clone();
+        move || run(receiver, &interrupt)
+      })
       .expect("lurq could not start its render thread");
     Service {
       jobs,
+      interrupt,
       next_id: std::sync::atomic::AtomicU64::new(1),
     }
   })
@@ -176,14 +186,16 @@ fn service() -> &'static Service {
 
 fn send(job: Job) {
   // The thread ends only by a panic, which every window waiting on it hears of.
-  let _ = service().jobs.send(job);
+  let service = service();
+  let _ = service.jobs.send(job);
+  service.interrupt.raise();
 }
 
 /// The render thread's loop: the engines of every window, each told its jobs in the order they were sent.
 ///
-/// The windows whose frame was presented wait for their swapchain to take the next one when no job is left: a job
-/// that comes meanwhile waits at most for the display's next refresh.
-fn run(receiver: mpsc::Receiver<Job>) {
+/// The windows whose frame was presented wait for their swapchain to take the next one when no job is left. A job
+/// that comes meanwhile cuts the wait short ([`SlotInterrupt`]), and the window waits again once the jobs are done.
+fn run(receiver: mpsc::Receiver<Job>, interrupt: &SlotInterrupt) {
   let mut engines: HashMap<u64, Drawn> = HashMap::new();
   let windows: Arc<Mutex<Vec<std::sync::Weak<Window>>>> = Arc::default();
   let mut awaiting: Vec<u64> = Vec::new();
@@ -194,10 +206,13 @@ fn run(receiver: mpsc::Receiver<Job>) {
         Err(mpsc::TryRecvError::Disconnected) => break,
         Err(mpsc::TryRecvError::Empty) => {
           if !awaiting.is_empty() {
-            let id = awaiting.remove(0);
-            if let Some(drawn) = engines.get_mut(&id) {
-              wait_for_slot(drawn);
+            let id = awaiting[0];
+            if let Some(drawn) = engines.get_mut(&id)
+              && !wait_for_slot(drawn, interrupt)
+            {
+              continue;
             }
+            awaiting.retain(|awaited| *awaited != id);
             continue;
           }
           match receiver.recv() {
@@ -345,9 +360,11 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
 }
 
 /// Waits until the window's swapchain can take its next frame, then tells its tree it is ready, waking its loop if
-/// it put a frame off.
-fn wait_for_slot(drawn: &mut Drawn) {
-  drawn.engine.wait_for_frame_slot(SLOT_TIMEOUT);
+/// it put a frame off. False when a job cut the wait short: the window is still waiting.
+fn wait_for_slot(drawn: &mut Drawn, interrupt: &SlotInterrupt) -> bool {
+  if drawn.engine.wait_for_frame_slot(SLOT_TIMEOUT, interrupt) == SlotWait::Interrupted {
+    return false;
+  }
   let wake = {
     let mut state = drawn.window.lock();
     state.awaiting_slot = false;
@@ -357,6 +374,7 @@ fn wait_for_slot(drawn: &mut Drawn) {
   if wake {
     (drawn.window.waker)();
   }
+  true
 }
 
 /// A window's engine on the render thread, in the tree's place of it.

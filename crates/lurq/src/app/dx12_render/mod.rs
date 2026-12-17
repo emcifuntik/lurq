@@ -399,16 +399,22 @@ impl RenderEngine for Dx12RenderEngine {
     Some(Box::new(std::mem::replace(self, Self::new())))
   }
 
-  fn wait_for_frame_slot(&mut self, timeout: std::time::Duration) {
+  fn wait_for_frame_slot(
+    &mut self,
+    timeout: std::time::Duration,
+    interrupt: &crate::app::render_engine::SlotInterrupt,
+  ) -> crate::app::render_engine::SlotWait {
+    use crate::app::render_engine::SlotWait;
     let Some(state) = &mut self.state else {
-      return;
+      return SlotWait::Ready;
     };
     if state.frame_slot_waited || state.device_lost || state.frame_latency_waitable.is_invalid() {
-      return;
+      return SlotWait::Ready;
     }
-    let timeout = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
     // SAFETY: the swap chain's frame latency object, open while the state that holds it is.
-    state.frame_slot_waited = unsafe { WaitForSingleObject(state.frame_latency_waitable, timeout) } == WAIT_OBJECT_0;
+    let wait = unsafe { interrupt.wait_with(state.frame_latency_waitable.0, timeout) };
+    state.frame_slot_waited = wait == SlotWait::Ready;
+    wait
   }
 
   fn profile_backend(&self) -> &'static str {

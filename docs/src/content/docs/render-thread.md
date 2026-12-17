@@ -79,8 +79,10 @@ waits for it, for at most 250 ms. The shell's pacing keeps that from happening i
 its tests may meet it.
 
 **Several windows.** The render thread draws the windows' frames in the order they come, and waits for a
-window's display only when it has nothing else to do: another window's frame, or a resize, waits at most one
-refresh behind that wait. A window that cannot be seen is waited on for at most 50 ms.
+window's display only when it has nothing else to do. Work that comes meanwhile (another window's frame, a resize)
+cuts the wait short: it is done at once, and the window waits for its display again after it. The wait sleeps in
+the system and takes no CPU, and it holds up only the render thread: the UI thread goes on with input and layout.
+A window that cannot be seen is waited on for at most 50 ms.
 
 ## Canvases
 
@@ -122,9 +124,11 @@ impl RenderEngine for MyEngine {
 Two methods let a moved engine start frames when its display can take them, as lurq's engines do; both have
 defaults that do nothing:
 
-- `wait_for_frame_slot(timeout)` waits, on the render thread, until the window's swapchain can take a frame without
-  waiting, and lets the next acquire skip its own wait. A DXGI swapchain's frame latency object counts what it
-  signals, so the engine remembers that it waited.
+- `wait_for_frame_slot(timeout, interrupt)` waits, on the render thread, until the window's swapchain can take a
+  frame without waiting, and lets the next acquire skip its own wait. A DXGI swapchain's frame latency object counts
+  what it signals, so the engine remembers that it waited. The render thread raises `interrupt` when work comes for
+  any window: wait on the swapchain's waitable and on it at once (`SlotInterrupt::wait_with`), and return
+  `SlotWait::Interrupted` when it ends the wait; the render thread waits again after the work.
 - `ready_for_frame()` is asked by the shell before a pass. A moved engine's is answered by lurq; an engine that
   draws on the UI thread is always ready.
 
