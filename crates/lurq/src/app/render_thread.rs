@@ -16,7 +16,7 @@
 //!   glyph atlas in it is a snapshot (`Arc` pixels).
 //! - At most one frame of a window is drawn at a time, and the next one starts when the window's swapchain can take it.
 //!   Once a frame is presented the render thread waits for the display to take it
-//!   ([`RenderEngine::wait_for_frame_slot`]), and until then the window is not ready
+//!   ([`RenderEngine::frame_slot_waitable`]), and until then the window is not ready
 //!   ([`RenderEngine::ready_for_frame`]): the shell starts no pass, and the inputs that come meanwhile go into the next
 //!   frame, which is built when it can be shown at once. The render thread wakes the window's loop when it is ready. A
 //!   frame built before, and drawn when the display takes it, would show inputs a refresh old.
@@ -26,11 +26,12 @@
 //!   for its frame to be drawn before it paints them again ([`RenderEngine::finish_frames`]).
 //! - Taking the window's surface away waits until the engine let go of it.
 //!
-//! A panic on the render thread is a fault of lurq's: the next call of any window's engine panics with it.
+//! A panic on the render thread is a fault of lurq's: the next call of any window's engine panics with it, a window's
+//! made after it too.
 use std::{
   collections::HashMap,
   sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, mpsc},
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use raw_window_handle::{DisplayHandle, RawDisplayHandle, RawWindowHandle, WindowHandle};
@@ -40,10 +41,7 @@ use crate::app::profile_types::{LayerProfile, RenderProfile};
 #[cfg(feature = "screenshot")]
 use crate::app::render_engine::RenderFrameCapture;
 use crate::{
-  app::{
-    render_engine::{RenderEngine, SlotInterrupt, SlotWait},
-    window::WindowWaker,
-  },
+  app::{render_engine::RenderEngine, window::WindowWaker},
   layout::render_list::RenderList,
 };
 
@@ -52,12 +50,26 @@ use crate::{
 /// hang the window. A frame not drawn by then is drawn later; the tree goes on.
 pub(crate) const SYNC_TIMEOUT: Duration = Duration::from_millis(250);
 
+/// How long the UI thread waits for a window's first frame on a surface, before it shows the window: that frame
+/// makes the device, the swapchain and the pipelines, which on a cold start take longer than a frame does.
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// How long taking the surface away, or letting an engine go, waits for the render thread.
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long the render thread waits for a window's swapchain to take the next frame: a refresh of a slow display,
 /// with room. A window that cannot be seen may not be taken frames from at all.
 const SLOT_TIMEOUT: Duration = Duration::from_millis(50);
+
+/// [`SLOT_TIMEOUT`], or a test's: a display a test holds is held until it lets it go, unless the test is of the
+/// timeout.
+fn slot_timeout() -> Duration {
+  #[cfg(test)]
+  if let Some(timeout) = tests::slot_timeout() {
+    return timeout;
+  }
+  SLOT_TIMEOUT
+}
 
 type SendEngine = Box<dyn RenderEngine + Send>;
 
@@ -147,19 +159,30 @@ impl Window {
     let state = self.lock();
     let (state, _) = self
       .changed
-      .wait_timeout_while(state, timeout, |state| !done(state) && state.failed.is_none())
+      .wait_timeout_while(state, timeout, |state| !done(state) && state.failed().is_none())
       .unwrap_or_else(|error| error.into_inner());
-    if let Some(failed) = &state.failed {
+    if let Some(failed) = state.failed() {
       panic!("lurq's render thread panicked: {failed}");
     }
     done(&state)
   }
 }
 
+/// The render thread's panic, once it panicked: a window made after it, which the thread never heard of, hears of it
+/// here.
+static FAILED: OnceLock<String> = OnceLock::new();
+
+impl State {
+  fn failed(&self) -> Option<&str> {
+    self.failed.as_deref().or_else(|| FAILED.get().map(String::as_str))
+  }
+}
+
 struct Service {
   jobs: mpsc::Sender<Job>,
   /// Raised with every job: a window waiting for its display does not hold up the jobs of the others.
-  interrupt: Arc<SlotInterrupt>,
+  #[cfg(windows)]
+  interrupt: Arc<Interrupt>,
   next_id: std::sync::atomic::AtomicU64,
 }
 
@@ -167,17 +190,26 @@ fn service() -> &'static Service {
   static SERVICE: OnceLock<Service> = OnceLock::new();
   SERVICE.get_or_init(|| {
     let (jobs, receiver) = mpsc::channel();
-    let interrupt = Arc::new(SlotInterrupt::new());
+    #[cfg(windows)]
+    let interrupt = Arc::new(Interrupt::new());
     tracing::info!(target: "lurq::render_thread", "the app's windows draw on lurq's render thread");
     std::thread::Builder::new()
       .name("lurq-render".into())
       .spawn({
+        #[cfg(windows)]
         let interrupt = interrupt.clone();
-        move || run(receiver, &interrupt)
+        move || {
+          run(
+            receiver,
+            #[cfg(windows)]
+            &interrupt,
+          )
+        }
       })
       .expect("lurq could not start its render thread");
     Service {
       jobs,
+      #[cfg(windows)]
       interrupt,
       next_id: std::sync::atomic::AtomicU64::new(1),
     }
@@ -188,17 +220,19 @@ fn send(job: Job) {
   // The thread ends only by a panic, which every window waiting on it hears of.
   let service = service();
   let _ = service.jobs.send(job);
+  #[cfg(windows)]
   service.interrupt.raise();
 }
 
 /// The render thread's loop: the engines of every window, each told its jobs in the order they were sent.
 ///
-/// The windows whose frame was presented wait for their swapchain to take the next one when no job is left. A job
-/// that comes meanwhile cuts the wait short ([`SlotInterrupt`]), and the window waits again once the jobs are done.
-fn run(receiver: mpsc::Receiver<Job>, interrupt: &SlotInterrupt) {
+/// The windows whose frame was presented wait for their swapchain to take the next one when no job is left, all at
+/// once ([`wait_for_slots`]). A job that comes meanwhile cuts the wait short, and the windows wait again once the
+/// jobs are done.
+fn run(receiver: mpsc::Receiver<Job>, #[cfg(windows)] interrupt: &Interrupt) {
   let mut engines: HashMap<u64, Drawn> = HashMap::new();
   let windows: Arc<Mutex<Vec<std::sync::Weak<Window>>>> = Arc::default();
-  let mut awaiting: Vec<u64> = Vec::new();
+  let mut awaiting: Vec<Awaiting> = Vec::new();
   let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
     loop {
       let job = match receiver.try_recv() {
@@ -206,13 +240,12 @@ fn run(receiver: mpsc::Receiver<Job>, interrupt: &SlotInterrupt) {
         Err(mpsc::TryRecvError::Disconnected) => break,
         Err(mpsc::TryRecvError::Empty) => {
           if !awaiting.is_empty() {
-            let id = awaiting[0];
-            if let Some(drawn) = engines.get_mut(&id)
-              && !wait_for_slot(drawn, interrupt)
-            {
-              continue;
-            }
-            awaiting.retain(|awaited| *awaited != id);
+            wait_for_slots(
+              &mut engines,
+              &mut awaiting,
+              #[cfg(windows)]
+              interrupt,
+            );
             continue;
           }
           match receiver.recv() {
@@ -236,7 +269,7 @@ fn run(receiver: mpsc::Receiver<Job>, interrupt: &SlotInterrupt) {
         }
         Job::Remove(id) => {
           // Dropped here: a wgpu engine's extensions are shut down on the thread that drew with them.
-          awaiting.retain(|awaited| *awaited != id);
+          awaiting.retain(|awaited| awaited.id != id);
           if let Some(Drawn { engine, window, .. }) = engines.remove(&id) {
             drop(engine);
             window.lock().removed = true;
@@ -263,9 +296,13 @@ fn run(receiver: mpsc::Receiver<Job>, interrupt: &SlotInterrupt) {
         Job::Frame(id, frame) => {
           if let Some(drawn) = engines.get_mut(&id)
             && draw(drawn, *frame)
-            && !awaiting.contains(&id)
           {
-            awaiting.push(id);
+            // A wait for the slot of the frame before is a wait for this one's now.
+            awaiting.retain(|awaited| awaited.id != id);
+            awaiting.push(Awaiting {
+              id,
+              until: Instant::now() + slot_timeout(),
+            });
           }
         }
         Job::Release(id) => {
@@ -284,6 +321,8 @@ fn run(receiver: mpsc::Receiver<Job>, interrupt: &SlotInterrupt) {
       .map(|message| (*message).to_owned())
       .or_else(|| panic.downcast_ref::<String>().cloned())
       .unwrap_or_else(|| "a panic with no message".to_owned());
+    // Before the windows it knows of are told: a window made meanwhile, whose job it never took, reads it here.
+    let _ = FAILED.set(message.clone());
     for window in windows.lock().unwrap_or_else(|error| error.into_inner()).iter() {
       if let Some(window) = window.upgrade() {
         window.lock().failed = Some(message.clone());
@@ -359,12 +398,66 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
   rendered
 }
 
-/// Waits until the window's swapchain can take its next frame, then tells its tree it is ready, waking its loop if
-/// it put a frame off. False when a job cut the wait short: the window is still waiting.
-fn wait_for_slot(drawn: &mut Drawn, interrupt: &SlotInterrupt) -> bool {
-  if drawn.engine.wait_for_frame_slot(SLOT_TIMEOUT, interrupt) == SlotWait::Interrupted {
-    return false;
+/// A window whose frame was presented, waiting for its swapchain to take the next.
+struct Awaiting {
+  id: u64,
+  /// When the wait gives up: a window that cannot be seen may not be taken frames from at all.
+  #[cfg_attr(not(windows), allow(dead_code))]
+  until: Instant,
+}
+
+/// Waits until the swapchain of any window in `awaiting` can take its next frame, or a job comes, and tells the
+/// windows whose can that they are ready. A window whose engine cannot tell, or whose wait gave up, is ready at once.
+///
+/// One wait for all of them: a window is ready when its own display takes its frame, whatever the others' do.
+fn wait_for_slots(
+  engines: &mut HashMap<u64, Drawn>,
+  awaiting: &mut Vec<Awaiting>,
+  #[cfg(windows)] interrupt: &Interrupt,
+) {
+  #[cfg(windows)]
+  let now = Instant::now();
+  #[cfg(windows)]
+  let mut waited: Vec<(u64, std::os::windows::io::RawHandle)> = Vec::new();
+  #[cfg(windows)]
+  let mut until = now + slot_timeout();
+  awaiting.retain(|entry| {
+    let Some(drawn) = engines.get_mut(&entry.id) else {
+      return false;
+    };
+    #[cfg(windows)]
+    if entry.until > now
+      && let Some(waitable) = drawn.engine.frame_slot_waitable()
+    {
+      // The wait takes the interrupt and as many windows as it can; the others wait in the next.
+      if waited.len() < Interrupt::MAX_WAITED {
+        waited.push((entry.id, waitable));
+        until = until.min(entry.until);
+      }
+      return true;
+    }
+    slot_ready(drawn);
+    false
+  });
+  #[cfg(windows)]
+  if !waited.is_empty() {
+    let handles: Vec<_> = waited.iter().map(|(_, waitable)| *waitable).collect();
+    // None: a job came, or a wait gave up (the next call finds which): the jobs first, then the windows again.
+    // SAFETY: the waitables are the engines' swapchains' objects, open until an engine is next called, on this
+    // thread, after the wait.
+    if let Some(index) = unsafe { interrupt.wait_any(&handles, until.saturating_duration_since(now)) } {
+      let id = waited[index].0;
+      if let Some(drawn) = engines.get_mut(&id) {
+        drawn.engine.frame_slot_taken();
+        slot_ready(drawn);
+      }
+      awaiting.retain(|awaited| awaited.id != id);
+    }
   }
+}
+
+/// Tells a window's tree it is ready for its next frame, waking its loop if it put a frame off.
+fn slot_ready(drawn: &Drawn) {
   let wake = {
     let mut state = drawn.window.lock();
     state.awaiting_slot = false;
@@ -374,7 +467,64 @@ fn wait_for_slot(drawn: &mut Drawn, interrupt: &SlotInterrupt) -> bool {
   if wake {
     (drawn.window.waker)();
   }
-  true
+}
+
+/// What cuts the render thread's wait for its windows' displays short: an event every job raises. It stays raised
+/// until a wait sees it.
+#[cfg(windows)]
+struct Interrupt(windows::Win32::Foundation::HANDLE);
+
+// SAFETY: an event is a kernel object, which any thread may set and wait on.
+#[cfg(windows)]
+unsafe impl Send for Interrupt {}
+// SAFETY: as above.
+#[cfg(windows)]
+unsafe impl Sync for Interrupt {}
+
+#[cfg(windows)]
+impl Interrupt {
+  /// The windows one wait takes: the system's most objects (`MAXIMUM_WAIT_OBJECTS`, 64), less the interrupt.
+  const MAX_WAITED: usize = 64 - 1;
+
+  fn new() -> Self {
+    // Auto-reset: the wait that sees it lowers it.
+    // SAFETY: no name and no security attributes; the event lives as long as the app.
+    let event = unsafe { windows::Win32::System::Threading::CreateEventW(None, false, false, None) }
+      .expect("lurq could not make an event for its render thread");
+    Self(event)
+  }
+
+  fn raise(&self) {
+    // SAFETY: the event is open while `self` is.
+    unsafe {
+      let _ = windows::Win32::System::Threading::SetEvent(self.0);
+    }
+  }
+
+  /// Waits, for at most `timeout`, until one of `waitables` is signalled, and takes it: its index. None when the
+  /// interrupt was raised first, or the time is up. Several signalled: the first is taken, and the interrupt stays
+  /// raised.
+  ///
+  /// # Safety
+  ///
+  /// The waitables are handles the system can wait on, open until this returns.
+  unsafe fn wait_any(&self, waitables: &[std::os::windows::io::RawHandle], timeout: Duration) -> Option<usize> {
+    use windows::Win32::{
+      Foundation::{HANDLE, WAIT_OBJECT_0},
+      System::Threading::WaitForMultipleObjects,
+    };
+    let handles: Vec<HANDLE> = waitables
+      .iter()
+      .map(|waitable| HANDLE(*waitable))
+      .chain(std::iter::once(self.0))
+      .collect();
+    // Rounded up: a wait cut to 0 ms before its time would turn the loop until then.
+    let millis = u32::try_from(timeout.as_micros().div_ceil(1000)).unwrap_or(u32::MAX - 1);
+    // SAFETY: the waitables are open by the caller's word, the event while `self` is.
+    let result = unsafe { WaitForMultipleObjects(&handles, false, millis) };
+    let index = result.0.wrapping_sub(WAIT_OBJECT_0.0) as usize;
+    (index < waitables.len()).then_some(index)
+  }
 }
 
 /// A window's engine on the render thread, in the tree's place of it.
@@ -389,6 +539,8 @@ pub(crate) struct ThreadedEngine {
   scale_factor: Option<f32>,
   /// The next frame is the first of a size: it is drawn before the tree goes on.
   sync_next: bool,
+  /// No frame was drawn on the window's surface yet: the next waits for it longer ([`FIRST_FRAME_TIMEOUT`]).
+  first_frame: bool,
 }
 
 impl ThreadedEngine {
@@ -419,6 +571,7 @@ impl ThreadedEngine {
       canvases: Vec::new(),
       scale_factor: None,
       sync_next: true,
+      first_frame: true,
     }
   }
 
@@ -435,7 +588,10 @@ impl ThreadedEngine {
       if let Some(capture) = capture {
         capture.target.fail("the frame before it was not drawn in time");
       }
-      // Not drawn: the tree asks again.
+      // Not drawn: the tree asks again once the window is ready, which wakes its loop. A frame put off on the way
+      // here (`ready_for_frame`) was already told so; one that came past it (a resize's, an MCP call's) is told
+      // here.
+      self.window.lock().deferred = true;
       return false;
     }
     let frame = Frame {
@@ -457,7 +613,12 @@ impl ThreadedEngine {
     };
     send(Job::Frame(self.id, Box::new(frame)));
     if std::mem::take(&mut self.sync_next) {
-      let drawn = self.window.wait(SYNC_TIMEOUT, |state| state.drawn >= given);
+      let timeout = if std::mem::take(&mut self.first_frame) {
+        FIRST_FRAME_TIMEOUT
+      } else {
+        SYNC_TIMEOUT
+      };
+      let drawn = self.window.wait(timeout, |state| state.drawn >= given);
       return !drawn || self.window.lock().last_rendered;
     }
     true
@@ -544,6 +705,7 @@ impl RenderEngine for ThreadedEngine {
     send(Job::Release(self.id));
     self.window.wait(RELEASE_TIMEOUT, |state| state.released >= asked);
     self.sync_next = true;
+    self.first_frame = true;
   }
 
   fn lost(&self) -> bool {
@@ -566,7 +728,7 @@ impl RenderEngine for ThreadedEngine {
     }
     let mut state = self.window.lock();
     // The pass hears of the render thread's panic as it hands its frame over.
-    if state.failed.is_some() {
+    if state.failed().is_some() {
       return true;
     }
     let ready = state.drawn == state.given && !state.awaiting_slot;
@@ -582,7 +744,7 @@ impl RenderEngine for ThreadedEngine {
 
   fn redraw_pending(&self) -> bool {
     let state = self.window.lock();
-    if let Some(failed) = &state.failed {
+    if let Some(failed) = state.failed() {
       panic!("lurq's render thread panicked: {failed}");
     }
     state.pending

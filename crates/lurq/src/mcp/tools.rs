@@ -86,6 +86,14 @@ pub(crate) fn execute(tree: &mut Tree, app: &mut App, state: &McpState, request:
   execute_attempt(tree, app, state, request, None);
 }
 
+impl McpDeferredCall {
+  /// When the call gives up waiting for its window's layout: the loop wakes then, if nothing woke it before (a
+  /// window that gets no frame, minimized, still answers).
+  pub(crate) fn deadline(&self) -> std::time::Instant {
+    self.since + DEFERRED_FOR
+  }
+}
+
 /// Runs the deferred calls whose window has been laid out since (see [`McpDeferredCall`]); the others wait on.
 /// Returns whether any ran.
 pub(crate) fn run_deferred(tree: &mut Tree, app: &mut App, state: &McpState) -> bool {

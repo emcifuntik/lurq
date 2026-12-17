@@ -399,22 +399,18 @@ impl RenderEngine for Dx12RenderEngine {
     Some(Box::new(std::mem::replace(self, Self::new())))
   }
 
-  fn wait_for_frame_slot(
-    &mut self,
-    timeout: std::time::Duration,
-    interrupt: &crate::app::render_engine::SlotInterrupt,
-  ) -> crate::app::render_engine::SlotWait {
-    use crate::app::render_engine::SlotWait;
-    let Some(state) = &mut self.state else {
-      return SlotWait::Ready;
-    };
+  fn frame_slot_waitable(&self) -> Option<std::os::windows::io::RawHandle> {
+    let state = self.state.as_ref()?;
     if state.frame_slot_waited || state.device_lost || state.frame_latency_waitable.is_invalid() {
-      return SlotWait::Ready;
+      return None;
     }
-    // SAFETY: the swap chain's frame latency object, open while the state that holds it is.
-    let wait = unsafe { interrupt.wait_with(state.frame_latency_waitable.0, timeout) };
-    state.frame_slot_waited = wait == SlotWait::Ready;
-    wait
+    Some(state.frame_latency_waitable.0)
+  }
+
+  fn frame_slot_taken(&mut self) {
+    if let Some(state) = &mut self.state {
+      state.frame_slot_waited = true;
+    }
   }
 
   fn profile_backend(&self) -> &'static str {
@@ -635,7 +631,7 @@ struct Dx12State {
   command_queue: ID3D12CommandQueue,
   swapchain: IDXGISwapChain3,
   frame_latency_waitable: HANDLE,
-  /// The frame latency object was waited on ahead of the next frame ([`RenderEngine::wait_for_frame_slot`]): the
+  /// The frame latency object was waited on ahead of the next frame ([`RenderEngine::frame_slot_taken`]): the
   /// frame does not wait on it again. It counts what it signals, and a second wait would last a refresh more.
   frame_slot_waited: bool,
   rtv_heap: CpuDescriptorHeap,

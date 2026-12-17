@@ -600,9 +600,12 @@ impl Tree {
       return false;
     };
     // Calls deferred until their window was laid out, before the ones queued after them; one still waiting runs
-    // nothing, and asks the loop for nothing more than the frame it already asked for.
+    // nothing, and asks the loop for nothing more than the frame it already asked for and a wake at its deadline
+    // (`Tree::next_timer_at`). The calls after it wait in the queue: they run in the order they were sent.
     let mut did_work = tools::run_deferred(self, app, &state);
-    while let Ok(request) = state.receiver.try_recv() {
+    while self.mcp_deferred.is_empty()
+      && let Ok(request) = state.receiver.try_recv()
+    {
       // The caller stopped waiting (its reply deadline passed, or it went
       // away) and was already answered with an error: running the call now
       // would act after the client was told it failed.

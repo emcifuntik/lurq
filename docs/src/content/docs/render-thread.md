@@ -70,7 +70,8 @@ What is not put off:
 
 - **The first frame of a new size.** During a live resize Windows stretches the last frame until one of the new
   size is presented, so the pass after a resize hands its frame over and waits until it is drawn, for at most
-  250 ms.
+  250 ms. A window's first frame waits up to 2 s before the window is shown: it makes the device, the swapchain and
+  the pipelines.
 - **An input an [MCP](../mcp/) call holds down** (a press, a move while pressed): each call has a pass of its
   own, as a test that drives the window expects.
 
@@ -78,11 +79,12 @@ What is not put off:
 waits for it, for at most 250 ms. The shell's pacing keeps that from happening in a running app; a tree driven by
 its tests may meet it.
 
-**Several windows.** The render thread draws the windows' frames in the order they come, and waits for a
-window's display only when it has nothing else to do. Work that comes meanwhile (another window's frame, a resize)
-cuts the wait short: it is done at once, and the window waits for its display again after it. The wait sleeps in
-the system and takes no CPU, and it holds up only the render thread: the UI thread goes on with input and layout.
-A window that cannot be seen is waited on for at most 50 ms.
+**Several windows.** The render thread draws the windows' frames in the order they come, and waits for the
+windows' displays only when it has nothing else to do: for all of them at once, so a window is ready when its own
+display takes its frame, a window on a 144 Hz display beside one on 60 Hz too. Work that comes meanwhile (another
+window's frame, a resize) cuts the wait short: it is done at once, and the windows wait for their displays again
+after it. The wait sleeps in the system and takes no CPU, and it holds up only the render thread: the UI thread
+goes on with input and layout. A window that cannot be seen is waited on for at most 50 ms.
 
 ## Canvases
 
@@ -121,14 +123,14 @@ impl RenderEngine for MyEngine {
 }
 ```
 
-Two methods let a moved engine start frames when its display can take them, as lurq's engines do; both have
+Three methods let a moved engine start frames when its display can take them, as lurq's engines do; all have
 defaults that do nothing:
 
-- `wait_for_frame_slot(timeout, interrupt)` waits, on the render thread, until the window's swapchain can take a
-  frame without waiting, and lets the next acquire skip its own wait. A DXGI swapchain's frame latency object counts
-  what it signals, so the engine remembers that it waited. The render thread raises `interrupt` when work comes for
-  any window: wait on the swapchain's waitable and on it at once (`SlotInterrupt::wait_with`), and return
-  `SlotWait::Interrupted` when it ends the wait; the render thread waits again after the work.
+- `frame_slot_waitable()` (Windows) gives the render thread the swapchain's frame latency waitable object, which
+  it waits on with the other windows' after the frame is presented. `frame_slot_taken()` tells the engine the
+  object was signalled: the next frame's acquire skips its own wait. A DXGI swapchain's frame latency object counts
+  what it signals, so a second wait would last a refresh more. An engine with no object (`None`, the default) is
+  ready as soon as its frame is presented.
 - `ready_for_frame()` is asked by the shell before a pass. A moved engine's is answered by lurq; an engine that
   draws on the UI thread is always ready.
 
@@ -139,7 +141,9 @@ defaults that do nothing:
 - **A wait that takes too long gives up**: 250 ms for a frame, 2 s for taking the window's surface away or letting
   an engine go. A hung device, or a DXGI call that waits for the window's own thread, does not hang the window.
 - **A panic on the render thread** is a fault of lurq's. Every window's next call to its engine panics on the UI
-  thread with the same message.
+  thread with the same message, a window's opened after it too.
+- **A window closed** lets its engine go of its surface first: a frame the render thread still draws is not
+  presented to a window that is no more.
 
 ## Profiling
 

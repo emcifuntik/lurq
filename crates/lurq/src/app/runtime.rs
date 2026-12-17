@@ -2064,10 +2064,19 @@ impl Tree {
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
   pub(crate) fn next_timer_at(&self) -> Option<Instant> {
     let timers = self.root_ctx.as_ref().and_then(Ctx::next_timer_fire);
+    #[cfg(feature = "mcp")]
+    let deferred_call = self
+      .mcp_deferred
+      .iter()
+      .map(crate::mcp::McpDeferredCall::deadline)
+      .min();
+    #[cfg(not(feature = "mcp"))]
+    let deferred_call = None;
     timers
       .into_iter()
       .chain(crate::app::ctx::thread_work::next_timer_fire())
       .chain(self.next_press_repeat())
+      .chain(deferred_call)
       .min()
   }
 
@@ -2387,7 +2396,16 @@ impl Tree {
     self.on_render_thread(engine)
   }
 
+  /// Lets the engine go of the window's surface, before the window is closed: an engine on the render thread waits
+  /// until it has. The next frame makes it again.
+  pub(crate) fn release_window_surface(&mut self) {
+    if let Some(engine) = &mut self.render_engine {
+      engine.release_window_surface();
+    }
+  }
+
   /// `engine` on lurq's render thread when this tree draws there and the engine can be moved to it; else itself.
+  #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
   fn on_render_thread(&self, mut engine: Box<dyn RenderEngine>) -> Box<dyn RenderEngine> {
     #[cfg(not(target_arch = "wasm32"))]
     if self.render_thread
@@ -2513,9 +2531,7 @@ impl Tree {
       return false;
     }
     window.tree.profiling.set_open(false);
-    if let Some(engine) = &mut window.tree.render_engine {
-      engine.release_window_surface();
-    }
+    window.tree.release_window_surface();
 
     #[cfg(feature = "devtools")]
     if self

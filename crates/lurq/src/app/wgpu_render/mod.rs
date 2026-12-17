@@ -527,7 +527,7 @@ pub struct WgpuRenderEngine {
   device: Option<wgpu::Device>,
   queue: Option<wgpu::Queue>,
   requested_present_mode: wgpu::PresentMode,
-  /// The swapchain was waited on ahead of the next frame ([`RenderEngine::wait_for_frame_slot`]): its acquire does
+  /// The swapchain was waited on ahead of the next frame ([`RenderEngine::frame_slot_taken`]): its acquire does
   /// not wait again. The frame latency object counts what it signals, and a second wait would last a refresh more.
   frame_slot_waited: bool,
   quad_pipeline: Option<wgpu::RenderPipeline>,
@@ -4113,24 +4113,23 @@ impl RenderEngine for WgpuRenderEngine {
     self.device_is_lost() || self.card_is_back
   }
 
-  fn wait_for_frame_slot(
-    &mut self,
-    timeout: std::time::Duration,
-    interrupt: &crate::app::render_engine::SlotInterrupt,
-  ) -> crate::app::render_engine::SlotWait {
-    use crate::app::render_engine::SlotWait;
+  #[cfg(windows)]
+  fn frame_slot_waitable(&self) -> Option<std::os::windows::io::RawHandle> {
     if self.frame_slot_waited {
-      return SlotWait::Ready;
+      return None;
     }
-    #[cfg(windows)]
-    if let Some(handle) = self.surface.as_ref().and_then(frame_latency_waitable) {
-      // SAFETY: see `frame_latency_waitable`: the surface is not reconfigured during the wait.
-      let wait = unsafe { interrupt.wait_with(handle.0, timeout) };
-      self.frame_slot_waited = wait == SlotWait::Ready;
-      return wait;
+    // See `frame_latency_waitable`: the surface is reconfigured only on the thread that draws with it.
+    self
+      .surface
+      .as_ref()
+      .and_then(frame_latency_waitable)
+      .map(|handle| handle.0)
+  }
+
+  fn frame_slot_taken(&mut self) {
+    if self.surface.is_some() {
+      self.frame_slot_waited = true;
     }
-    let _ = (timeout, interrupt);
-    SlotWait::Ready
   }
 
   fn release_window_surface(&mut self) {

@@ -728,6 +728,9 @@ impl ManagedWindow {
           if self.close_exits {
             event_loop.exit();
           } else {
+            // The render thread lets go of the window's surface before the window goes: a frame it still draws
+            // would present to a window that is no more.
+            self.tree.release_window_surface();
             self.window = None;
             #[cfg(windows)]
             self.tree.window().set_parent(None);
@@ -2745,7 +2748,7 @@ impl ApplicationHandler for WinitHandler {
         .main
         .tree
         .secondary_window(secondary_window.index())
-        .is_some_and(|secondary| secondary.tree().has_continuous_redraw_video())
+        .is_some_and(|secondary| secondary.tree().has_continuous_redraw_video() && secondary.tree().ready_for_frame())
     });
     // A video's frames wake the loop as they come: it waits for them, and turns again at once only for a frame or
     // a redraw that is still to be presented, and that the window's render thread is ready for (it wakes the loop

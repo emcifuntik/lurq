@@ -186,3 +186,51 @@ fn an_act_whose_window_is_rebuilt_before_every_layout_gives_up_with_the_stale_la
   );
   assert!(tree.mcp_deferred.is_empty());
 }
+
+fn act_request(ref_id: &str) -> (McpRequest, tokio::sync::oneshot::Receiver<McpToolResult>) {
+  let (reply, answer) = tokio::sync::oneshot::channel();
+  (
+    McpRequest {
+      tool: "lurq_act".into(),
+      args: serde_json::json!({"ref": ref_id, "action": "invoke"}),
+      reply,
+      session: None,
+    },
+    answer,
+  )
+}
+
+#[test]
+fn a_call_sent_after_a_deferred_act_waits_for_it_and_the_loop_wakes_at_its_deadline() {
+  let (mut tree, mut app, probe, count) = mounted();
+  let mut state = state();
+  let ref_id = save_ref(&mut tree, &mut app, &state);
+  let (sender, receiver) = std::sync::mpsc::channel();
+  state.receiver = receiver;
+  tree.mcp = Some(Box::new(state));
+
+  count.set(1);
+  let (first, mut first_answer) = act_request(&ref_id);
+  let (second, mut second_answer) = act_request(&ref_id);
+  sender.send(first).unwrap();
+  sender.send(second).unwrap();
+  let sent = std::time::Instant::now();
+  tree.drain_mcp_requests(&mut app);
+  assert!(first_answer.try_recv().is_err(), "the first waits for the layout");
+  assert!(
+    second_answer.try_recv().is_err(),
+    "the second waits behind it, in the order they were sent"
+  );
+  assert_eq!(tree.mcp_deferred.len(), 1);
+
+  // A window that gets no frame still answers: the loop wakes at the act's deadline.
+  let deadline = tree.next_timer_at().expect("a wake at the deferred act's deadline");
+  assert!(deadline <= sent + std::time::Duration::from_secs(2) + std::time::Duration::from_millis(100));
+
+  tree.pass(&mut app, &TestSurface);
+  tree.drain_mcp_requests(&mut app);
+  assert!(first_answer.try_recv().expect("answered after the layout").is_ok());
+  assert!(second_answer.try_recv().expect("answered after the first").is_ok());
+  assert_eq!(probe.clicks.load(Ordering::SeqCst), 2);
+  assert!(tree.next_timer_at().is_none());
+}

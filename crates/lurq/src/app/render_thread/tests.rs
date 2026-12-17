@@ -8,11 +8,7 @@ use std::{
 use raw_window_handle::{DisplayHandle, HasDisplayHandle, HasWindowHandle, WindowHandle};
 
 use crate::{
-  app::{
-    App,
-    render_engine::{RenderEngine, SlotInterrupt, SlotWait},
-    runtime::Tree,
-  },
+  app::{App, render_engine::RenderEngine, runtime::Tree},
   components::Text,
   layout::render_list::RenderList,
 };
@@ -48,18 +44,71 @@ struct Told {
   lose: bool,
   /// While set, a frame waits before it is drawn.
   hold: bool,
-  /// While set, the display does not take the next frame (`wait_for_frame_slot` waits).
-  hold_slot: bool,
-  /// How many times the render thread waited for the display to take the next frame.
+  /// How many times the display took a frame (the render thread saw the engine's waitable signalled).
   slot_waits: usize,
-  /// How many of those waits a job cut short.
-  slot_interrupts: usize,
 }
 
 #[derive(Clone, Default)]
-struct Shared(Arc<(Mutex<Told>, Condvar)>);
+struct Shared(Arc<(Mutex<Told>, Condvar)>, Arc<Display>);
+
+/// The engines' frame latency object: an event the test holds (unsignalled) or lets go of (signalled: the display
+/// takes every frame at once).
+struct Display {
+  #[cfg(windows)]
+  event: windows::Win32::Foundation::HANDLE,
+}
+
+// SAFETY: an event, which any thread may set and wait on.
+unsafe impl Send for Display {}
+// SAFETY: as above.
+unsafe impl Sync for Display {}
+
+impl Default for Display {
+  fn default() -> Self {
+    Self {
+      // Manual-reset, signalled.
+      // SAFETY: no name and no security attributes; closed on drop.
+      #[cfg(windows)]
+      event: unsafe { windows::Win32::System::Threading::CreateEventW(None, true, true, None) }.unwrap(),
+    }
+  }
+}
+
+#[cfg(windows)]
+impl Drop for Display {
+  fn drop(&mut self) {
+    // SAFETY: made in `default`, closed once, after every engine that waited on it is gone with the `Shared`.
+    unsafe {
+      let _ = windows::Win32::Foundation::CloseHandle(self.event);
+    }
+  }
+}
+
+/// How long the render thread waits for a display a test holds (`slot_timeout`); the test of that timeout sets its
+/// own.
+static SLOT_TIMEOUT_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(60_000);
+
+pub(super) fn slot_timeout() -> Option<Duration> {
+  Some(Duration::from_millis(
+    SLOT_TIMEOUT_MS.load(std::sync::atomic::Ordering::SeqCst),
+  ))
+}
 
 impl Shared {
+  /// Holds the display (it takes no frame) or lets it go.
+  #[cfg(windows)]
+  fn hold_slot(&self, hold: bool) {
+    use windows::Win32::System::Threading::{ResetEvent, SetEvent};
+    // SAFETY: the event is open while the `Shared` is.
+    unsafe {
+      let _ = if hold {
+        ResetEvent(self.1.event)
+      } else {
+        SetEvent(self.1.event)
+      };
+    }
+  }
+
   fn with<R>(&self, f: impl FnOnce(&mut Told) -> R) -> R {
     let result = f(&mut self.0.0.lock().unwrap());
     self.0.1.notify_all();
@@ -122,17 +171,13 @@ impl RenderEngine for Engine {
     true
   }
 
-  fn wait_for_frame_slot(&mut self, _timeout: Duration, interrupt: &SlotInterrupt) -> SlotWait {
-    loop {
-      if !self.shared.with(|told| told.hold_slot) {
-        self.shared.with(|told| told.slot_waits += 1);
-        return SlotWait::Ready;
-      }
-      if interrupt.wait(Duration::from_millis(1)) {
-        self.shared.with(|told| told.slot_interrupts += 1);
-        return SlotWait::Interrupted;
-      }
-    }
+  #[cfg(windows)]
+  fn frame_slot_waitable(&self) -> Option<std::os::windows::io::RawHandle> {
+    Some(self.shared.1.event.0)
+  }
+
+  fn frame_slot_taken(&mut self) {
+    self.shared.with(|told| told.slot_waits += 1);
   }
 
   fn lost(&self) -> bool {
@@ -369,13 +414,15 @@ fn turning_the_render_thread_on_moves_the_engine_there() {
   assert_eq!(shared.with(|told| told.made), 2);
 }
 
+/// A display to wait for is a frame latency object, which only Windows has.
+#[cfg(windows)]
 #[test]
 fn a_frame_is_put_off_until_the_display_can_take_it() {
   let _one = one_at_a_time();
   let shared = Shared::default();
   let (mut tree, mut app) = tree(&shared);
   let wakes = count_wakes(&tree);
-  shared.with(|told| told.hold_slot = true);
+  shared.hold_slot(true);
   assert!(tree.pass(&mut app, &Surface).rendered);
   assert_eq!(shared.drawn(), 1);
 
@@ -385,7 +432,7 @@ fn a_frame_is_put_off_until_the_display_can_take_it() {
   assert_eq!(wakes.load(std::sync::atomic::Ordering::SeqCst), 0);
 
   // The display takes it: the window is ready, and its loop is woken for the frame it put off.
-  shared.with(|told| told.hold_slot = false);
+  shared.hold_slot(false);
   wait_until(&shared, |told| told.slot_waits == 1);
   finish(&mut tree);
   let woken = std::time::Instant::now();
@@ -399,6 +446,8 @@ fn a_frame_is_put_off_until_the_display_can_take_it() {
   assert_eq!(shared.drawn(), 2);
 }
 
+/// A display to wait for is a frame latency object, which only Windows has.
+#[cfg(windows)]
 #[test]
 fn a_window_that_put_no_frame_off_is_not_woken() {
   let _one = one_at_a_time();
@@ -419,12 +468,14 @@ fn a_window_that_put_no_frame_off_is_not_woken() {
   assert_eq!(wakes.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
+/// A display to wait for is a frame latency object, which only Windows has.
+#[cfg(windows)]
 #[test]
 fn the_first_frame_of_a_size_is_not_put_off() {
   let _one = one_at_a_time();
   let shared = Shared::default();
   let (mut tree, mut app) = tree(&shared);
-  shared.with(|told| told.hold_slot = true);
+  shared.hold_slot(true);
   assert!(tree.pass(&mut app, &Surface).rendered);
   assert!(!tree.ready_for_frame());
   tree.resize(320, 140);
@@ -432,12 +483,14 @@ fn the_first_frame_of_a_size_is_not_put_off() {
     tree.ready_for_frame(),
     "Windows stretches the last frame until one of the new size comes"
   );
-  shared.with(|told| told.hold_slot = false);
+  shared.hold_slot(false);
   assert!(tree.pass(&mut app, &Surface).rendered);
   finish(&mut tree);
   assert_eq!(shared.with(|told| told.drawn.last().unwrap().1), (320, 140));
 }
 
+/// A display to wait for is a frame latency object, which only Windows has.
+#[cfg(windows)]
 #[test]
 fn a_frame_that_was_not_presented_does_not_wait_for_the_display() {
   let _one = one_at_a_time();
@@ -454,6 +507,8 @@ fn a_frame_that_was_not_presented_does_not_wait_for_the_display() {
   assert_eq!(shared.with(|told| told.slot_waits), 1);
 }
 
+/// A display to wait for is a frame latency object, which only Windows has.
+#[cfg(windows)]
 #[test]
 fn a_window_waiting_for_its_display_does_not_hold_up_another() {
   let _one = one_at_a_time();
@@ -463,24 +518,34 @@ fn a_window_waiting_for_its_display_does_not_hold_up_another() {
   let wakes = count_wakes(&held_tree);
 
   // The first window's display does not take its frame: the render thread waits for it.
-  held.with(|told| told.hold_slot = true);
+  held.hold_slot(true);
   assert!(held_tree.pass(&mut held_app, &Surface).rendered);
   finish(&mut held_tree);
   held_tree.request_redraw();
   assert!(!held_tree.ready_for_frame());
 
-  // A frame of the other window is drawn meanwhile, not after the display's refresh.
+  // A frame of the other window is drawn meanwhile, not after the first's wait.
   let started = std::time::Instant::now();
   assert!(other_tree.pass(&mut other_app, &Surface).rendered);
   finish(&mut other_tree);
   assert!(started.elapsed() < Duration::from_secs(1));
   assert_eq!(other.drawn(), 1);
-  assert!(held.with(|told| told.slot_interrupts) >= 1);
 
-  // The first window still waits for its display, and is woken when it takes the frame.
+  // Its display takes it while the first's does not: it is ready, the first is not.
+  wait_until(&other, |told| told.slot_waits == 1);
+  let ready = std::time::Instant::now();
+  while !other_tree.ready_for_frame() {
+    assert!(
+      ready.elapsed() < Duration::from_secs(5),
+      "the other window did not become ready"
+    );
+    std::thread::yield_now();
+  }
   assert!(!held_tree.ready_for_frame());
   assert_eq!(held.with(|told| told.slot_waits), 0);
-  held.with(|told| told.hold_slot = false);
+
+  // The first window is woken when its display takes the frame.
+  held.hold_slot(false);
   wait_until(&held, |told| told.slot_waits == 1);
   let woken = std::time::Instant::now();
   while wakes.load(std::sync::atomic::Ordering::SeqCst) == 0 {
@@ -488,4 +553,62 @@ fn a_window_waiting_for_its_display_does_not_hold_up_another() {
     std::thread::yield_now();
   }
   assert!(held_tree.ready_for_frame());
+}
+
+/// A display to wait for is a frame latency object, which only Windows has.
+#[cfg(windows)]
+#[test]
+fn a_display_that_does_not_take_the_frame_is_given_up_on() {
+  let _one = one_at_a_time();
+  SLOT_TIMEOUT_MS.store(50, std::sync::atomic::Ordering::SeqCst);
+  let shared = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  shared.hold_slot(true);
+  let started = std::time::Instant::now();
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  while !tree.ready_for_frame() {
+    assert!(
+      started.elapsed() < Duration::from_secs(5),
+      "the wait was not given up on"
+    );
+    std::thread::yield_now();
+  }
+  SLOT_TIMEOUT_MS.store(60_000, std::sync::atomic::Ordering::SeqCst);
+  assert!(started.elapsed() >= Duration::from_millis(50));
+  // Not taken: the next frame's acquire waits for the display itself.
+  assert_eq!(shared.with(|told| told.slot_waits), 0);
+  shared.hold_slot(false);
+}
+
+/// A display to wait for is a frame latency object, which only Windows has.
+#[cfg(windows)]
+#[test]
+fn a_frame_not_handed_over_in_time_is_asked_for_when_the_one_before_is_drawn() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  let wakes = count_wakes(&tree);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  wait_until(&shared, |told| told.slot_waits == 1);
+
+  // A frame is handed over and takes long to draw.
+  shared.with(|told| told.hold = true);
+  tree.request_redraw();
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  // A resize's frame comes past the window's readiness, and the one before is not drawn in time.
+  tree.resize(320, 140);
+  assert!(!tree.pass(&mut app, &Surface).rendered);
+  assert_eq!(wakes.load(std::sync::atomic::Ordering::SeqCst), 0);
+
+  // Once the frame before is drawn and its display takes it, the loop is woken to ask again.
+  shared.with(|told| told.hold = false);
+  let woken = std::time::Instant::now();
+  while wakes.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+    assert!(woken.elapsed() < Duration::from_secs(5), "the loop was not woken");
+    std::thread::yield_now();
+  }
+  assert!(tree.ready_for_frame());
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  finish(&mut tree);
+  assert_eq!(shared.with(|told| told.drawn.last().unwrap().1), (320, 140));
 }

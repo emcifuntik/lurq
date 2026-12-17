@@ -332,8 +332,6 @@ mod type_name {
   }
 }
 
-/// Why GPU time is not measured: one of `GpuTimestampAvailability::REASONS`,
-/// by its text.
 /// Spans that a file saved before they were kept leaves out: none.
 mod spans_or_none {
   use super::*;
@@ -350,6 +348,8 @@ mod spans_or_none {
   }
 }
 
+/// Why GPU time is not measured: one of `GpuTimestampAvailability::REASONS`,
+/// by its text.
 mod gpu_reason {
   use super::*;
 
