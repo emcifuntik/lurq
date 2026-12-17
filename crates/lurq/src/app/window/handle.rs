@@ -1,4 +1,4 @@
-use super::*;
+use super::{traits::WindowTraitChange, *};
 
 #[derive(Clone)]
 pub struct WindowHandle {
@@ -17,7 +17,6 @@ impl WindowHandle {
     self.window.file_dialog_broker()
   }
 
-  /// The system's handles of the window, where the shell recorded them: the parent of a dialog of the system.
   /// Whether a person sees the window: see [`Window::on_screen`](super::Window::on_screen).
   pub(crate) fn on_screen(&self) -> bool {
     self.window.on_screen()
@@ -28,6 +27,7 @@ impl WindowHandle {
     &self.window
   }
 
+  /// The system's handles of the window, where the shell recorded them: the parent of a dialog of the system.
   pub(crate) fn parent(&self) -> Option<super::parent::ParentWindow> {
     self.window.parent()
   }
@@ -136,6 +136,73 @@ impl WindowHandle {
 
   pub fn set_decorations(&self, decorations: bool) {
     self.set_decorated(decorations);
+  }
+
+  /// Shows the window, or hides it: a hidden window has no button on the taskbar and draws on no screen, and
+  /// its tree goes on as it did. A window shown again comes back where it was, and with
+  /// [`set_no_activate`](Self::set_no_activate) without taking the focus. See `WinitWindow::with_visible` for a
+  /// window that starts hidden.
+  pub fn set_visible(&self, visible: bool) {
+    self.set_trait(WindowTraitChange::Visible(visible));
+  }
+
+  /// Keeps the window over the other windows of the desktop, those of other apps among them, whether or not it
+  /// has the focus: a picture in picture, a palette, a badge over what the person works in. Where the platform
+  /// has no such level (a phone, a browser) this does nothing.
+  pub fn set_always_on_top(&self, always_on_top: bool) {
+    self.set_trait(WindowTraitChange::AlwaysOnTop(always_on_top));
+  }
+
+  /// Takes the window off the taskbar and out of the windows Alt+Tab goes through, as a tool window or an
+  /// overlay is. On Windows only; elsewhere this does nothing.
+  pub fn set_skip_taskbar(&self, skip_taskbar: bool) {
+    self.set_trait(WindowTraitChange::SkipTaskbar(skip_taskbar));
+  }
+
+  /// Makes the window one that never takes the focus: shown or pressed, it leaves the window the person works
+  /// in active, and its keys go there. An overlay, an on-screen keyboard. On Windows only; elsewhere this does
+  /// nothing.
+  pub fn set_no_activate(&self, no_activate: bool) {
+    self.set_trait(WindowTraitChange::NoActivate(no_activate));
+  }
+
+  /// Lets the mouse through the window to what is under it: its presses, moves and wheel go to the window
+  /// below, and the window gets none of them. On Windows, macOS and Linux; elsewhere this does nothing.
+  pub fn set_click_through(&self, click_through: bool) {
+    self.set_trait(WindowTraitChange::ClickThrough(click_through));
+  }
+
+  fn set_trait(&self, change: WindowTraitChange) {
+    self.window.push_command(WindowCommand::SetTrait(change));
+  }
+
+  /// The system's handle of the window: a Win32 `HWND`, an `NSView` on macOS, a `UIView` on iOS, an X11 or a
+  /// Wayland surface, a canvas in a browser. For what lurq does not wrap: a style of the window's, an
+  /// attribute of the compositor's, a native control in it.
+  ///
+  /// `None` until the shell has made the window (it is made as the loop starts, a secondary window at the turn
+  /// after it was opened), and again once it is closed. The handle names the window only while it is open: what is
+  /// done with it after the window closes is done to nothing, or to another window. Use it on the thread the loop
+  /// runs on, in a handler or a component; a Win32 `HWND` may be used from any thread.
+  ///
+  /// ```no_run
+  /// # use lurq::app::window::WindowHandle;
+  /// # fn f(window: WindowHandle) {
+  /// if let Some(lurq::raw_window_handle::RawWindowHandle::Win32(handle)) = window.raw_window_handle() {
+  ///   let hwnd = handle.hwnd.get();
+  ///   // SetWindowDisplayAffinity(hwnd, ...), DwmSetWindowAttribute(hwnd, ...)
+  /// #  let _ = hwnd;
+  /// }
+  /// # }
+  /// ```
+  pub fn raw_window_handle(&self) -> Option<crate::raw_window_handle::RawWindowHandle> {
+    self.window.parent().map(|parent| parent.raw().0)
+  }
+
+  /// The system's handle of the display the window is on, as [`raw_window_handle`](Self::raw_window_handle)
+  /// gives the window's, and for as long.
+  pub fn raw_display_handle(&self) -> Option<crate::raw_window_handle::RawDisplayHandle> {
+    self.window.parent().map(|parent| parent.raw().1)
   }
 
   /// The window's title as last requested: by `set_title`, or the title the

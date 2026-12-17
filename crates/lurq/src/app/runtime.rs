@@ -87,6 +87,8 @@ mod ime;
 #[cfg(all(test, feature = "screenshot", feature = "raster"))]
 mod lost_engine_tests;
 mod navigation;
+#[cfg(all(test, feature = "screenshot", feature = "raster"))]
+mod transparent_window_tests;
 pub use ime::{AutofillPeer, KeyboardTraits, TextInputGeometry, TextInputSnapshot};
 #[cfg(test)]
 mod direction_tests;
@@ -207,7 +209,10 @@ const TRANSPARENT_COLOR: Color = Color::new(0, 0, 0, 0);
 /// the theme is, under text that takes the theme's foreground. Root rect edges
 /// are anti-aliased against this colour, so clearing a dark app to white could
 /// show a light seam at the window edge.
-fn root_clear_color(root: Option<&Node>, app: &App) -> Color {
+///
+/// A transparent window's root without a background is cleared to nothing, so that what is under the window
+/// shows where the app draws nothing.
+fn root_clear_color(root: Option<&Node>, app: &App, transparent: bool) -> Color {
   let base = match root {
     Some(host) if host.has_synthetic_role(SyntheticNodeRole::OverlayHost) => host.children.first(),
     root => root,
@@ -216,7 +221,11 @@ fn root_clear_color(root: Option<&Node>, app: &App) -> Color {
   base
     .and_then(Node::background_color)
     .and_then(|color| color.resolve(&palette))
-    .unwrap_or(palette.background)
+    .unwrap_or(if transparent {
+      TRANSPARENT_COLOR
+    } else {
+      palette.background
+    })
 }
 const DEFAULT_SLIDER_THUMB_MIN_SIZE: f32 = 12.0;
 /// How many times a frame is laid out again before it is painted for what the observers of a rect before paint
@@ -1193,8 +1202,11 @@ pub(crate) struct SecondaryWindow {
   height: u32,
   /// Whether the OS window is created with native decorations.
   decorations: bool,
-  /// Whether the OS window is kept over the other windows of the desktop.
-  always_on_top: bool,
+  /// The OS window's ways with the desktop: transparent, hidden, kept on top, off the taskbar, never activated,
+  /// let the mouse through.
+  traits: crate::app::window::traits::WindowTraits,
+  /// Where the OS window is put, in physical pixels of the desktop; where the system puts it, without.
+  position: Option<(i32, i32)>,
   tree: Tree,
   open: bool,
   metadata: SecondaryWindowMetadata,
@@ -1228,7 +1240,8 @@ impl SecondaryWindow {
       width,
       height,
       decorations: true,
-      always_on_top: false,
+      traits: Default::default(),
+      position: None,
       tree,
       open: true,
       metadata: SecondaryWindowMetadata::default(),
@@ -1255,8 +1268,14 @@ impl SecondaryWindow {
     self
   }
 
-  fn with_always_on_top(mut self, always_on_top: bool) -> Self {
-    self.always_on_top = always_on_top;
+  fn with_traits(mut self, traits: crate::app::window::traits::WindowTraits) -> Self {
+    self.traits = traits;
+    self.tree.window().set_transparent(traits.transparent);
+    self
+  }
+
+  fn with_position(mut self, position: Option<(i32, i32)>) -> Self {
+    self.position = position;
     self
   }
 
@@ -1304,8 +1323,13 @@ impl SecondaryWindow {
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
-  pub(crate) fn always_on_top(&self) -> bool {
-    self.always_on_top
+  pub(crate) fn traits(&self) -> crate::app::window::traits::WindowTraits {
+    self.traits
+  }
+
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  pub(crate) fn position(&self) -> Option<(i32, i32)> {
+    self.position
   }
 
   pub(crate) fn tree(&self) -> &Tree {
@@ -2475,7 +2499,8 @@ impl Tree {
       self.push_secondary_window(
         SecondaryWindow::new(request.title, request.width, request.height, tree)
           .with_decorations(request.decorations)
-          .with_always_on_top(request.always_on_top)
+          .with_traits(request.traits)
+          .with_position(request.position)
           .with_name(request.name),
       );
       changed = true;
@@ -3380,7 +3405,7 @@ impl Tree {
       && self.render_engine.is_some()
       && let (Ok(window), Ok(display)) = (surface.window_handle(), surface.display_handle())
     {
-      let clear_color = root_clear_color(self.root.as_ref(), app);
+      let clear_color = root_clear_color(self.root.as_ref(), app, self.window.transparent());
       self.try_render_cached_render_list(app, clear_color, window, display, report.reasons)
     } else {
       None
@@ -3490,7 +3515,7 @@ impl Tree {
     if self.render_engine.is_none() {
       return report;
     }
-    let clear_color = root_clear_color(self.root.as_ref(), app);
+    let clear_color = root_clear_color(self.root.as_ref(), app, self.window.transparent());
 
     // A surface without handles (`pass_headless`) gets layout only.
     let (Ok(window), Ok(display)) = (surface.window_handle(), surface.display_handle()) else {
@@ -4382,10 +4407,12 @@ impl Tree {
     #[cfg(feature = "perf_profile")]
     let _render_phase = self.profiling.context.phase(crate::app::profiler::Phase::Render);
     let scale_factor = self.scale_factor();
+    let transparent = self.window.transparent();
     let Some(render_engine) = &mut self.render_engine else {
       return report;
     };
     render_engine.set_scale_factor(scale_factor);
+    render_engine.set_transparent(transparent);
     #[cfg(feature = "canvas")]
     {
       let _canvas_start = profile_scope!();
@@ -7775,11 +7802,13 @@ impl Tree {
     let gpu_wall_start = Instant::now();
     let _gpu_start = profile_scope!();
     let scale_factor = self.scale_factor();
+    let transparent = self.window.transparent();
     let Some(render_engine) = &mut self.render_engine else {
       self.cached_render_list = Some(cached);
       return Some(false);
     };
     render_engine.set_scale_factor(scale_factor);
+    render_engine.set_transparent(transparent);
     #[cfg(feature = "perf_profile")]
     let _render_phase = self.profiling.context.phase(crate::app::profiler::Phase::Render);
     #[cfg(feature = "canvas")]

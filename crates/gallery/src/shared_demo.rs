@@ -91,9 +91,17 @@ struct Made {
 
 fn run(frames: &SharedFrames, stop: &AtomicBool, shown: &AtomicU32) {
   let start = Instant::now();
+  let mut next = start;
   let mut made: Option<Made> = None;
   while !stop.load(Ordering::Acquire) {
-    std::thread::sleep(FRAME);
+    // Each frame has its time, a sixtieth of a second after the last one's, and the engine sleeps until it: a
+    // system that wakes a sleep late (macOS lets a timer run late by a part of its length) takes that from the next
+    // sleep, not from the frame rate. An engine that falls behind starts again from now, and draws no frames twice.
+    next += FRAME;
+    match next.checked_duration_since(Instant::now()) {
+      Some(wait) => std::thread::sleep(wait),
+      None => next = Instant::now(),
+    }
     if made.is_none() {
       made = on(frames);
     }

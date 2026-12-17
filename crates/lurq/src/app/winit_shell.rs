@@ -24,7 +24,7 @@ use crate::{
     runtime::{PassReport, SecondaryWindow, SecondaryWindowMetadata, finger},
     window::{
       CloseRequestSource, WindowBorderColor, WindowCommand, WindowCornerRadius, WindowIcon, WindowResizeDirection,
-      resize::SizeReporter,
+      resize::SizeReporter, traits::WindowTraits,
     },
   },
   node::{CursorIcon, color::Color},
@@ -47,11 +47,16 @@ mod loop_wait;
 #[cfg(test)]
 mod loop_wait_tests;
 #[cfg(target_os = "macos")]
+mod macos_caret;
+#[cfg(target_os = "macos")]
 mod macos_controls;
 #[cfg(target_os = "macos")]
 mod macos_urls;
 mod native_resize;
+mod native_traits;
 mod notched_wheel;
+#[cfg(windows)]
+mod system_caret;
 #[cfg(test)]
 mod touch_delivery_tests;
 mod trackpad_gestures;
@@ -63,6 +68,8 @@ mod web_drop;
 mod web_text;
 #[cfg(any(target_arch = "wasm32", test))]
 mod web_wheel;
+#[cfg(windows)]
+mod window_styles;
 
 use file_drag::FileDragShell;
 use frame_pacing::PresentedFrame;
@@ -90,6 +97,7 @@ pub struct WinitWindow {
   // optimizations kept a copy of the whole on the stack at each step.
   tree: Box<Tree>,
   attrs: WindowAttributes,
+  traits: WindowTraits,
   start_without_focus: bool,
   corner_radius: Option<WindowCornerRadius>,
   on_tick: Option<TickFn>,
@@ -104,6 +112,7 @@ impl WinitWindow {
       app,
       tree: Box::new(tree),
       attrs: WindowAttributes::default(),
+      traits: WindowTraits::default(),
       start_without_focus: false,
       corner_radius: None,
       on_tick: None,
@@ -186,8 +195,54 @@ impl WinitWindow {
     })
   }
 
+  /// Makes the window show what is under it wherever the app draws nothing: a shaped window, a panel with
+  /// rounded corners and a shadow the app draws, an overlay. The frame is cleared to nothing where the root has
+  /// no background (a root with one covers the window as before), and is presented with its alpha.
+  ///
+  /// On Windows the frames go to the compositor through DirectComposition, and the window has no surface of the
+  /// system's under them; with lurq's renderers (`wgpu` under Direct3D 12, and `dx12`). On macOS and Linux it is
+  /// as the system's compositor and the GPU's surface allow. Usually with `with_decorations(false)`: the system's
+  /// frame and title bar stay opaque.
   pub fn with_transparent(mut self, transparent: bool) -> Self {
-    self.attrs = self.attrs.with_transparent(transparent);
+    self.traits.transparent = transparent;
+    self.tree.window().set_transparent(transparent);
+    self
+  }
+
+  /// Whether the window is shown as the app starts; `true` unless told. A window made hidden is shown with
+  /// [`WindowHandle::set_visible`](crate::app::window::WindowHandle::set_visible): a tray app's window, an overlay
+  /// shown when it has something to show. Its tree is built and runs while it is hidden.
+  pub fn with_visible(mut self, visible: bool) -> Self {
+    self.traits.visible = visible;
+    self
+  }
+
+  /// Keeps the window over the other windows of the desktop, those of other apps among them, whether or not it
+  /// has the focus; see [`WindowHandle::set_always_on_top`](crate::app::window::WindowHandle::set_always_on_top).
+  pub fn with_always_on_top(mut self, always_on_top: bool) -> Self {
+    self.traits.always_on_top = always_on_top;
+    self
+  }
+
+  /// Leaves the window off the taskbar and out of the windows Alt+Tab goes through; see
+  /// [`WindowHandle::set_skip_taskbar`](crate::app::window::WindowHandle::set_skip_taskbar). On Windows only.
+  pub fn with_skip_taskbar(mut self, skip_taskbar: bool) -> Self {
+    self.traits.skip_taskbar = skip_taskbar;
+    self
+  }
+
+  /// Makes the window one that never takes the focus, as it is shown or pressed; see
+  /// [`WindowHandle::set_no_activate`](crate::app::window::WindowHandle::set_no_activate). It starts without the
+  /// focus too. On Windows only.
+  pub fn with_no_activate(mut self, no_activate: bool) -> Self {
+    self.traits.no_activate = no_activate;
+    self
+  }
+
+  /// Lets the mouse through the window to what is under it; see
+  /// [`WindowHandle::set_click_through`](crate::app::window::WindowHandle::set_click_through).
+  pub fn with_click_through(mut self, click_through: bool) -> Self {
+    self.traits.click_through = click_through;
     self
   }
 
@@ -276,7 +331,7 @@ impl WinitWindow {
     } else {
       self.app.emulated().or_else(crate::app::Device::from_env)
     };
-    let mut attrs = self.attrs;
+    let mut attrs = native_traits::with_traits(self.attrs, &self.traits);
     if let Some(device) = &device {
       if self.app.emulated().is_none() {
         self.app.emulate(device.clone());
@@ -314,6 +369,7 @@ impl WinitWindow {
         self.on_size_changed,
         true,
       )
+      .with_traits(self.traits)
       .emulating(device.is_some()),
       secondaries,
       loop_cadence: WinitLoopCadence::new(Instant::now()),
@@ -347,6 +403,8 @@ struct ManagedWindow {
   cursor: CursorIcon,
   modifiers: ModifiersState,
   attrs: Option<WindowAttributes>,
+  /// The window's ways with the desktop, as the app last said them.
+  traits: WindowTraits,
   start_without_focus: bool,
   corner_radius: Option<WindowCornerRadius>,
   on_tick: Option<TickFn>,
@@ -430,6 +488,7 @@ impl ManagedWindow {
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
       attrs: Some(attrs),
+      traits: WindowTraits::default(),
       start_without_focus,
       corner_radius,
       on_tick,
@@ -482,6 +541,12 @@ impl ManagedWindow {
 
   fn window_id(&self) -> Option<WindowId> {
     self.window.as_ref().map(Window::id)
+  }
+
+  /// The window's ways with the desktop it is made with.
+  fn with_traits(mut self, traits: WindowTraits) -> Self {
+    self.traits = traits;
+    self
   }
 
   /// Makes the mouse the fingers of an emulated phone, where `emulating`.
@@ -585,7 +650,9 @@ impl ManagedWindow {
     self.tree.window().record_initial_title(&attrs.title);
     // macOS set_visible(true) makes a window key even when it was created inactive.
     let show_after_first_present = attrs.visible && !self.start_without_focus;
-    let attrs = if show_after_first_present {
+    // A window whose styles winit does not make it with is shown once they are set.
+    let show_once_made = attrs.visible && !show_after_first_present && native_traits::shown_once_made(&self.traits);
+    let attrs = if show_after_first_present || show_once_made {
       attrs.with_visible(false)
     } else {
       attrs
@@ -599,6 +666,10 @@ impl ManagedWindow {
       self.pen_pointer = web::PenPointer::watch(&window);
       self.web_text = web_text::WebText::new(&window, self.tree.window().loop_waker());
       self.web_drop = web_drop::WebDrop::new(&window, self.tree.window().loop_waker());
+    }
+    native_traits::made(&window, &self.traits);
+    if show_once_made {
+      window.set_visible(true);
     }
     if let Some(radius) = self.corner_radius {
       set_corner_radius(&window, radius);
@@ -632,8 +703,8 @@ impl ManagedWindow {
       self.tree.set_window_position(position.x, position.y);
       self.notify_position_changed(position.x, position.y);
     }
-    // A dialog of the system opened over this window is modal to it; see `files::FileDialog`.
-    #[cfg(windows)]
+    // The window's handles: what a dialog of the system opened over it is modal to (`files::FileDialog`), and
+    // what the app reads (`WindowHandle::raw_window_handle`).
     self
       .tree
       .window()
@@ -704,7 +775,6 @@ impl ManagedWindow {
             event_loop.exit();
           } else {
             self.window = None;
-            #[cfg(windows)]
             self.tree.window().set_parent(None);
             self.frames.settle();
             closed = true;
@@ -775,6 +845,9 @@ impl ManagedWindow {
             set_corner_radius(window, radius);
           }
           self.tree.window().set_corner_radius(radius);
+        }
+        WindowCommand::SetTrait(change) => {
+          self.traits = native_traits::change(self.window.as_ref(), self.traits, change);
         }
         WindowCommand::Move { x, y } => {
           if let Some(window) = &self.window {
@@ -1196,6 +1269,10 @@ impl ManagedWindow {
       }
       WindowEvent::Focused(focused) => {
         self.tree.window().set_focused(focused);
+        // The thread's system caret goes with the focus: given up at once when it is lost.
+        if let Some(window) = &self.window {
+          self.ime.apply(window, &self.tree);
+        }
         // A window that takes focus may be coming back from the system's settings.
         if focused {
           sync_system_motion(app);
@@ -1422,6 +1499,8 @@ struct ManagedSecondaryWindow {
   cursor: CursorIcon,
   modifiers: ModifiersState,
   attrs: Option<WindowAttributes>,
+  /// The window's ways with the desktop, as the app last said them.
+  traits: WindowTraits,
   close_requested: bool,
   frames: FrameSource,
   ime: ime::ImeSync,
@@ -1483,17 +1562,20 @@ impl ManagedSecondaryWindow {
       cursor_pos: (0.0, 0.0),
       cursor: CursorIcon::Default,
       modifiers: ModifiersState::empty(),
-      attrs: Some(
-        WindowAttributes::default()
-          .with_title(secondary.title())
-          .with_decorations(secondary.decorations())
-          .with_window_level(if secondary.always_on_top() {
-            winit::window::WindowLevel::AlwaysOnTop
-          } else {
-            winit::window::WindowLevel::Normal
-          })
-          .with_inner_size(winit::dpi::LogicalSize::new(secondary.width(), secondary.height())),
-      ),
+      attrs: Some({
+        let attrs = native_traits::with_traits(
+          WindowAttributes::default()
+            .with_title(secondary.title())
+            .with_decorations(secondary.decorations())
+            .with_inner_size(winit::dpi::LogicalSize::new(secondary.width(), secondary.height())),
+          &secondary.traits(),
+        );
+        match secondary.position() {
+          Some((x, y)) => attrs.with_position(Position::Physical(PhysicalPosition::new(x, y))),
+          None => attrs,
+        }
+      }),
+      traits: secondary.traits(),
       close_requested: false,
       frames: FrameSource::default(),
       ime: ime::ImeSync::default(),
@@ -1546,6 +1628,7 @@ impl ManagedSecondaryWindow {
       attrs
     };
     let window = event_loop.create_window(attrs).unwrap();
+    native_traits::made(&window, &self.traits);
     let size = surface_size(&window);
     let metadata = secondary_window_metadata(&window);
     tree.set_scale_factor(window.scale_factor() as f32);
@@ -1553,7 +1636,6 @@ impl ManagedSecondaryWindow {
     if let Ok(position) = window.outer_position() {
       tree.set_window_position(position.x, position.y);
     }
-    #[cfg(windows)]
     tree
       .window()
       .set_parent(crate::app::window::parent::ParentWindow::of(&window));
@@ -1671,6 +1753,9 @@ impl ManagedSecondaryWindow {
             set_corner_radius(window, radius);
           }
           tree.window().set_corner_radius(radius);
+        }
+        WindowCommand::SetTrait(change) => {
+          self.traits = native_traits::change(self.window.as_ref(), self.traits, change);
         }
         WindowCommand::Move { x, y } => {
           if let Some(window) = &self.window {
@@ -1845,6 +1930,9 @@ impl ManagedSecondaryWindow {
       }
       WindowEvent::Focused(focused) => {
         tree.window().set_focused(focused);
+        if let Some(window) = &self.window {
+          self.ime.apply(window, tree);
+        }
         if focused {
           sync_system_motion(app);
         }
@@ -2218,7 +2306,6 @@ impl WinitHandler {
     let index = self.secondaries[position].index();
     #[cfg(target_os = "ios")]
     self.secondaries[position].leave_scene();
-    #[cfg(windows)]
     if let Some(secondary) = self.main.tree.secondary_window(index) {
       secondary.tree().window().set_parent(None);
     }
