@@ -1,6 +1,10 @@
 extern crate self as lurq;
 
 pub use lurq_macros::DevtoolsInspectable;
+/// raw-window-handle, at the version lurq's windows give their handles in
+/// ([`WindowHandle::raw_window_handle`](app::window::WindowHandle::raw_window_handle)), so that an app names
+/// the same types and pins no version of its own.
+pub use raw_window_handle;
 /// wgpu, at the version lurq draws with: what an app's own GPU code (a
 /// [`WgpuFrameExtension`](app::wgpu_render::WgpuFrameExtension), a
 /// [`GpuViewport`](components::GpuViewport)'s texture) is written against, so

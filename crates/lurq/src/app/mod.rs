@@ -31,6 +31,8 @@ pub(crate) mod capture_test_engine;
 #[cfg(all(windows, feature = "raster", any(feature = "wgpu", feature = "dx12")))]
 pub(crate) mod card_read;
 pub mod component;
+#[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+pub(crate) mod composition;
 pub mod ctx;
 #[cfg(feature = "devtools")]
 pub mod devtools;

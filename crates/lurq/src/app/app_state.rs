@@ -18,9 +18,10 @@ pub struct SecondaryWindowRequest {
   /// `false` creates the OS window without native decorations, for trees that
   /// render their own `WindowChrome`.
   pub(crate) decorations: bool,
-  /// `true` keeps the OS window over the other windows of the desktop, the
-  /// ones of other apps among them: a picture in picture.
-  pub(crate) always_on_top: bool,
+  /// The OS window's ways with the desktop; see [`WindowOptions`].
+  pub(crate) traits: crate::app::window::traits::WindowTraits,
+  /// Where the OS window is put, in physical pixels of the desktop.
+  pub(crate) position: Option<(i32, i32)>,
   /// Optional stable machine name (titles aren't unique) surfaced to external
   /// tooling such as the MCP `lurq_windows` tool.
   pub(crate) name: Option<String>,
@@ -36,7 +37,8 @@ pub struct WindowOptions {
   width: u32,
   height: u32,
   decorations: bool,
-  always_on_top: bool,
+  traits: crate::app::window::traits::WindowTraits,
+  position: Option<(i32, i32)>,
   name: Option<String>,
 }
 
@@ -47,7 +49,8 @@ impl WindowOptions {
       width,
       height,
       decorations: true,
-      always_on_top: false,
+      traits: Default::default(),
+      position: None,
       name: None,
     }
   }
@@ -57,7 +60,48 @@ impl WindowOptions {
   /// picture, a palette. Where the platform has no such level (a phone, a
   /// browser) the window is an ordinary one.
   pub fn always_on_top(mut self) -> Self {
-    self.always_on_top = true;
+    self.traits.always_on_top = true;
+    self
+  }
+
+  /// Put the OS window's top left corner at `x`, `y`, in physical pixels of the desktop (the main display's top
+  /// left is 0, 0), as `WinitWindow::with_position` does the main window's. Without it the system places it.
+  pub fn position(mut self, x: i32, y: i32) -> Self {
+    self.position = Some((x, y));
+    self
+  }
+
+  /// Show what is under the window wherever its tree draws nothing, as `WinitWindow::with_transparent` does the
+  /// main window: an overlay, a shaped window. Usually with [`undecorated`](Self::undecorated).
+  pub fn transparent(mut self) -> Self {
+    self.traits.transparent = true;
+    self
+  }
+
+  /// Make the OS window hidden: it is shown with
+  /// [`WindowHandle::set_visible`](crate::app::window::WindowHandle::set_visible), on the handle the build
+  /// closure takes from its tree (`tree.window().handle()`).
+  pub fn hidden(mut self) -> Self {
+    self.traits.visible = false;
+    self
+  }
+
+  /// Leave the OS window off the taskbar and out of the windows Alt+Tab goes through. On Windows only.
+  pub fn skip_taskbar(mut self) -> Self {
+    self.traits.skip_taskbar = true;
+    self
+  }
+
+  /// Make the OS window one that never takes the focus, as it is shown or pressed: the window the person works
+  /// in keeps it. On Windows only.
+  pub fn no_activate(mut self) -> Self {
+    self.traits.no_activate = true;
+    self
+  }
+
+  /// Let the mouse through the OS window to what is under it. On Windows, macOS and Linux.
+  pub fn click_through(mut self) -> Self {
+    self.traits.click_through = true;
     self
   }
 
@@ -109,7 +153,20 @@ impl WindowOpener {
   }
 
   /// Queue a secondary window described by [`WindowOptions`], for windows
-  /// that need a stable name or no decorations.
+  /// that need a stable name, no decorations, a place, or other ways with the
+  /// desktop. `build` is given the window's tree: the window's handle, to keep
+  /// for later (to show a hidden window, to read its native handle once it is
+  /// made), is `tree.window().handle()`.
+  ///
+  /// ```ignore
+  /// opener.open_with(
+  ///   WindowOptions::new("Badge", 120, 40).undecorated().transparent().hidden().no_activate().click_through(),
+  ///   move |app, tree| {
+  ///     tree.mount_root::<Badge>(app, ());
+  ///     *badge_window.lock().unwrap() = Some(tree.window().handle());
+  ///   },
+  /// );
+  /// ```
   pub fn open_with<F>(&self, options: WindowOptions, build: F)
   where
     F: FnOnce(&mut App, &mut crate::app::Tree) + Send + 'static,
@@ -119,7 +176,8 @@ impl WindowOpener {
       width: options.width,
       height: options.height,
       decorations: options.decorations,
-      always_on_top: options.always_on_top,
+      traits: options.traits,
+      position: options.position,
       name: options.name,
       build: Box::new(build),
     });
@@ -134,7 +192,8 @@ impl WindowOpener {
       width,
       height,
       decorations,
-      always_on_top: false,
+      traits: Default::default(),
+      position: None,
       name: None,
       build: Box::new(build),
     });
