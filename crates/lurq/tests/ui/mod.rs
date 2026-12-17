@@ -157,7 +157,9 @@ mod rich_text_editor_links;
 mod rich_text_editor_nested;
 #[cfg(feature = "markdown")]
 mod rich_text_editor_notes;
+#[cfg(feature = "markdown")]
 mod rich_text_editor_reading;
+#[cfg(feature = "markdown")]
 mod rich_text_editor_tables;
 mod rows_and_forms;
 #[cfg(feature = "canvas")]

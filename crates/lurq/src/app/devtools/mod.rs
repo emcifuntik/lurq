@@ -456,6 +456,8 @@ mod tests {
       vec![
         ("left", Some("8px")),
         ("right", Some("8px")),
+        ("start", Some("auto")),
+        ("end", Some("auto")),
         ("top", Some("8px")),
         ("bottom", Some("8px")),
       ]

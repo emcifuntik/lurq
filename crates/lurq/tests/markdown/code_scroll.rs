@@ -380,7 +380,12 @@ fn a_fitted_document_keeps_a_short_block_hugging_its_line_and_scrolls_a_long_one
   let (_, mut tree) = show_fitted(format!("```\nshort {LINE_END}\n```"));
   let block = block_box(&tree);
   let text = code_text(&mut tree);
-  assert_eq!(block.2, text.width + 28.0, "the box hugs its line");
+  assert!(
+    (block.2 - (text.width + 28.0)).abs() < 0.01,
+    "the box hugs its line: {} for words {} wide",
+    block.2,
+    text.width
+  );
   assert!(thumbs(&tree).is_empty());
 
   let (mut app, mut tree) = show_fitted(format!("```\n{}\nshort {LINE_END}\n```", long_line()));

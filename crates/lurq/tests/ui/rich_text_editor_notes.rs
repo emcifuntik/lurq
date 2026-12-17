@@ -362,15 +362,17 @@ fn a_details_block_that_is_read_is_folded_until_a_press_opens_it() {
   assert!(open.point(after).1 > folded + 40.0);
 }
 
-/// How high a block is in a document and in an editor, both on the lines of the theme's body: the document's
-/// box, and from the top of the editor's text to the caret after its last character, with its line.
+/// How far the paragraph after a block stands under the block's first row in a document and in an editor, both on
+/// the lines of the theme's body: from the top of the first row's glyphs to the top of the last row's, as each draws
+/// them. A caret's point is not asked: its band is the input's, which in a note is not the paragraph's after it.
 fn heights(source: &'static str, last: &str) -> (f32, f32) {
   let app = lurq::app::App::new();
   let line = app.theme().typography_style(TypographyStyle::Body).line_height;
   app
     .theme()
     .patch_recipe::<RichTextEditor>(move |rules| rules.base(RichTextEditorPart::Content, move |s| s.line_height(line)));
-  let value = Signal::new(RichText::from_markdown(&format!("{source}\n\n{last}")));
+  let written = format!("{source}\n\n{last}");
+  let value = Signal::new(RichText::from_markdown(&written));
   let editor = RichTextController::new();
   let (held, handle) = (value.clone(), editor.clone());
   let mut stage = Stage::first_frame_in(app, 900.0, 600.0, move |ctx| {
@@ -381,7 +383,7 @@ fn heights(source: &'static str, last: &str) -> (f32, f32) {
         Column::new()
           .id("document")
           .width(364.0)
-          .child(Markdown::mount(ctx, MarkdownProps::styled(source, body))),
+          .child(Markdown::mount(ctx, MarkdownProps::styled(written.clone(), body))),
       )
       .child(
         RichTextEditor::new(held.clone())
@@ -394,11 +396,22 @@ fn heights(source: &'static str, last: &str) -> (f32, f32) {
       .into()
   });
   stage.pass();
-  let (_, _, _, read) = stage.bounds("document");
-  // The paragraph after the block starts a gap of 10 under it.
-  let at = value.get().text.find(last).unwrap();
-  let written = editor.input().caret_point(at).unwrap().y - 10.0;
-  (read, written)
+  let (_, editor_top, ..) = stage.bounds("editor");
+  let snapshot = crate::support::render_pass_with_app(&mut stage.tree, &mut stage.app);
+  // The tops of the first and the last rows of glyphs above `editor_top` (the document) or under it.
+  let span = |editor: bool| {
+    let mut rows: Vec<(f32, f32)> = Vec::new();
+    for glyph in snapshot.glyphs.iter().filter(|glyph| (glyph.y >= editor_top) == editor) {
+      let bottom = glyph.y + glyph.height;
+      match rows.iter_mut().find(|(row, _)| (row - bottom).abs() < 4.0) {
+        Some((_, top)) => *top = top.min(glyph.y),
+        None => rows.push((bottom, glyph.y)),
+      }
+    }
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    rows.last().expect("the paragraph after").1 - rows.first().expect("the block's first row").1
+  };
+  (span(false), span(true))
 }
 
 #[test]
