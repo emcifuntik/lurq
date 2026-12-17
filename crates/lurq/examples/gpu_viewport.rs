@@ -164,6 +164,7 @@ impl WgpuFrameExtension for Triangle {
           format: FORMAT,
           usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
           view_formats: &[],
+          texture_binding_view_dimension: None,
         });
         // The viewport shows this texture from now on, without a copy. The slot refuses a texture lurq cannot
         // sample, which this is not.

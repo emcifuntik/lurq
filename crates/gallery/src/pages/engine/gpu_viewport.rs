@@ -6,6 +6,10 @@
 //! `WgpuRenderEngine` where the app makes it. The gallery's is `crate::scene`, which writes rings into the slot of
 //! this page's viewport, in the colors the playground chooses, turning while it says. A browser's build has no
 //! extension, and its viewport an empty slot.
+//!
+//! Or a renderer of the app's own, of another version of wgpu or of none, draws into textures lurq shares with it
+//! (`SharedFrames`): on Windows and macOS the page runs an engine of wgpu 30 on a thread of its own
+//! (`crate::shared_demo`), which a viewport of `GpuViewport::shared` shows while the page is open.
 
 use std::sync::{Arc, atomic::Ordering};
 
@@ -120,6 +124,9 @@ pub struct GpuViewportPage {
   colors: Signal<usize>,
   /// Whether the rings turn, the window drawing a frame after another while they do.
   turning: Signal<bool>,
+  /// The engine of wgpu 30 that draws into shared frames while the page is open.
+  #[cfg(any(windows, target_os = "macos"))]
+  engine: crate::shared_demo::Engine,
 }
 
 impl Drop for GpuViewportPage {
@@ -254,6 +261,66 @@ fn steps() -> Column {
     ))
 }
 
+/// The viewport of the section of a renderer of its own: the frames the page's engine of wgpu 30 draws, over a line
+/// that says nothing is shown yet. Where there is no such engine, the line alone.
+#[cfg(any(windows, target_os = "macos"))]
+fn shared_viewport(engine: &crate::shared_demo::Engine) -> Element {
+  well()
+    .width(FILL)
+    .height(240.0)
+    .child(
+      Stack::new()
+        .size(FILL, FILL)
+        .stack_align(StackAlignment::Center)
+        .child(empty_line(
+          "No frame is shown yet: the engine draws once lurq says which card it draws on.",
+        ))
+        .child(GpuViewport::shared(&engine.frames).size(FILL, FILL)),
+    )
+    .into()
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn shared_viewport() -> Element {
+  well()
+    .width(FILL)
+    .height(240.0)
+    .child(empty_line(
+      "This build runs no engine of its own: the page's engine of wgpu 30 runs on Windows and macOS, and a browser \
+       shares no texture between two devices.",
+    ))
+    .into()
+}
+
+/// What a frame of a renderer of its own goes through, as a list.
+fn shared_steps() -> Column {
+  let step = |name: &str, what: &str| named(name, text(what, 13.0, FontWeight::Normal).width(FILL));
+  Column::new()
+    .width(FILL)
+    .spacing(12.0)
+    .child(step(
+      "acquire",
+      "The renderer, on its own thread, takes a texture nothing draws, of the box's size in physical pixels. lurq \
+       makes the textures on the card it draws on, and makes them again when the box is resized.",
+    ))
+    .child(step(
+      "open",
+      "The first time it is given a texture, the renderer opens it on its own device: by its NT handle with \
+       Direct3D 12's OpenSharedHandle on Windows, by its IOSurface with Metal's newTextureWithDescriptor:iosurface \
+       on macOS, and with wgpu's create_texture_from_hal of whatever version it is.",
+    ))
+    .child(step(
+      "draw",
+      "It draws into the texture with its own encoder and submits on its own queue, which then signals lurq's fence \
+       (Windows) or its MTLSharedEvent (macOS).",
+    ))
+    .child(step(
+      "present_at",
+      "lurq draws the frame from the first of its frames after the fence is signalled, without waiting and without \
+       a copy, and gives the texture back once its card has finished drawing it.",
+    ))
+}
+
 /// What a browser's build and DirectX 12 do with a viewport, side by side.
 fn platforms() -> Column {
   let line = |name: &str, what: &str| named(name, text(what, 13.0, FontWeight::Normal).width(FILL));
@@ -272,8 +339,13 @@ fn platforms() -> Column {
     ))
     .child(line(
       "dx12",
-      "lurq's own DirectX 12 renderer (--renderer dx12) samples no texture of wgpu's: it leaves the viewport's box \
-       empty, draws the rest of the window, and says so once in the log.",
+      "lurq's own DirectX 12 renderer (--renderer dx12) samples no texture of wgpu's: it leaves a slot's viewport \
+       empty, draws the rest of the window, and says so once in the log. Shared frames it draws.",
+    ))
+    .child(line(
+      "shared",
+      "Shared frames are drawn by the wgpu renderer under Direct3D 12 and Vulkan and by the DirectX 12 one on \
+       Windows, and by the wgpu renderer under Metal on macOS and iOS. Not in a browser.",
     ))
 }
 
@@ -290,6 +362,8 @@ impl Component for GpuViewportPage {
       focusable: ctx.signal(true),
       colors: ctx.signal(0),
       turning: ctx.signal(false),
+      #[cfg(any(windows, target_os = "macos"))]
+      engine: crate::shared_demo::start(),
     }
   }
 
@@ -379,6 +453,60 @@ impl Component for GpuViewportPage {
         "",
         "Told to each window's on_app_event once its device was lost and lurq draws it with another.",
       ),
+      (
+        "GpuViewport::shared",
+        "&SharedFrames",
+        "",
+        "A box that shows the frame a renderer of its own showed last. On Windows, macOS and iOS.",
+      ),
+      (
+        "SharedFrames::new",
+        "",
+        "3 textures",
+        "Frames a renderer of any version of wgpu, or of Direct3D or Vulkan, draws into: cloned into the UI and \
+         into the renderer. with_textures(n) for two to eight.",
+      ),
+      (
+        "SharedFrames::acquire",
+        "",
+        "",
+        "A texture nothing draws, of the box's size in physical pixels: None before a window drew the box, and while \
+         every texture is out or still read by lurq's card.",
+      ),
+      (
+        "SharedFrames::size, adapter",
+        "",
+        "",
+        "The box's size in physical pixels, and on Windows the card (its LUID) the renderer's device is to be on; \
+         on macOS the renderer draws on the system's own card.",
+      ),
+      (
+        "SharedFrame::handle",
+        "isize",
+        "",
+        "Windows: the NT handle of a B8G8R8A8_UNORM texture of Direct3D 11, opened by Direct3D 12, Direct3D 11 and \
+         Vulkan; set() and index() tell it among the others, to open each once.",
+      ),
+      (
+        "SharedFrame::io_surface, event",
+        "IOSurfaceRef, MTLSharedEvent",
+        "",
+        "macOS and iOS: the surface of a CVPixelBuffer of BGRA, which Metal makes a texture of, and the frames' \
+         shared event, whose values the renderer's command buffer signals.",
+      ),
+      (
+        "SharedFrame::fence",
+        "isize",
+        "",
+        "Windows: the NT handle of the frames' shared fence, whose values the renderer's queue signals.",
+      ),
+      (
+        "present, present_at",
+        "u64",
+        "",
+        "Shows the frame: written already, or once the fence reaches the value. Dropped unshown, the texture is \
+         given out again.",
+      ),
     ];
     let playground = self.play(ctx);
     self.frame.page(
@@ -389,7 +517,7 @@ impl Component for GpuViewportPage {
         description: "A box whose pixels are a texture the app draws itself, with its own wgpu passes on lurq's \
                       device: a 3D view, a map, frames a decoder writes on the card. lurq samples the texture where \
                       the box is laid out, in the same frame, without a copy.",
-        import: Some("use lurq::{components::GpuViewport, images::WgpuExternalImageSlot, wgpu};"),
+        import: Some("use lurq::{components::GpuViewport, images::{SharedFrames, WgpuExternalImageSlot}, wgpu};"),
         status: Some("Stable"),
         since: None,
         source: file!(),
@@ -479,9 +607,46 @@ impl Component for GpuViewportPage {
           ),
         ),
         Section::new(
+          "A renderer of its own",
+          "A renderer that is not lurq's, of another version of wgpu or of none, draws into textures lurq makes and \
+           shares by their handles: here an engine of wgpu 30 on a thread of its own, while lurq draws with wgpu 31. \
+           Nothing of one wgpu is a type of the other, and no frame is copied.",
+          self.frame.demo(
+            2,
+            Column::new()
+              .width(FILL)
+              .spacing(16.0)
+              .child({
+                #[cfg(any(windows, target_os = "macos"))]
+                let shown = shared_viewport(&self.engine);
+                #[cfg(not(any(windows, target_os = "macos")))]
+                let shown = shared_viewport();
+                shown
+              })
+              .child(shared_steps()),
+            "GpuViewport::shared(&frames)",
+            &[
+              "let frames = SharedFrames::new();",
+              "// The renderer's thread, with a device of its own on the card lurq draws on (frames.adapter()):",
+              "let for_engine = frames.clone();",
+              "std::thread::spawn(move || loop {",
+              "    let Some(frame) = for_engine.acquire() else { continue };",
+              "    // Opened once for each (frame.set(), frame.index()):",
+              "    let resource: ID3D12Resource = device.OpenSharedHandle(HANDLE(frame.handle() as _))?;",
+              "    let texture = device.create_texture_from_hal::<Dx12>(texture_from_raw(resource, ..), ..);",
+              "    // draw into it, submit, and signal lurq's fence (frame.fence()) on the queue:",
+              "    queue.Signal(&fence, value);",
+              "    frame.present_at(value);",
+              "});",
+              "// and in the UI:",
+              "GpuViewport::shared(&frames).size(Dimension::Pct(100.0), 240.0)",
+            ],
+          ),
+        ),
+        Section::new(
           "Where it draws",
-          "The viewport is drawn by lurq's wgpu renderer, on a desktop and in a browser. lurq's DirectX 12 renderer \
-           leaves its box empty.",
+          "A slot's viewport is drawn by lurq's wgpu renderer, on a desktop and in a browser, and lurq's DirectX 12 \
+           renderer leaves its box empty. Shared frames are drawn by both on Windows, and on macOS and iOS.",
           self.frame.demo(
             1,
             platforms(),

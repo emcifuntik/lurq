@@ -267,11 +267,13 @@ fn the_text_fields() {
   });
   both_ways(|_, focusable| Editable::new(text("a")).focusable(focusable).into());
   both_ways(|ctx, focusable| Editable::new(text("a")).focusable(focusable).mount(ctx));
+  #[cfg(feature = "markdown")]
   both_ways(|_, focusable| {
     RichTextEditor::new(Signal::new(lurq::components::RichText::plain("a")))
       .focusable(focusable)
       .into()
   });
+  #[cfg(feature = "markdown")]
   both_ways(|ctx, focusable| {
     RichTextEditor::new(Signal::new(lurq::components::RichText::plain("a")))
       .focusable(focusable)

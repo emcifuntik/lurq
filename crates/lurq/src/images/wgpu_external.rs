@@ -190,7 +190,8 @@ impl WgpuExternalImageSlot {
       ImagePixelFormat::Rgba8,
       NativeImageBackend::WgpuExternalRgba,
       state.clone(),
-    );
+    )
+    .shapeless();
     Self { state, native }
   }
 
@@ -417,6 +418,7 @@ mod tests {
       format: wgpu::TextureFormat::Rgba8Unorm,
       usage: wgpu::TextureUsages::TEXTURE_BINDING,
       view_formats: &[],
+      texture_binding_view_dimension: None,
     });
     texture.create_view(&Default::default())
   }

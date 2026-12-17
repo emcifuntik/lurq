@@ -216,8 +216,12 @@ fn a_highlight_is_a_fill_behind_its_words_that_does_not_move_them() {
     "by the box's start padding"
   );
   assert!(fill.x + fill.width <= left + width && fill.y >= top && fill.y + fill.height <= top + height);
+  // As high as its row: about as high as the caret, and no more than a row's room over its letters higher (the
+  // caret is as high as the font's letters, which is the row's height with Segoe UI and less with macOS's font).
+  // With Segoe UI the caret stands a part of a pixel over the row (18.62 by a row of 18), so the row may be up to a
+  // pixel lower than the caret.
   assert!(
-    (fill.height - start.2).abs() < 1.5,
+    fill.height >= start.2 - 1.0 && fill.height < start.2 * 1.25,
     "as high as its row: {} by a caret of {}",
     fill.height,
     start.2

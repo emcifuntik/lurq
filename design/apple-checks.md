@@ -328,3 +328,46 @@ macOS and iOS"). 1, 3, 4, 5, 6 and 7 are done; 2 in part; 8 not.
 
 What a Mac gives for nothing, once 1 holds: an app with a decoder of its own (VideoToolbox) is drawn with no copy
 today, by `from_macos_cv_pixel_buffer_nv12`, one image a frame.
+
+## 9. Frames another renderer draws (`SharedFrames`, PR #395)
+
+Built on Windows on `feat/wgpu-31-external-drawing` (decisions.md, "wgpu 31, and frames another renderer draws")
+and compiled for Apple's systems; run on a Mac (Apple silicon, one GPU) on 2026-12-17, through lurq's MCP
+(`lurq_screenshot`, `lurq_resize`, `lurq_navigate`, `lurq_logs`), since the session had no screen recording.
+
+- [x] **The tests.** `cargo test -p lurq --features markdown,mcp --lib shared_frames_apple` runs on the Mac's Metal
+  device (not skipped); `cv_pixel_buffer` (7) and the whole library (1312) pass; `components_tests` (159) and
+  `layout_tests` (610) pass; `cargo check` for `aarch64-apple-ios` and, with the tests, `x86_64-pc-windows-msvc`.
+- [x] **`examples/shared_frames.rs`.** The triangle of wgpu 30 under Metal is drawn into lurq on wgpu 31, its
+  corners salmon, green and blue on the ground of `(0.07, 0.08, 0.12)`: read back as `(18, 20, 31)`, the bytes
+  written, so the views of `BGRA8Unorm` written and `BGRA8Unorm_sRGB` read agree. It keeps its shape (the sides of
+  the screenshot in the ratio of the shader's, 0.896 for 0.894) at every size. **Fixed:** the box did not fill the
+  window. The layout took the viewport's 300 by 150 for a picture's shape and kept it (`.flex(1.0)` gave 592 by
+  296 in a window of 640 by 480): only a slot's view was spared, by its backend, and shared frames are of the
+  backend videos are (`CardFrames` on Windows too). The picture of a viewport now says it has no shape
+  (`NativeImageData::shapeless`), and the layout reads that; `components::gpu_viewport` holds it for shared frames.
+- [x] **Resized**, through `lurq_resize`, 21 times slowly and some 600 times at once, between 360 by 640 and 1100 by
+  700: in a screenshot taken right after each resize the box holds a frame (its corner is the ground), and no row of
+  a frame is torn (an edge moves two pixels every four rows, without a step). The engine never found the ring empty
+  (`acquire` gave `None` 0 times in minutes of drawing and resizing): three buffers are enough, and the default
+  stays three.
+- [x] **Memory.** The IOSurfaces stay those of the size shown (7 MB at 400 by 300, 42 MB at 1000 by 600, the same
+  after 200 resizes and after 400), and the heap is flat over 440 resizes. (Each new MCP session costs ~110 KB that
+  stays while the app runs: a client that opens one per call grows it, not the frames.)
+- [x] **The log.** With `lurq::mcp::log_layer()` at WARN, nothing over 114 resizes.
+- [ ] **Sixty a second.** The engine drew 40 a second, with 1.8 ms of work a frame: every `thread::sleep` of the
+  session's processes slept 40% longer than asked (16.7 ms took 23.5, in a program of four lines as well), so the
+  example's pace was this session's timers, not the frames. To watch at the Mac with the window in front.
+- [x] **The gallery's GPU Viewport page.** "A renderer of its own" shows the turning rings of the page's engine of
+  wgpu 30 over the line that says nothing is shown yet; the playground's rings, through the wgpu extension, are as
+  before. Leaving the page ends the engine's thread (`gallery-wgpu30-engine` is in `sample` on the page and not
+  after); the Button page then costs what it costs in a gallery opened on it.
+- [x] **`CachedImageTexture::CvRgba`.** The Video Player page's decoders of their own: the two NV12 kinds, `BGRA`,
+  NV12 shown once its event is signaled, and I420 through memory are drawn, at their sizes, with their colors. The
+  sample clip plays, seeks back and forth and plays again. **Fixed:** a `BGRA` buffer was drawn at the buffer's
+  size, so one larger than its picture (a codec's 1088 rows that hold 1080) would show its padding squeezed into
+  the box; it is drawn at its picture's size again, as NV12 is, and only shared frames, whose picture says nothing,
+  at the buffer's (`a_buffer_of_red_green_and_blue_is_opened_as_its_picture_and_shared_frames_as_their_buffer`).
+- [ ] **Not looked at.** An Intel Mac with two cards (lurq makes the `MTLSharedEvent` on the system's default device,
+  wgpu may pick the other); a torn frame at 60 a second, where the renderer might write a buffer lurq still reads
+  (none at 40); iOS, which nothing runs shared frames on yet.

@@ -125,6 +125,8 @@ pub struct NavigationWords {
   /// The Edit menu lurq puts in the bar of an app on a Mac, and the item of the system's characters in it.
   pub edit: Arc<str>,
   pub emoji_and_symbols: Arc<str>,
+  /// The item of the Edit menu that starts the system's dictation, as macOS writes it.
+  pub start_dictation: Arc<str>,
   /// Select All in the Edit menu, as the system writes an item of its menus.
   pub select_all: Arc<str>,
 }
@@ -214,6 +216,7 @@ impl NavigationWords {
       show_all: "Show All".into(),
       edit: "Edit".into(),
       emoji_and_symbols: "Emoji & Symbols".into(),
+      start_dictation: "Start Dictation…".into(),
       select_all: "Select All".into(),
     }
   }
@@ -322,6 +325,7 @@ impl NavigationWords {
         show_all: "إظهار الكل".into(),
         edit: "تحرير".into(),
         emoji_and_symbols: "الإيموجي والرموز".into(),
+        start_dictation: "بدء الإملاء…".into(),
         select_all: "تحديد الكل".into(),
       },
       "he" => Self {
@@ -407,6 +411,7 @@ impl NavigationWords {
         show_all: "הצגת הכול".into(),
         edit: "עריכה".into(),
         emoji_and_symbols: "אמוג׳י וסמלים".into(),
+        start_dictation: "התחלת הכתבה…".into(),
         select_all: "בחירת הכול".into(),
       },
       "uk" => Self {
@@ -504,6 +509,7 @@ impl NavigationWords {
         show_all: "Показати всі".into(),
         edit: "Редагування".into(),
         emoji_and_symbols: "Емодзі та символи".into(),
+        start_dictation: "Почати диктування…".into(),
         select_all: "Вибрати все".into(),
       },
       "de" => Self {
@@ -592,6 +598,7 @@ impl NavigationWords {
         show_all: "Alle einblenden".into(),
         edit: "Bearbeiten".into(),
         emoji_and_symbols: "Emoji & Symbole".into(),
+        start_dictation: "Diktat starten …".into(),
         select_all: "Alles auswählen".into(),
       },
       "fr" => Self {
@@ -683,6 +690,7 @@ impl NavigationWords {
         show_all: "Tout afficher".into(),
         edit: "Édition".into(),
         emoji_and_symbols: "Emoji et symboles".into(),
+        start_dictation: "Démarrer la dictée…".into(),
         select_all: "Tout sélectionner".into(),
       },
       "es" => Self {
@@ -774,6 +782,7 @@ impl NavigationWords {
         show_all: "Mostrar todo".into(),
         edit: "Edición".into(),
         emoji_and_symbols: "Emojis y símbolos".into(),
+        start_dictation: "Iniciar dictado…".into(),
         select_all: "Seleccionar todo".into(),
       },
       "pl" => Self {
@@ -867,6 +876,7 @@ impl NavigationWords {
         show_all: "Pokaż wszystkie".into(),
         edit: "Edycja".into(),
         emoji_and_symbols: "Emotikony i symbole".into(),
+        start_dictation: "Rozpocznij dyktowanie…".into(),
         select_all: "Zaznacz wszystko".into(),
       },
       _ => Self::english(),

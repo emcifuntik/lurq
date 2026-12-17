@@ -16,6 +16,10 @@ handlers as any element.
 
 It is drawn by the `wgpu` renderer. See [Where It Draws](#where-it-draws).
 
+A renderer that is not written against lurq's wgpu (an engine on another version of wgpu, or on Direct3D or
+Vulkan with no wgpu at all) draws into the same box another way, through textures lurq shares with it by their
+handles: see [A Renderer Of Its Own](#a-renderer-of-its-own).
+
 ## The Pieces
 
 | Piece | What it is |
@@ -511,13 +515,84 @@ So the app does not mend the old extension: it makes the extension in the factor
 keeps what must outlive the device (the scene, the camera, the angle) outside it. An app that gives its engines a
 `WgpuDevice` gets a new device from it after a loss on a desktop; in a browser it is not made again.
 
+## A Renderer Of Its Own
+
+Two versions of wgpu are two sets of types: a `wgpu::Device` of wgpu 30 is nothing to lurq's wgpu 31, and an
+extension and a slot take lurq's own. An engine of another version of wgpu, or of Direct3D or Vulkan, draws into a
+viewport through `images::SharedFrames`: lurq makes a few textures of the size the box has in physical pixels, on
+the card it draws on, and shares each by a handle of the system's; the engine opens them on its own device, draws
+into them at its own pace and on its own thread, and shows each frame. No version of anything is in what the two
+share, and nothing is copied.
+
+| Piece | What it is |
+| --- | --- |
+| `images::SharedFrames` | The frames, shared by the UI and the engine. Cheap to clone. `new()` has three textures, `with_textures(n)` two to eight. |
+| `components::GpuViewport::shared(&frames)` | The element that shows the frame shown last, where it is laid out. |
+| `SharedFrames::acquire()` | A texture nothing draws now, of the box's size: `None` before a window has drawn the box, before lurq's renderer has said which card it draws on, and while every texture is out or still read by lurq's card. |
+| `SharedFrames::adapter()` | The card the textures are on, by its LUID: the engine makes its device on that card. |
+| `SharedFrame::handle()`, `set()`, `index()` | The NT handle of the texture, a `B8G8R8A8_UNORM` texture of Direct3D 11 that may be drawn into, and which one it is: the engine opens each once. |
+| `SharedFrame::fence()` | The NT handle of the frames' shared fence. |
+| `SharedFrame::io_surface()`, `pixel_buffer()` | macOS and iOS: the `IOSurfaceRef` of a `CVPixelBuffer` of `BGRA`, which the engine's Metal makes a texture of, and the buffer. |
+| `SharedFrame::event()` | macOS and iOS: the frames' `MTLSharedEvent`, which a command buffer of the engine's signals. |
+| `SharedFrame::present()`, `present_at(value)` | Shows the frame: written already, or once the fence reaches `value`. A frame dropped unshown is given out again. |
+
+The engine's loop, with wgpu of another version (`crates/lurq/examples/shared_frames.rs` is the whole of it, with
+wgpu 30 next to lurq's 31):
+
+```rust
+let frames = SharedFrames::new();
+let for_engine = frames.clone();
+std::thread::spawn(move || loop {
+    std::thread::sleep(FRAME);
+    // A device of the engine's own on the card lurq draws on (for_engine.adapter()), made once.
+    let Some(frame) = for_engine.acquire() else { continue };
+    // Opened once for each (frame.set(), frame.index()), under Direct3D 12:
+    let mut resource: Option<ID3D12Resource> = None;
+    hal_device.raw_device().OpenSharedHandle(HANDLE(frame.handle() as _), &mut resource)?;
+    let raw = engine_wgpu::hal::dx12::Device::texture_from_raw(resource.unwrap(), Bgra8Unorm, D2, size, 1, 1);
+    let texture = device.create_texture_from_hal::<Dx12>(raw, &descriptor, TextureUses::UNINITIALIZED);
+    // Drawn with the engine's own encoder and queue, which then signals lurq's fence (opened once the same way):
+    queue.submit([encoder.finish()]);
+    hal_queue.as_raw().Signal(&fence, value)?;
+    frame.present_at(value);
+});
+// and in the UI:
+GpuViewport::shared(&frames).size(Dimension::Pct(100.0), Dimension::Pct(100.0))
+```
+
+- **Size.** The textures are of the box's size in physical pixels, as the window that drew it last saw it
+  (`frames.size()`). When the box is resized, the next texture given out is of a new set of the new size
+  (`set()` changes): the engine lets go of the textures it opened of the sets before, and the frame shown before
+  stays drawn until one of the new set is shown and written, so a resize never leaves the box with nothing in it.
+  While a frame shown with `present_at` waits for its fence, the window looks again at each refresh.
+- **Color.** The bytes of the texture are a screen's, encoded as a picture's colors are (sRGB): a shader that writes
+  linear color encodes it.
+- **When a texture comes back.** A texture is given out again once lurq's card has done the work that drew the frame
+  in it. While every texture is out, `acquire` gives `None`: the engine skips the frame, or tries at its next one.
+  More textures let it draw further ahead, at the cost of a frame's memory each.
+- **Without a fence.** An engine that cannot signal the fence waits for its queue (a call back when its work is
+  done) and calls `present()`.
+- **Other APIs.** Direct3D 11 opens the texture with `ID3D11Device1::OpenSharedResource1` and the fence with
+  `ID3D11Device5::OpenSharedFence`; Vulkan imports the texture as memory of the kind
+  `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT` and the fence as a timeline semaphore of the kind
+  `VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT`.
+- **macOS and iOS.** The textures are `CVPixelBuffer`s of `BGRA`, each on an `IOSurface`, on the system's own card.
+  The engine makes a texture of each once with `MTLDevice::newTextureWithDescriptor:iosurface:plane:` (plane 0,
+  `BGRA8Unorm`, the frame's size, usage `RenderTarget | ShaderRead`), which wgpu of any version takes through its
+  hal (`hal::metal::Device::texture_from_raw`). After its work it commits a command buffer of its queue that
+  signals the frames' event (`encodeSignalEvent:value:`) and calls `present_at(value)`. A buffer is given out again
+  once no frame, window or texture of lurq's holds it. `handle()`, `fence()` and `adapter()` are Windows'.
+- **Where.** On Windows, under the `wgpu` renderer on Direct3D 12 and on Vulkan, and under lurq's own `dx12`
+  renderer; on macOS and iOS, under the `wgpu` renderer on Metal. Not in a browser, where two WebGPU devices share
+  no texture.
+
 ## Where It Draws
 
 | Renderer | The viewport |
 | --- | --- |
 | `wgpu` on a desktop (Direct3D 12, Vulkan or Metal, as wgpu picks) | Drawn. This is what the example and the gallery use. |
 | `wgpu` in a browser (WebGPU, or WebGL2 with the `webgl` feature) | Drawn by the same code path. The extension keeps to the device's limits: no storage buffers and no compute on WebGL2, and a shader that branches before a derivative needs `diagnostic(off, derivative_uniformity);` ([Web](../web/#webgpu-and-webgl), [Shaders](../web/#shaders)). The gallery's browser build has no extension, so its page shows an empty slot there. |
-| `dx12`, lurq's own Direct3D 12 renderer | Its box is left empty, what is under it showing through, and the rest of the window is drawn; the log says once that this renderer draws no viewport. It has no extensions, and a wgpu texture is not its device's. An app that draws its own GPU code takes the `wgpu` renderer. |
+| `dx12`, lurq's own Direct3D 12 renderer | A slot's box is left empty, what is under it showing through, and the rest of the window is drawn; the log says once that this renderer draws no viewport. It has no extensions, and a wgpu texture is not its device's. It draws [shared frames](#a-renderer-of-its-own), which an app that draws its own GPU code on this renderer takes. |
 
 `GpuViewport` and `WgpuExternalImageSlot` exist only in a build with the `wgpu` feature, and the viewport with
 pictures (`image` or `canvas`) as well.

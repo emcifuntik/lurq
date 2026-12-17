@@ -90,13 +90,11 @@ impl Slot {
   }
 }
 
-/// Says that `device` draws frames of the card, and on which card, where it can: on Direct3D 12 with NV12
-/// textures. What decodes a video asks ([`card_frames_adapter`](crate::images::card_frames_adapter)) and decodes
-/// on that card; where nothing said so, a frame goes through memory, as before.
+/// Says that `device` draws frames of the card, and on which card, where it can: on Direct3D 12. What decodes a
+/// video asks ([`card_frames_adapter`](crate::images::card_frames_adapter)) and decodes on that card, and frames
+/// another renderer draws are made on it; where nothing said so, a frame goes through memory, as before. One NV12
+/// texture is drawn where the device has the format.
 pub(super) fn announce(device: &wgpu::Device) -> bool {
-  if !device.features().contains(wgpu::Features::TEXTURE_FORMAT_NV12) {
-    return false;
-  }
   // SAFETY: the device's own handle is read and nothing of it is changed.
   let Some(hal) = (unsafe { device.as_hal::<wgpu::hal::api::Dx12>() }) else {
     return false;
@@ -104,7 +102,7 @@ pub(super) fn announce(device: &wgpu::Device) -> bool {
   // SAFETY: as above.
   let card = unsafe { hal.raw_device().GetAdapterLuid() };
   crate::images::set_card_frames_adapter(Some((card.LowPart, card.HighPart)));
-  crate::images::set_card_frames_nv12(true);
+  crate::images::set_card_frames_nv12(device.features().contains(wgpu::Features::TEXTURE_FORMAT_NV12));
   true
 }
 
@@ -170,7 +168,7 @@ pub(super) fn forget_the_lost_nv12() {
 /// Says the same of a device of Vulkan that is given the textures Direct3D shares: on which card it draws,
 /// found among the system's cards by what wgpu says of `adapter`. Whether it said so.
 pub(super) fn announce_vulkan(device: &wgpu::Device, adapter: &wgpu::Adapter) -> bool {
-  if !device.features().contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32) {
+  if !vulkan_takes_win32_handles(device) {
     return false;
   }
   let info = adapter.get_info();
@@ -197,6 +195,18 @@ pub(super) fn announce_vulkan(device: &wgpu::Device, adapter: &wgpu::Adapter) ->
   true
 }
 
+/// Whether `device` is one of Vulkan that takes textures Direct3D shares by their handles: its driver has
+/// `VK_KHR_external_memory_win32`, which wgpu turns on wherever there is one.
+pub(super) fn vulkan_takes_win32_handles(device: &wgpu::Device) -> bool {
+  // SAFETY: the device's own handle is read and nothing of it is changed.
+  let Some(hal) = (unsafe { device.as_hal::<wgpu::hal::api::Vulkan>() }) else {
+    return false;
+  };
+  hal
+    .enabled_device_extensions()
+    .contains(&ash::khr::external_memory_win32::NAME)
+}
+
 /// The format of a texture of the card, as wgpu names it; `None` for one no frame is in.
 fn format_of(said: DXGI_FORMAT) -> Option<wgpu::TextureFormat> {
   Some(match said {
@@ -220,6 +230,7 @@ fn described(format: wgpu::TextureFormat, size: wgpu::Extent3d) -> wgpu::Texture
     format,
     usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   }
 }
 
@@ -233,7 +244,7 @@ fn open_in_vulkan(
   handle: isize,
   formats: &[wgpu::TextureFormat],
 ) -> Option<(wgpu::Texture, (u32, u32))> {
-  if !device.features().contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32) {
+  if !vulkan_takes_win32_handles(device) {
     return None;
   }
   // SAFETY: the device's own handle is used to take a texture, which changes nothing of the device.
@@ -256,8 +267,9 @@ fn open_in_vulkan(
   // SAFETY: the handle is one of a shared texture of Direct3D 11 of this format and size, as the card it is
   // on said, kept open by the frames this is asked for.
   let texture = unsafe {
-    hal.texture_from_d3d11_shared_handle(
+    hal.texture_from_shared_handle(
       HANDLE(handle as _),
+      ash::vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE,
       &wgpu::hal::TextureDescriptor {
         label: Some("lurq_card_frame"),
         size,
@@ -268,6 +280,7 @@ fn open_in_vulkan(
         usage: wgpu::TextureUses::RESOURCE | wgpu::TextureUses::COPY_SRC,
         memory_flags: wgpu::hal::MemoryFlags::empty(),
         view_formats: Vec::new(),
+        texture_binding_view_dimension: None,
       },
     )
   }
@@ -275,7 +288,14 @@ fn open_in_vulkan(
   drop(hal);
   // SAFETY: the texture was taken by this device, is as the descriptor says, and holds a frame or what it
   // was made with: nothing reads what was never written.
-  let texture = unsafe { device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(texture, &described(format, size)) };
+  let texture = unsafe {
+    device.create_texture_from_hal::<wgpu::hal::api::Vulkan>(
+      texture,
+      &described(format, size),
+      wgpu::TextureUses::UNINITIALIZED,
+      true,
+    )
+  };
   Some((texture, (width, height)))
 }
 
@@ -308,9 +328,10 @@ impl Fence {
   }
 }
 
-/// The frames of `image`, where they are frames of the card.
-pub(super) fn of(image: &crate::images::ImageCmd) -> Option<&CardFrames> {
-  image.native.as_ref()?.payload::<CardFrames>()
+/// The frames of `image`, where they are frames of the card: a video's, or the set shown of frames another renderer
+/// draws.
+pub(super) fn of(image: &crate::images::ImageCmd) -> Option<CardFrames> {
+  image.native.as_ref()?.card_frames()
 }
 
 /// The texture behind `handle`, opened on `device`, with its size. `None` where the device is not one of
@@ -339,12 +360,20 @@ pub(super) fn open(
     depth_or_array_layers: 1,
   };
   // SAFETY: the resource is a texture of this format and size with one level and one sample, as it says itself.
-  let texture =
-    unsafe { wgpu::hal::dx12::Device::texture_from_raw(resource, format, wgpu::TextureDimension::D2, size, 1, 1) };
+  let texture = unsafe {
+    wgpu::hal::dx12::Device::texture_from_raw(resource, format, wgpu::TextureDimension::D2, size, 1, 1, None)
+  };
   drop(hal);
   // SAFETY: the texture was opened on this device, is as the descriptor says, and holds a frame or what it was
   // made with: nothing reads what was never written.
-  let texture = unsafe { device.create_texture_from_hal::<wgpu::hal::api::Dx12>(texture, &described(format, size)) };
+  let texture = unsafe {
+    device.create_texture_from_hal::<wgpu::hal::api::Dx12>(
+      texture,
+      &described(format, size),
+      wgpu::TextureUses::UNINITIALIZED,
+      true,
+    )
+  };
   Some((texture, (width, height)))
 }
 

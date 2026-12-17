@@ -103,9 +103,12 @@ fn markdown_link_tooltip_box_takes_its_horizontal_and_vertical_padding_apart() {
 
 #[test]
 fn markdown_link_tooltip_longer_than_the_window_wraps_inside_its_padding() {
+  // Long enough to run past the window in a document's small type with any system's font: one sentence fits it
+  // with macOS's.
   const LONG: &str = concat!(
     "Opens a page whose name is far too long to fit on one line of the window at all, ",
-    "so the words wrap inside the tooltip's box instead of running past the window's right edge",
+    "so the words wrap inside the tooltip's box instead of running past the window's right edge, ",
+    "however narrow the letters of the system's font are and however small the document's type is",
   );
   let tooltip_box = MarkdownBlockStyle {
     padding: Some(Padding::symmetric(8.0, 4.0)),

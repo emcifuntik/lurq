@@ -52,6 +52,7 @@ impl SurfaceProxy {
         | wgpu::TextureUsages::COPY_SRC
         | wgpu::TextureUsages::TEXTURE_BINDING,
       view_formats: &[],
+      texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&Default::default());
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {

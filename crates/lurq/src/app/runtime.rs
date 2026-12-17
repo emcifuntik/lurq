@@ -4166,6 +4166,9 @@ impl Tree {
             clip: scaled_clip,
             opacity: quad.opacity,
           });
+          if let Some(native) = data.native() {
+            native.drawn_in(quad.width * scale, quad.height * scale);
+          }
           if let Some(wakers) = data.frame_wakers() {
             let wake = self.frame_waker.get_or_insert_with(|| self.window.loop_waker());
             wakers.attach(Arc::as_ptr(wake).cast::<()>() as usize, wake);

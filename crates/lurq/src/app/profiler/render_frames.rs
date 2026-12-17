@@ -74,7 +74,11 @@ impl ProfilingHandle {
 
   /// The pass of frame `pass.frame_id` ended, its frame handed to the render thread: its sample is recorded once
   /// the frame is drawn.
-  pub(crate) fn defer_pass(&self, window: &str, mut pass: DeferredPass) {
+  pub(crate) fn defer_pass(
+    &self,
+    window: &str,
+    #[cfg_attr(not(feature = "perf_profile"), allow(unused_mut))] mut pass: DeferredPass,
+  ) {
     let mut state = self.inner.state.lock().unwrap_or_else(|error| error.into_inner());
     #[cfg(feature = "perf_profile")]
     {

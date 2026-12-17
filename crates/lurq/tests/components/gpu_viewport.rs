@@ -47,3 +47,19 @@ fn a_viewport_given_one_side_keeps_the_other_as_a_canvas_does() {
     .child(viewport().width(lurq::node::dimension::Dimension::Pct(100.0)).flex(1.0));
   assert_eq!(laid_out(filled), (800.0, 600.0));
 }
+
+/// Shared frames are drawn to their box as a slot's view is: no picture's shape, though their image is that of a
+/// video's frames.
+#[cfg(any(windows, target_os = "macos", target_os = "ios"))]
+#[test]
+fn a_viewport_of_shared_frames_keeps_no_shape_and_takes_a_share_of_the_room() {
+  let frames = lurq::images::SharedFrames::new();
+  let viewport = || GpuViewport::shared(&frames).id("viewport");
+  assert_eq!(laid_out(Column::new().child(viewport())), (300.0, 150.0));
+  assert_eq!(laid_out(Column::new().child(viewport().width(400.0))), (400.0, 150.0));
+  assert_eq!(laid_out(Column::new().child(viewport().height(100.0))), (300.0, 100.0));
+  let filled = Column::new()
+    .size(800.0, 600.0)
+    .child(viewport().width(lurq::node::dimension::Dimension::Pct(100.0)).flex(1.0));
+  assert_eq!(laid_out(filled), (800.0, 600.0));
+}

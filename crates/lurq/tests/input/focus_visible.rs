@@ -308,7 +308,7 @@ fn a_focus_asked_to_be_shown_is_shown_after_a_finger_too() {
   assert!(!screen.tree.focus_visible());
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, lurq::DevtoolsInspectable)]
 enum Ask {
   Nothing,
   Focus,

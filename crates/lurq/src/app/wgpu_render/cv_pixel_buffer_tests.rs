@@ -281,6 +281,7 @@ fn converted(device: &wgpu::Device, queue: &wgpu::Queue, cases: &[[f32; 5]]) -> 
     format: wgpu::TextureFormat::Rgba32Float,
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   let row = (width * 16).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
   let read = device.create_buffer(&wgpu::BufferDescriptor {
@@ -332,7 +333,7 @@ fn converted(device: &wgpu::Device, queue: &wgpu::Queue, cases: &[[f32; 5]]) -> 
   device
     .poll(wgpu::PollType::wait_indefinitely())
     .expect("the card answers");
-  let mapped = read.slice(..).get_mapped_range();
+  let mapped = read.slice(..).get_mapped_range().expect("the buffer is mapped");
   let floats: &[f32] = bytemuck::cast_slice(&mapped[..(width * 16) as usize]);
   floats.chunks(4).map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect()
 }
@@ -506,6 +507,7 @@ fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureVie
     format: wgpu::TextureFormat::Rgba8UnormSrgb,
     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
     view_formats: &[],
+    texture_binding_view_dimension: None,
   });
   let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
   let read = device.create_buffer(&wgpu::BufferDescriptor {
@@ -554,7 +556,7 @@ fn read_back(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::TextureVie
   device
     .poll(wgpu::PollType::wait_indefinitely())
     .expect("the card answers");
-  let mapped = read.slice(..).get_mapped_range();
+  let mapped = read.slice(..).get_mapped_range().expect("the buffer is mapped");
   mapped
     .chunks(row as usize)
     .flat_map(|line| line[..(width * 4) as usize].to_vec())
@@ -612,6 +614,32 @@ fn a_frame_of_red_green_and_blue_in_a_pixel_buffer_is_drawn_where_it_is_as_a_pic
     wrong.len(),
     wrong.first()
   );
+}
+
+#[test]
+fn a_buffer_of_red_green_and_blue_is_opened_as_its_picture_and_shared_frames_as_their_buffer() {
+  let Some((device, _queue)) = device() else {
+    eprintln!("skipped: no Metal device");
+    return;
+  };
+  let opened_size = |native: NativeImageData, picture: (u32, u32)| {
+    let super::CachedImageTexture::CvRgba { view, .. } = opened(&device, &image_of(native, picture.0, picture.1, 1))
+    else {
+      panic!("a frame of red, green and blue is a picture, of one view");
+    };
+    let size = view.texture().size();
+    (size.width, size.height)
+  };
+  // An app's decoder: as a codec's 1088 rows hold a picture of 1080, the rows under the picture are not drawn.
+  let frames = CvPixelBufferFrames::new();
+  frames.show(MacosCvPixelBuffer::bgra(40, 20).expect("a pixel buffer"));
+  let decoded = NativeImageData::from_cv_pixel_buffer_frames(40, 16, frames);
+  assert_eq!(opened_size(decoded, (40, 16)), (40, 16));
+  // Frames another renderer draws to their box: their picture says nothing, and the buffer is all of it.
+  let frames = CvPixelBufferFrames::new();
+  frames.show(MacosCvPixelBuffer::bgra(40, 20).expect("a pixel buffer"));
+  let shared = NativeImageData::from_cv_pixel_buffer_frames(1, 1, frames).shapeless();
+  assert_eq!(opened_size(shared, (1, 1)), (40, 20));
 }
 
 #[test]

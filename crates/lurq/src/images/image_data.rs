@@ -105,11 +105,16 @@ pub struct NativeImageData {
   payload: Arc<dyn Any + Send + Sync>,
   version: Arc<AtomicU64>,
   continuous_redraw: bool,
+  /// Drawn to the size of the box that shows it, with no shape of its own to keep: a `GpuViewport`'s.
+  shapeless: bool,
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub struct MacosCvPixelBuffer {
   ptr: CVPixelBufferRef,
+  /// Shared by this wrapper's clones: how many of them hold the buffer, which says when nothing of lurq's (a
+  /// window's frame, a texture of it) does any more.
+  holders: Arc<()>,
 }
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
@@ -129,7 +134,10 @@ impl MacosCvPixelBuffer {
     unsafe {
       CFRetain(ptr.cast());
     }
-    Self { ptr }
+    Self {
+      ptr,
+      holders: Arc::new(()),
+    }
   }
 
   pub fn as_ptr(&self) -> CVPixelBufferRef {
@@ -207,7 +215,10 @@ impl MacosCvPixelBuffer {
       );
       CFRelease(attributes.cast());
       CFRelease(surface.cast());
-      (status == 0 && !buffer.is_null()).then_some(Self { ptr: buffer })
+      (status == 0 && !buffer.is_null()).then_some(Self {
+        ptr: buffer,
+        holders: Arc::new(()),
+      })
     }
   }
 
@@ -271,7 +282,34 @@ impl MacosCvPixelBuffer {
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 impl Clone for MacosCvPixelBuffer {
   fn clone(&self) -> Self {
-    unsafe { Self::retain(self.ptr) }
+    // SAFETY: the buffer is held by this wrapper, and is retained again for the clone.
+    unsafe {
+      CFRetain(self.ptr.cast());
+    }
+    Self {
+      ptr: self.ptr,
+      holders: Arc::clone(&self.holders),
+    }
+  }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+impl MacosCvPixelBuffer {
+  /// How many wrappers of this one and its clones hold the buffer: 1 where this is the only one.
+  pub(crate) fn holders(&self) -> usize {
+    Arc::strong_count(&self.holders)
+  }
+
+  /// The size of the buffer in pixels.
+  pub(crate) fn size(&self) -> (u32, u32) {
+    use core_video_sys::pixel_buffer::{CVPixelBufferGetHeight, CVPixelBufferGetWidth};
+    // SAFETY: the buffer is held by this wrapper; its size is read.
+    unsafe {
+      (
+        CVPixelBufferGetWidth(self.ptr) as u32,
+        CVPixelBufferGetHeight(self.ptr) as u32,
+      )
+    }
   }
 }
 
@@ -308,6 +346,9 @@ pub struct CvPixelBufferFrames {
 #[derive(Default)]
 struct CvPixelBufferFramesState {
   shown: Mutex<Option<MacosCvPixelBuffer>>,
+  /// The size of the box a window drew the frames in last, in physical pixels: what frames another renderer draws
+  /// are made of ([`SharedFrames`](super::SharedFrames)).
+  drawn_in: Mutex<Option<(u32, u32)>>,
   count: AtomicU64,
   wakers: FrameWakers,
   /// Frames the app's card is still writing, oldest first: see [`CvPixelBufferFrames::show_after`].
@@ -383,6 +424,17 @@ impl CvPixelBufferFrames {
 
   pub(crate) fn wakers(&self) -> &FrameWakers {
     &self.state.wakers
+  }
+
+  /// A window drew the frames in a box `width` by `height` physical pixels large.
+  pub(crate) fn drawn_in(&self, width: f32, height: f32) {
+    let side = |length: f32| (length.ceil() as u32).clamp(1, 16384);
+    *self.state.drawn_in.lock() = Some((side(width), side(height)));
+  }
+
+  /// The size of the box a window drew the frames in last, in physical pixels; `None` before one did.
+  pub(crate) fn drawn_size(&self) -> Option<(u32, u32)> {
+    *self.state.drawn_in.lock()
   }
 
   /// Shows the newest frame that waited and is written now, and lets go of those before it.
@@ -959,7 +1011,20 @@ impl NativeImageData {
       payload: Arc::new(payload),
       version: Arc::new(AtomicU64::new(0)),
       continuous_redraw,
+      shapeless: false,
     }
+  }
+
+  /// The same picture, drawn to the size of the box that shows it: what a renderer draws for a `GpuViewport` (a
+  /// slot's view, shared frames). The layout keeps no shape of it, as it keeps a picture's or a video's.
+  pub(crate) fn shapeless(mut self) -> Self {
+    self.shapeless = true;
+    self
+  }
+
+  /// Whether the picture is drawn to its box's size and has no shape of its own ([`shapeless`](Self::shapeless)).
+  pub(crate) fn is_shapeless(&self) -> bool {
+    self.shapeless
   }
 
   pub fn image_data(&self) -> ImageData {
@@ -1013,6 +1078,12 @@ impl NativeImageData {
       return frames.count();
     }
 
+    // Frames another renderer draws: each frame shown is another picture, whichever set it is of.
+    #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      return frames.count();
+    }
+
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let Some(frames) = self.payload::<CvPixelBufferFrames>() {
       return frames.count();
@@ -1029,6 +1100,11 @@ impl NativeImageData {
 
     #[cfg(windows)]
     if self.payload::<super::CardFrames>().is_some() {
+      return;
+    }
+
+    #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+    if self.payload::<Arc<super::SharedFramesState>>().is_some() {
       return;
     }
 
@@ -1050,11 +1126,29 @@ impl NativeImageData {
     if let Some(frames) = self.payload::<super::CardFrames>() {
       return Some(frames.wakers());
     }
+    #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      return Some(frames.wakers());
+    }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let Some(frames) = self.payload::<CvPixelBufferFrames>() {
       return Some(frames.wakers());
     }
     None
+  }
+
+  /// A window draws this image in a box `width` by `height` physical pixels large: frames another renderer draws
+  /// ([`SharedFrames`](super::SharedFrames)) are made of that size.
+  pub(crate) fn drawn_in(&self, width: f32, height: f32) {
+    #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      frames.drawn_in(width, height);
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    if let Some(frames) = self.payload::<CvPixelBufferFrames>() {
+      frames.drawn_in(width, height);
+    }
+    let _ = (width, height);
   }
 
   /// Whether a frame waits for its card to be written: see [`CvPixelBufferFrames::has_waiting`].
@@ -1063,12 +1157,30 @@ impl NativeImageData {
     if let Some(frames) = self.payload::<CvPixelBufferFrames>() {
       return frames.has_waiting();
     }
+    #[cfg(all(windows, any(feature = "wgpu", feature = "dx12")))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      return frames.waits();
+    }
     false
   }
 }
 
 #[cfg(windows)]
 impl NativeImageData {
+  /// The frames of the card this image shows: its own, or the set whose frames are shown of frames another
+  /// renderer draws ([`SharedFrames`](super::SharedFrames)). `None` for an image of another kind, and for frames
+  /// another renderer draws before one is shown.
+  pub(crate) fn card_frames(&self) -> Option<super::CardFrames> {
+    if let Some(frames) = self.payload::<super::CardFrames>() {
+      return Some(frames.clone());
+    }
+    #[cfg(any(feature = "wgpu", feature = "dx12"))]
+    if let Some(frames) = self.payload::<Arc<super::SharedFramesState>>() {
+      return frames.card_frames();
+    }
+    None
+  }
+
   /// An image of `frames`, whose picture is `width` by `height`: drawn again by itself as frames come.
   pub fn from_card_frames(width: u32, height: u32, frames: super::CardFrames) -> Self {
     let format = if frames.is_rgba() {

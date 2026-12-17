@@ -32,6 +32,7 @@ wgpu = [
     "dep:pollster",
     "dep:objc2-metal",
     "dep:wgpu-hal",
+    "dep:ash",
     "dep:core-video-sys",
     "windows/Win32_Graphics_Direct3D11",
 ]
@@ -172,7 +173,7 @@ swash = "0.2.10"
 # The TrueType interpreter under swash, driven directly for grid-fitted fonts: swash's own
 # scaler drops every hint along x. Kept at the version swash resolves to.
 skrifa = { version = "0.44", default-features = false, features = ["std"] }
-wgpu = { version = "=29.0.4", optional = true }
+wgpu = { version = "=31.0.1", optional = true }
 winit = { version = "0.30", optional = true }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff", "ico"], optional = true }
 usvg = { version = "0.45", optional = true }
@@ -314,6 +315,9 @@ windows = { version = "0.62.2", features = [
     "Win32_UI_Shell",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# Under Vulkan the `wgpu` renderer takes a texture Direct3D shares by its handle, which wgpu-hal is told the kind
+# of in ash's words. The version wgpu-hal is built with.
+ash = { version = "0.38", default-features = false, optional = true }
 # What `#[implement]` of `windows` expands to names this crate: a stream of the media's own (`media`).
 windows-core = { version = "0.62.2", optional = true }
 
@@ -343,7 +347,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 core-foundation-sys = "0.8"
 core-video-sys = { version = "0.1", default-features = false, optional = true }
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice", "MTLTexture", "MTLPixelFormat", "MTLEvent"], optional = true }
-wgpu-hal = { version = "=29.0.4", features = ["metal"], optional = true }
+wgpu-hal = { version = "=31.0.1", features = ["metal"], optional = true }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioPlayer"], optional = true }
 # Its video: the system's `AVPlayer`, the output its frames are taken from, the times it is asked for and the
 # buffers of pixels it gives.
@@ -380,6 +384,16 @@ windows = { version = "0.62.2", features = [
     "Win32_Media_Audio_Endpoints",
     "Win32_System_Com",
 ] }
+# An engine of another version of wgpu than lurq's, which draws into `images::SharedFrames` (`examples/shared_frames.rs`).
+wgpu30 = { package = "wgpu", version = "30", default-features = false, features = ["std", "parking_lot", "dx12", "wgsl"] }
+
+# The engine of `examples/shared_frames.rs` on macOS: wgpu 30 under Metal, which makes a texture of the
+# `IOSurface` lurq shares and signals its `MTLSharedEvent`.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+wgpu30 = { package = "wgpu", version = "30", default-features = false, features = ["std", "parking_lot", "metal", "wgsl"] }
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice", "MTLTexture", "MTLPixelFormat", "MTLEvent", "MTLResource", "MTLCommandQueue", "MTLCommandBuffer", "objc2-io-surface"] }
+objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "IOSurfaceRef"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphicsContext", "NSWindow"] }
 
 [[test]]
 name = "resources_tests"
@@ -505,6 +519,10 @@ required-features = ["winit", "wgpu", "image"]
 name = "gpu_viewport"
 required-features = ["winit", "wgpu", "image"]
 
+[[example]]
+name = "shared_frames"
+required-features = ["winit", "wgpu", "image"]
+
 [[bench]]
 name = "layout"
 harness = false
@@ -567,5 +585,7 @@ name = "native_macos_occluded_capture"
 harness = false
 required-features = ["winit", "wgpu", "screenshot"]
 
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSGraphicsContext", "NSWindow"] }
+[[test]]
+name = "native_macos_edit_menu"
+harness = false
+required-features = ["winit"]

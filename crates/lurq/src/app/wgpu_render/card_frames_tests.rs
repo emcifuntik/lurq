@@ -468,7 +468,7 @@ fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, byt
   device
     .poll(wgpu::PollType::wait_indefinitely())
     .expect("the card answers");
-  let mapped = buffer.slice(..).get_mapped_range();
+  let mapped = buffer.slice(..).get_mapped_range().expect("the buffer is mapped");
   let mut pixels = Vec::with_capacity((width * height * bytes) as usize);
   for line in mapped.chunks(row as usize) {
     pixels.extend_from_slice(&line[..(width * bytes) as usize]);
@@ -1085,19 +1085,18 @@ fn vulkan_device() -> Option<(wgpu::Adapter, wgpu::Device, wgpu::Queue)> {
     &wgpu::Limits::default(),
   )))
   .ok()?;
-  device
-    .features()
-    .contains(wgpu::Features::VULKAN_EXTERNAL_MEMORY_WIN32)
-    .then_some((adapter, device, queue))
+  super::card_frames::vulkan_takes_win32_handles(&device).then_some((adapter, device, queue))
 }
 
 #[test]
 fn under_vulkan_the_frames_of_a_decoder_stay_on_the_card_but_for_one_nv12_texture() {
+  // Held before the device is asked for: the program's one instance among Vulkan, asked for its cards while
+  // another test's device of it works, ended the program in NVIDIA's driver now and then.
+  let _alone = ON_THE_CARD.lock();
   let Some((adapter, device, queue)) = vulkan_device() else {
     eprintln!("skipped: no card with Vulkan that takes the textures Direct3D shares");
     return;
   };
-  let _alone = ON_THE_CARD.lock();
   // The renderer says which card it draws on, found among the system's cards: the decoder decodes there.
   crate::images::set_card_frames_adapter(None);
   assert!(
@@ -1282,11 +1281,13 @@ fn drawn_of(gray: u8, u: u8, v: u8) -> [f32; 3] {
 
 #[test]
 fn under_vulkan_a_media_gives_red_green_and_blue_converted_on_the_card() {
+  // Held before the device is asked for: the program's one instance among Vulkan, asked for its cards while
+  // another test's device of it works, ended the program in NVIDIA's driver now and then.
+  let _alone = ON_THE_CARD.lock();
   let Some((adapter, device, queue)) = vulkan_device() else {
     eprintln!("skipped: no card with Vulkan that takes the textures Direct3D shares");
     return;
   };
-  let _alone = ON_THE_CARD.lock();
   // Nothing draws on a card yet: the frame goes through memory, and is what the picture is told by.
   crate::images::set_card_frames_adapter(None);
   let early = opened();
