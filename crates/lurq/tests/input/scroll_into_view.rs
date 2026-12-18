@@ -193,6 +193,81 @@ fn ctx_scroll_into_view_reveals_the_element_in_the_next_frame() {
   assert!((rect.y - 60.0).abs() < 0.5, "item-7 top = {}", rect.y);
 }
 
+struct TwoState {
+  first: ElementRef,
+  second: ElementRef,
+  ask: Signal<bool>,
+}
+
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct TwoProps(#[devtools_ignore] Arc<TwoState>);
+
+impl PartialEq for TwoProps {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+/// Two scroll views side by side, the eighth item of each carrying a ref: a render asks for both.
+struct TwoLists;
+
+impl Component for TwoLists {
+  type Props = TwoProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let state = ctx.props::<Self::Props>().0.clone();
+    if state.ask.get() {
+      ctx.scroll_into_view(&state.first);
+      ctx.scroll_into_view(&state.second);
+    }
+    let list = |name: &str, target: &ElementRef| {
+      let mut column = Column::new();
+      for index in 0..10 {
+        let mut item = Button::new(&format!("{name} {index}"))
+          .id(format!("{name}-{index}"))
+          .size(ITEM, ITEM)
+          .tab_index(0);
+        if index == 7 {
+          item = item.ref_element(target.clone());
+        }
+        column = column.child(item);
+      }
+      ScrollVertical::new(column).height(VIEW)
+    };
+    Row::new()
+      .child(list("a", &state.first))
+      .child(list("b", &state.second))
+  }
+}
+
+#[test]
+fn two_elements_asked_for_in_one_pass_are_both_scrolled_into_view() {
+  // Two parts of a window, each asking for its own: a side bar for its selected item, a strip of tabs for its tab.
+  let state = Arc::new(TwoState {
+    first: ElementRef::new(),
+    second: ElementRef::new(),
+    ask: Signal::new(false),
+  });
+  let mut app = App::new();
+  let mut tree = Tree::new();
+  tree.mount_root::<TwoLists>(&mut app, TwoProps(state.clone()));
+  tree.pass_headless(&mut app);
+  assert_eq!(bounds(&mut tree, "a-0").y, 0.0);
+  assert_eq!(bounds(&mut tree, "b-0").y, 0.0);
+
+  state.ask.set(true);
+  tree.pass_headless(&mut app);
+
+  for id in ["a-7", "b-7"] {
+    let rect = bounds(&mut tree, id);
+    assert!((rect.y - 60.0).abs() < 0.5, "{id} top = {}", rect.y);
+  }
+}
+
 #[test]
 fn ctx_focus_scrolls_the_focused_element_into_view() {
   let (mut tree, state) = mount_requesting_list();

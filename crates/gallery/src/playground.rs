@@ -9,10 +9,7 @@
 //! beside the props the styling section ([`crate::styling`]), which a page
 //! gets by giving its component to [`Playground::styled`].
 
-use std::sync::{
-  Arc, Mutex,
-  atomic::{AtomicU32, Ordering},
-};
+use std::sync::{Arc, Mutex};
 
 use lurq::{
   app::{
@@ -69,9 +66,10 @@ const STAGE: f32 = 418.0;
 const FACTS: f32 = 36.0;
 /// How wide the panel of props is beside the stage.
 const PANEL: f32 = 320.0;
-/// How wide the card of the last playground laid out was, as the bits of an `f32`: 0 until one was.
-static LAST_ROOM: AtomicU32 = AtomicU32::new(0);
 thread_local! {
+  /// How wide the card of the last playground laid out on this thread was: 0 until one was. The thread's, as the
+  /// pages are: a test that lays pages out is not given the width of another test's window.
+  static LAST_ROOM: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
   /// Whether a playground made on this thread from now on opens on its styling section and not on its props: for
   /// a test that lays pages out with the section shown, beside tests that lay them out with the props.
   static STYLING_FIRST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -196,6 +194,186 @@ impl Component for Detached {
   }
 }
 
+/// What stands for the measured size in the lines a page writes of its layout tree
+/// ([`Playground::measured`]): the tab that shows them writes the size in its place.
+const SIZE: &str = "\u{e000}";
+
+/// The props of the line under the stage: the measured size, and what the page says after it.
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct SizeLineProps {
+  measured: Signal<String>,
+  facts: String,
+  /// Whether the card is as narrow as a phone: the line wraps there, on as many lines as it takes.
+  narrow: bool,
+}
+
+impl PartialEq for SizeLineProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.measured.id() == other.measured.id() && self.facts == other.facts && self.narrow == other.narrow
+  }
+}
+
+/// The measured size under the stage, a component of its own: a size measured anew renders this line again and
+/// not the page, which is built once when it is opened.
+struct SizeLine;
+
+impl Component for SizeLine {
+  type Props = SizeLineProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<SizeLineProps>();
+    let said = if props.facts.is_empty() {
+      props.measured.get()
+    } else {
+      format!("{} · {}", props.measured.get(), props.facts)
+    };
+    if props.narrow {
+      mono(&said, 12.0).width(FILL)
+    } else {
+      mono(&said, 12.0).nowrap().flex_shrink(0.0)
+    }
+  }
+}
+
+/// The props of the tabs under the stage: what each shows, as the page said it, and what the playground measured.
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct OutputProps {
+  code: Vec<String>,
+  /// The lines of the layout tree, with [`SIZE`] where the measured size goes.
+  tree: Vec<String>,
+  events: String,
+  count: u32,
+  /// The tab that is shown, and what a press of another sets.
+  shown: usize,
+  tab: Signal<usize>,
+  measured: Signal<String>,
+  panel_height: Signal<f32>,
+  /// Whether the panel is beside the stage: what a tab shows is as high as the room a longer panel leaves.
+  wide: bool,
+  /// Whether the card is as narrow as a phone.
+  narrow: bool,
+}
+
+impl PartialEq for OutputProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.code == other.code
+      && self.tree == other.tree
+      && self.events == other.events
+      && self.count == other.count
+      && self.shown == other.shown
+      && self.tab.id() == other.tab.id()
+      && self.measured.id() == other.measured.id()
+      && self.panel_height.id() == other.panel_height.id()
+      && self.wide == other.wide
+      && self.narrow == other.narrow
+  }
+}
+
+/// The tabs under the stage and what the chosen one shows, a component of its own: the panel's height, measured
+/// when the card is laid out, and the size the layout tree says render this again and not the page.
+struct Output;
+
+impl Component for Output {
+  type Props = OutputProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<OutputProps>().clone();
+    let (shown, narrow) = (props.shown, props.narrow);
+    // Beside a panel longer than the stage with its tabs, what a tab shows takes the room that is left under the
+    // stage, so the code is not five lines over an empty half of the card.
+    let height = if props.wide {
+      (props.panel_height.get() - TOOLBAR - STAGE - tabs_height()).max(OUTPUT)
+    } else {
+      OUTPUT
+    };
+    let tab = props.tab.clone();
+    let tabs = Tabs::controlled(
+      shown,
+      [
+        Tab::new(0, "Code"),
+        if props.count > 0 {
+          Tab::new(1, "Events").count(props.count)
+        } else {
+          Tab::new(1, "Events")
+        },
+        Tab::new(2, "Layout tree"),
+      ],
+      move |index| tab.set(*index),
+    )
+    .variant(TabsVariant::Line)
+    .label("What the stage shows");
+    // In a card as narrow as a phone Copy is its icon alone, which leaves the tabs their room; a count of
+    // what the component did can still make them wider than it, and then they scroll sideways in it.
+    let tabs: Element = if narrow {
+      ScrollHorizontal::new(tabs).key("output-tabs").width(FILL).into()
+    } else {
+      tabs.into()
+    };
+    // The size is read where the tree is shown, and nowhere else: a size measured anew is nothing to the code.
+    let tree = || -> Vec<String> {
+      let size = props.measured.get();
+      props.tree.iter().map(|line| line.replace(SIZE, &size)).collect()
+    };
+    let (copied, body) = match shown {
+      0 => (props.code.join("\n"), code_block(&props.code)),
+      1 if props.events.is_empty() => (
+        String::new(),
+        plain_block(&["Nothing yet: use what is on the stage.".to_owned()]),
+      ),
+      1 => (
+        props.events.clone(),
+        plain_block(&props.events.lines().map(str::to_owned).collect::<Vec<_>>()),
+      ),
+      _ => {
+        let tree = tree();
+        (tree.join("\n"), plain_block(&tree))
+      }
+    };
+    // As high as it is told, whatever it shows: a longer log or a longer builder scrolls in it, and the card
+    // keeps its height.
+    let body: Element = body
+      .min_height(height)
+      .max_height(height)
+      .key(format!("output-{shown}"))
+      .into();
+    Column::new()
+      .width(FILL)
+      .child(
+        Row::new()
+          .width(FILL)
+          .height(tabs_height())
+          .padding_left(16.0)
+          .padding_right(8.0)
+          .align_items(Alignment::Center)
+          .justify(Justify::SpaceBetween)
+          .border_top(line())
+          .border_bottom(line())
+          // The tabs take the room there is and Copy keeps its own: tabs are as wide as what holds them, and
+          // beside them in a row they pushed Copy out of the bar.
+          .child(Row::new().flex(1.0).min_width(0.0).child(tabs))
+          .child(Row::new().flex_shrink(0.0).child({
+            let copy = move || {
+              lurq::clipboard::copy_to_clipboard(&copied);
+            };
+            if narrow {
+              icon_tool("Copy", icons::COPY, copy)
+            } else {
+              tool("Copy", icons::COPY, copy)
+            }
+          })),
+      )
+      .child(body)
+  }
+}
+
 /// What is on the stage, built when the stage is: in the stage's theme, which is not the page's while the stage is
 /// in the other appearance. A component reads its theme when it becomes an element, and part of what it reads is
 /// the theme's as it is then (the color a text input types in, a slider's track), so an element built by the page
@@ -275,10 +453,10 @@ impl Playground {
     // In a window as narrow as a phone the card is the window less the page's edges, 16 at each side: known
     // before anything is laid out, so the first frame of the first page is the narrow form and not the wide
     // one cut off.
-    if f32::from_bits(LAST_ROOM.load(Ordering::Relaxed)) <= 0.0 {
+    if LAST_ROOM.with(std::cell::Cell::get) <= 0.0 {
       let window = ctx.window().info().resolved_width;
       if window > 0.0 && window < PHONE {
-        LAST_ROOM.store((window - 32.0).to_bits(), Ordering::Relaxed);
+        LAST_ROOM.with(|last| last.set(window - 32.0));
         set_panel_room(panel_room(window - 32.0));
       }
     }
@@ -288,13 +466,16 @@ impl Playground {
       count: ctx.signal(0),
       events: ctx.signal(String::new()),
       anchor: ElementRef::new(),
-      measured: ctx.signal("0 × 0 px".to_owned()),
+      // Made with no component to render when it is written: the line under the stage reads it, and the tab
+      // of the layout tree, each a component of its own, and the page is not built again for a size.
+      measured: Signal::new("0 × 0 px".to_owned()),
       selects: (0..selects).map(|_| (ElementRef::new(), ctx.signal(false))).collect(),
       card: ElementRef::new(),
       // A page opened after another starts with the width the last one measured: its card is as wide.
-      room: ctx.signal(f32::from_bits(LAST_ROOM.load(Ordering::Relaxed))),
+      room: ctx.signal(LAST_ROOM.with(std::cell::Cell::get)),
       panel: ElementRef::new(),
-      panel_height: ctx.signal(0.0),
+      // As the size: what the tabs under the stage read, and the page does not.
+      panel_height: Signal::new(0.0),
       other: ctx.signal(false),
       opposite: Theme::new(),
       mounted: Arc::default(),
@@ -339,9 +520,11 @@ impl Playground {
     FORCED[self.forced.get().min(FORCED.len() - 1)].1
   }
 
-  /// The size of the component on the stage as it was last laid out: "144 × 36 px".
+  /// The size of the component on the stage as it was last laid out, for a line of the layout tree
+  /// ([`Spec::tree`]): the tab that shows the tree writes "144 × 36 px" where this is. What it gives is not the
+  /// size itself, so that a page is not built again when its component is measured.
   pub fn measured(&self) -> String {
-    self.measured.get()
+    SIZE.to_owned()
   }
 
   /// The component of a scene that holds more than it, in the row that is measured: as wide and as high as the
@@ -569,11 +752,15 @@ impl Playground {
     } else {
       canvas.width(FILL).height(STAGE - FACTS).into()
     };
-    let measured = if spec.facts.is_empty() {
-      self.measured()
-    } else {
-      format!("{} · {}", self.measured(), spec.facts)
-    };
+    let narrow = room > 0.0 && room < NARROW;
+    let measured = ctx.mount_keyed::<SizeLine>(
+      "playground-size",
+      SizeLineProps {
+        measured: self.measured.clone(),
+        facts: spec.facts.clone(),
+        narrow,
+      },
+    );
     // The names of the handlers give way to the size, which is what the line is for: they end in an ellipsis
     // where there is no room for all of them.
     let counted = || {
@@ -598,7 +785,7 @@ impl Playground {
       .child(canvas);
     // A card as narrow as a phone has no room for the size and the count on one line: the size is on lines of
     // its own, as many as it takes, and the count under it; the stage is as much higher.
-    if room > 0.0 && room < NARROW {
+    if narrow {
       let mut facts = Column::new()
         .width(FILL)
         .min_height(FACTS)
@@ -607,7 +794,7 @@ impl Playground {
         .spacing(4.0)
         .justify(Justify::Center)
         .foreground(PaletteColor::MutedForeground)
-        .child(mono(&measured, 12.0).width(FILL));
+        .child(measured);
       if !spec.event.is_empty() {
         facts = facts.child(counted().width(FILL));
       }
@@ -622,7 +809,7 @@ impl Playground {
         .justify(Justify::SpaceBetween)
         .foreground(PaletteColor::MutedForeground)
         .spacing(16.0)
-        .child(mono(&measured, 12.0).nowrap().flex_shrink(0.0))
+        .child(measured)
         .child(if spec.event.is_empty() {
           // A component that is read and not operated has nothing to count.
           Row::new()
@@ -632,78 +819,23 @@ impl Playground {
     )
   }
 
-  /// The tabs under the stage, and what the chosen one shows, `height` high.
-  fn output(&self, spec: &Spec<'_>, height: f32, narrow: bool) -> Column {
-    let events = self.events.get();
-    let shown = self.tab.get();
-    let tab = self.tab.clone();
-    let count = self.count.get();
-    let tabs = Tabs::controlled(
-      shown,
-      [
-        Tab::new(0, "Code"),
-        if count > 0 {
-          Tab::new(1, "Events").count(count)
-        } else {
-          Tab::new(1, "Events")
-        },
-        Tab::new(2, "Layout tree"),
-      ],
-      move |index| tab.set(*index),
+  /// The tabs under the stage, and what the chosen one shows.
+  fn output(&self, ctx: &mut Ctx, spec: &Spec<'_>, wide: bool, narrow: bool) -> Element {
+    ctx.mount_keyed::<Output>(
+      "playground-output",
+      OutputProps {
+        code: spec.code.clone(),
+        tree: spec.tree.clone(),
+        events: self.events.get(),
+        count: self.count.get(),
+        shown: self.tab.get(),
+        tab: self.tab.clone(),
+        measured: self.measured.clone(),
+        panel_height: self.panel_height.clone(),
+        wide,
+        narrow,
+      },
     )
-    .variant(TabsVariant::Line)
-    .label("What the stage shows");
-    // In a card as narrow as a phone Copy is its icon alone, which leaves the tabs their room; a count of
-    // what the component did can still make them wider than it, and then they scroll sideways in it.
-    let tabs: Element = if narrow {
-      ScrollHorizontal::new(tabs).key("output-tabs").width(FILL).into()
-    } else {
-      tabs.into()
-    };
-    let copied = match shown {
-      0 => spec.code.join("\n"),
-      1 => events.clone(),
-      _ => spec.tree.join("\n"),
-    };
-    // As high as it is told, whatever it shows: a longer log or a longer builder scrolls in it, and the card
-    // keeps its height.
-    let body: Element = match shown {
-      0 => code_block(&spec.code),
-      1 if events.is_empty() => plain_block(&["Nothing yet: use what is on the stage.".to_owned()]),
-      1 => plain_block(&events.lines().map(str::to_owned).collect::<Vec<_>>()),
-      _ => plain_block(&spec.tree),
-    }
-    .min_height(height)
-    .max_height(height)
-    .key(format!("output-{shown}"))
-    .into();
-    Column::new()
-      .width(FILL)
-      .child(
-        Row::new()
-          .width(FILL)
-          .height(tabs_height())
-          .padding_left(16.0)
-          .padding_right(8.0)
-          .align_items(Alignment::Center)
-          .justify(Justify::SpaceBetween)
-          .border_top(line())
-          .border_bottom(line())
-          // The tabs take the room there is and Copy keeps its own: tabs are as wide as what holds them, and
-          // beside them in a row they pushed Copy out of the bar.
-          .child(Row::new().flex(1.0).min_width(0.0).child(tabs))
-          .child(Row::new().flex_shrink(0.0).child({
-            let copy = move || {
-              lurq::clipboard::copy_to_clipboard(&copied);
-            };
-            if narrow {
-              icon_tool("Copy", icons::COPY, copy)
-            } else {
-              tool("Copy", icons::COPY, copy)
-            }
-          })),
-      )
-      .child(body)
   }
 
   /// The panel beside the stage: its two sections, the props and the styling, each with how much of it was
@@ -792,7 +924,7 @@ impl Playground {
         // panel's room when it does.
         set_panel_room(panel_room(rect.width));
         room.set(rect.width);
-        LAST_ROOM.store(rect.width.to_bits(), Ordering::Relaxed);
+        LAST_ROOM.with(|last| last.set(rect.width));
       }
     });
     // The window says whether the panel is beside the stage until the card was laid out once; from then
@@ -843,18 +975,8 @@ impl Playground {
         panel_height.set(rect.height);
       }
     });
-    // Beside a panel longer than the stage with its tabs, what a tab shows takes the room that is left under the
-    // stage, so the code is not five lines over an empty half of the card.
-    let output = if wide {
-      (self.panel_height.get() - TOOLBAR - STAGE - tabs_height()).max(OUTPUT)
-    } else {
-      OUTPUT
-    };
-    let preview =
-      Column::new()
-        .child(toolbar)
-        .child(stage)
-        .child(self.output(&spec, output, room > 0.0 && room < NARROW));
+    let output = self.output(ctx, &spec, wide, room > 0.0 && room < NARROW);
+    let preview = Column::new().child(toolbar).child(stage).child(output);
     // The panel's own height is measured inside the column the row stretches: the stretched one is as high as
     // the stage's side, which would only ever grow.
     let panel = Column::new().child(self.panel(&mut spec).width(FILL).ref_element(self.panel.clone()));

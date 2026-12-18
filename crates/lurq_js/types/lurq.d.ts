@@ -7854,6 +7854,8 @@ declare module "lurq" {
     collapsed?: boolean
     /** On a narrow window, whether it is open over the page: the app's signal, which `SidebarTrigger` sets, and choosing an item, Escape and a press on the veil clear. Without one it keeps its own, which only it closes. */
     open?: boolean | Signal<boolean>
+    /** Which item is selected, by the app's signal: the one whose key is the signal's value (its `key`, or its name where it has none), beside any that says so itself (`SidebarItem::selected`). A value no item has selects none. */
+    selected?: string | Signal<string>
     /** Whether it lies over the page, whatever the window's width: a sidebar does below the `md` breakpoint unless told. */
     narrow?: boolean
     /** Puts the sidebar in a state the theme's recipe names, or takes it out. */

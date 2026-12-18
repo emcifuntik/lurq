@@ -9,7 +9,7 @@ use std::sync::{
 };
 
 use lurq::{
-  app::ctx::Ctx,
+  app::{component::Component, ctx::Ctx},
   components::{Column, Outlet, ScrollVertical, TabItem, TabOutlet, TabOutletProps, Tabs},
   core::ElementRef,
   node::Element,
@@ -72,9 +72,19 @@ impl OpenTabs {
     self.focus_page.store(true, Ordering::SeqCst);
   }
 
+  /// Whether this is `other`: the same tabs, and not others alike.
+  pub fn is(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.opened, &other.opened)
+  }
+
   /// The strip in the title bar: a tab for each page that is open, called as its page is, with what closes it,
-  /// moves it and opens another.
+  /// moves it and opens another. A component of its own ([`Strip`]): it is called as the pages are, and a page
+  /// opened in a tab renders it and not the window around it.
   pub fn strip(&self, ctx: &mut Ctx) -> Element {
+    ctx.mount::<Strip>(StripProps { open: self.clone() })
+  }
+
+  fn strip_of(&self, ctx: &mut Ctx) -> Element {
     let entries = self.set.list();
     let alone = entries.len() == 1;
     let tabs = entries.iter().map(|entry| {
@@ -106,6 +116,35 @@ impl OpenTabs {
   /// The page of the tab that is shown, with those of the others kept behind it.
   pub fn outlet(&self, ctx: &mut Ctx) -> Element {
     TabOutlet::mount(ctx, TabOutletProps::new(self.set.clone()))
+  }
+}
+
+/// The props of the strip: the tabs it is of.
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct StripProps {
+  #[devtools_ignore]
+  open: OpenTabs,
+}
+
+impl PartialEq for StripProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.open.is(&other.open)
+  }
+}
+
+/// The strip in the title bar, which reads where each tab is to call it as its page: see [`OpenTabs::strip`].
+struct Strip;
+
+impl Component for Strip {
+  type Props = StripProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let open = ctx.props::<StripProps>().open.clone();
+    open.strip_of(ctx)
   }
 }
 

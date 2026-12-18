@@ -1098,7 +1098,9 @@ struct ElementRequests {
   /// The focus is to go on as Tab would from where it is, or was, and back where nothing follows: see
   /// [`FocusHandle::focus_onward`].
   focus_onward: bool,
-  scroll_into_view: Option<ElementRef>,
+  /// The elements to scroll into view, in the order they were asked for: two parts of a window may each ask in
+  /// one pass (a side bar for its selected item, a strip of tabs for its tab), and each is shown.
+  scroll_into_view: Vec<ElementRef>,
   /// An element to scroll to the start of what scrolls it.
   scroll_into_view_start: Option<ElementRef>,
   /// A range of a text to scroll into view, in bytes of its content.
@@ -3130,14 +3132,16 @@ impl Ctx {
   /// drawn at the new position.
   ///
   /// The ref may be attached by the render that follows this call. Requests
-  /// for refs absent from that tree are ignored. The last request wins.
+  /// for refs absent from that tree are ignored. Every request of a pass is
+  /// resolved, in the order they were made: two parts of a window each show
+  /// their own, and where two ask of one container the last has the last word.
   ///
   /// Inside a [`VirtualizedList`](crate::components::VirtualizedList) this
   /// reaches elements of mounted rows only; reveal a row that may be outside
   /// the rendered window with
   /// [`VirtualizedList::reveal_key`](crate::components::VirtualizedList::reveal_key).
   pub fn scroll_into_view(&self, element: &ElementRef) {
-    self.element_requests.lock().scroll_into_view = Some(element.clone());
+    self.element_requests.lock().scroll_into_view.push(element.clone());
     self.wake_window();
   }
 
@@ -3193,7 +3197,7 @@ impl Ctx {
   pub(crate) fn has_element_request(&self) -> bool {
     let requests = self.element_requests.lock();
     requests.focus.is_some()
-      || requests.scroll_into_view.is_some()
+      || !requests.scroll_into_view.is_empty()
       || requests.scroll_into_view_start.is_some()
       || requests.scroll_range_into_view.is_some()
       || requests.blur
@@ -3394,8 +3398,8 @@ impl Ctx {
     self.element_requests.lock().focus.take()
   }
 
-  pub(crate) fn take_scroll_into_view_request(&self) -> Option<ElementRef> {
-    self.element_requests.lock().scroll_into_view.take()
+  pub(crate) fn take_scroll_into_view_requests(&self) -> Vec<ElementRef> {
+    std::mem::take(&mut self.element_requests.lock().scroll_into_view)
   }
 
   pub(crate) fn take_scroll_into_view_start_request(&self) -> Option<ElementRef> {

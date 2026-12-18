@@ -3,6 +3,7 @@
 
 use lurq::{
   app::{
+    component::Component,
     ctx::Ctx,
     events::{EdgePanEvent, KeyboardEvent, ScreenEdge},
     theme::{BorderSize, Breakpoint, Density, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -64,8 +65,6 @@ impl Shell {
 
 /// The shell around the page of the tab that is shown.
 pub fn shell(ctx: &mut Ctx, state: &Shell, open: &OpenTabs) -> Element {
-  let router = open.router();
-  let current = page_at(&router.path().get()).path;
   let find = state.search_open.clone();
   let new_tab = open.clone();
   // On a phone on its side the side bar and the page keep clear of the notch. The bottom is left to the pages:
@@ -99,7 +98,10 @@ pub fn shell(ctx: &mut Ctx, state: &Shell, open: &OpenTabs) -> Element {
         .padding_left(safe.left)
         .padding_right(safe.right)
         .align_items(Alignment::Stretch)
-        .child(sidebar(ctx, state, open, current))
+        .child(ctx.mount::<Pages>(PagesProps {
+          state: state.clone(),
+          open: open.clone(),
+        }))
         .child(Column::new().flex(1.0).min_width(0.0).child(open.outlet(ctx))),
     )
     // Every key pressed in the window comes by here, whatever has the focus, after everything on the page has
@@ -475,7 +477,58 @@ fn density_name(density: Density) -> &'static str {
 /// The pages in the design system's groups, each group with how many it has, and the page the tab that is shown is
 /// at selected: a press goes there in that tab, the middle button or a press with Ctrl opens it in another. A row of it
 /// is 32 high at the default density, and follows the density.
-fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &str) -> Element {
+/// The props of the side bar: what the shell keeps, and the tabs whose page it marks.
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct PagesProps {
+  #[devtools_ignore]
+  state: Shell,
+  #[devtools_ignore]
+  open: OpenTabs,
+}
+
+impl PartialEq for PagesProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.state.collapsed.id() == other.state.collapsed.id()
+      && self.state.sidebar_open.id() == other.state.sidebar_open.id()
+      && self.open.is(&other.open)
+  }
+}
+
+/// The side bar with the pages, a component of its own. It keeps the page of the tab that is shown in a signal the
+/// side bar's selection is, so a page opened renders its item and the item of the page before, and the page: not
+/// the side bar, nor the header, the search and the window around them.
+struct Pages {
+  /// The path of the page the tab that is shown is at.
+  current: Signal<String>,
+}
+
+impl Component for Pages {
+  type Props = PagesProps;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let open = ctx.props::<PagesProps>().open.clone();
+    // Not the component's own signal: it is written where the app goes, and only the side bar's items read it.
+    let current = Signal::new(String::new());
+    let follows = current.clone();
+    // Run again when the tab that is shown goes to another page, and when another tab is shown.
+    ctx.on_effect(move || {
+      let page = page_at(&open.router().path().get()).path;
+      if follows.get_untracked() != page {
+        follows.set(page.to_owned());
+      }
+    });
+    Self { current }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<PagesProps>().clone();
+    sidebar(ctx, &props.state, &props.open, &self.current)
+  }
+}
+
+fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &Signal<String>) -> Element {
+  #[cfg(test)]
+  crate::opened::side_bar_built();
   let groups = Group::ALL.into_iter().filter_map(|group| {
     let pages: Vec<_> = PAGES.iter().filter(|page| page.group == group).collect();
     if pages.is_empty() {
@@ -486,7 +539,6 @@ fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &str) -> Elem
       let mut item = SidebarItem::new(page.name)
         .key(page.path)
         .href(page.path)
-        .selected(page.path == current)
         // The middle button, or a press with Ctrl: in a tab of its own.
         .on_open_aside(move |_| aside.open(path));
       if let Some(name) = page.icon {
@@ -543,6 +595,8 @@ fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &str) -> Elem
     );
   Sidebar::new()
     .label("Pages")
+    // The page that is open, by its path, which is its item's key.
+    .selected(current.clone())
     .rules(&look)
     .groups(groups)
     .collapsed(state.collapsed.get())

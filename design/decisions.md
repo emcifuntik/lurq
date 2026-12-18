@@ -9,6 +9,39 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-18
+
+### A sidebar's selection may be a signal
+
+- **Question.** Which item of a `ui::Sidebar` is selected is a prop of each item (`SidebarItem::selected(bool)`),
+  so the app renders what holds the sidebar each time its place changes, and the sidebar, whose props are never
+  the same as before, builds every item again. The gallery's side bar of 198 pages took 4.4 ms of the 8.6 a small
+  page takes to open (2.2 of 6.0 once its recipe was resolved once and the gallery's root no longer rendered for a
+  navigation), for two items that change.
+- **Decision (Ivan, 2026-12-18: "тепер зроби селекцію в Sidebar через сигнал").** `Sidebar::selected(Signal<String>)`:
+  the item whose key is the signal's value is the selected one (its `key`, or its label where it has none), over
+  what the items' own `selected(bool)` say, which stay as they were for a sidebar that is not given a signal. A
+  value no item has selects nothing.
+- **What it is inside (Claude, 2026-12-18).** The sidebar does not read the signal as it renders: it listens to it,
+  and keeps for each item whether it is the selected one and whether it holds it. Each item of a group is a
+  component of its own that reads its own two, so a change of the signal renders the item that was selected and the
+  one that is, with what is nested in them, and not the sidebar. What followed a render follows the signal: the
+  lists the item is in open, it is scrolled into view, and it is where Tab stops. A closed group that opens and
+  closes reads whether it holds the selected item, and is the sidebar's to render.
+- **The sidebar reads the signal and never sets it (Claude, 2026-12-18; Ivan's to change).** A press of an item
+  runs its `on_select` and goes to its `href` as before, and the app's signal follows where the app is: an item
+  that does something and is no place (a "New task" in a sidebar) must not become the selected one by being
+  pressed. This is the playbook's "which is on is the app's" for `selected(bool)`, not its "bound" form.
+- **Every request to scroll into view is resolved (Claude, 2026-12-18; Ivan's to change).** `Ctx::scroll_into_view`
+  kept one request for a window and said "the last request wins". The gallery's strip of tabs asks for its tab in
+  the pass a new tab is shown, and took the sidebar's request for the page of that tab, on `master` as with the
+  signal. The requests of a pass are a list, resolved in order: two parts of a window each show their own, and in
+  one container the last still has the last word.
+- **Ids.** In a sidebar with an id, an item with none of its own is named after its key (`x-item-<key>`) where the
+  selection is a signal, not counted (`x-item-2`): an item rendered by itself cannot count the ones before it.
+- **State.** Built on `fix/gallery-page-built-once` (PR #414): `ui/sidebar.rs`, the gallery's side bar
+  (`shell.rs`) and its Sidebar page. Opening a small page of the gallery takes 2.9 ms where it took 6.0.
+
 ## 2026-12-17
 
 ### 0.84.0 ships with the render thread

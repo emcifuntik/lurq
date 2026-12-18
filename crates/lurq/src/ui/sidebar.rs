@@ -7,7 +7,14 @@
 //! its anchor, none of which a builder can keep. [`Sidebar`] says what it
 //! holds, and [`Sidebar::mount`] puts it where it goes.
 
-use std::{cell::RefCell, collections::HashMap, sync::Arc};
+use std::{
+  cell::RefCell,
+  collections::HashMap,
+  sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+  },
+};
 
 use parking_lot::Mutex;
 
@@ -215,7 +222,9 @@ fn plain(event: &KeyboardEvent) -> bool {
 /// ```
 ///
 /// Which item is selected is the app's, as where the app is: with a router,
-/// `.selected(ctx.route_path() == "/inbox")` on the item that goes there.
+/// `.selected(ctx.route_path() == "/inbox")` on the item that goes there, or
+/// the place as a signal given to the sidebar ([`Sidebar::selected`]), which
+/// selects the item by its [`key`](Self::key).
 #[derive(Clone)]
 pub struct SidebarItem {
   label: Arc<str>,
@@ -509,7 +518,10 @@ impl SidebarGroup {
 /// }
 /// ```
 ///
-/// Which item is selected is the app's. Collapsed ([`Sidebar::collapsed`])
+/// Which item is selected is the app's: each item says it
+/// ([`SidebarItem::selected`]), or the sidebar is given the app's place as a
+/// signal ([`Sidebar::selected`]), and then a change of it renders two items
+/// and not the sidebar. Collapsed ([`Sidebar::collapsed`])
 /// it is the rail of the items' icons: its width moves to the rail's, each
 /// item says its name in a tooltip beside it, and an item with nested items
 /// opens them in a menu there. On a window narrower than the `md` breakpoint
@@ -538,6 +550,7 @@ pub struct Sidebar {
   collapsed: bool,
   open: Option<Signal<bool>>,
   narrow: Option<bool>,
+  selected: Option<Signal<String>>,
   states: Vec<Name>,
   rules: Recipe,
   id: Option<Arc<str>>,
@@ -566,6 +579,7 @@ impl Sidebar {
       collapsed: false,
       open: None,
       narrow: None,
+      selected: None,
       states: Vec::new(),
       rules: Recipe::new(),
       id: None,
@@ -656,6 +670,38 @@ impl Sidebar {
     self
   }
 
+  /// Which item is selected, by the app's signal: the one whose key is the signal's value (its
+  /// [`key`](SidebarItem::key), or its name where it has none), beside any that says so itself
+  /// ([`SidebarItem::selected`]). A value no item has selects none.
+  ///
+  /// A change of the signal renders the item that was selected and the one that is, with what is nested in them,
+  /// and not the sidebar: what holds the sidebar need not render when the app goes to another place, and a
+  /// sidebar of hundreds of items follows the app as one of ten does. The lists the item is in open and it is
+  /// scrolled into view, as when the app says it with [`SidebarItem::selected`].
+  ///
+  /// The sidebar reads the signal and never sets it: where the app is is the app's. A press of an item runs its
+  /// [`on_select`](SidebarItem::on_select) and goes to its [`href`](SidebarItem::href), and the app's signal
+  /// follows the app. In a sidebar with an [`id`](Self::id), an item with no id of its own is named after its
+  /// key (`x-item-<key>`), where it is counted without the signal (`x-item-2`).
+  ///
+  /// ```
+  /// use lurq::{
+  ///   core::Signal,
+  ///   ui::{Sidebar, SidebarItem},
+  /// };
+  ///
+  /// let at = Signal::new("inbox".to_owned());
+  /// let sidebar = Sidebar::new()
+  ///   .selected(at.clone())
+  ///   .item(SidebarItem::new("Inbox").key("inbox"))
+  ///   .item(SidebarItem::new("Sent").key("sent"));
+  /// at.set("sent".to_owned());
+  /// ```
+  pub fn selected(mut self, selected: Signal<String>) -> Self {
+    self.selected = Some(selected);
+    self
+  }
+
   /// Whether it lies over the page, whatever the window's width: a sidebar
   /// does below the `md` breakpoint unless told.
   pub fn narrow(mut self, narrow: bool) -> Self {
@@ -715,7 +761,7 @@ impl Sidebar {
   }
 
   fn build_focusable(self, theme: &Theme) -> Element {
-    build_sidebar(&self, theme, &SidebarHost::detached(), None, None)
+    build_sidebar(&self, theme, &Arc::new(Kept::detached()), None, None)
   }
 
   /// Puts the sidebar where it goes: beside the page, or over it on a narrow window.
@@ -745,8 +791,14 @@ impl PartialEq for SidebarProps {
 
 impl crate::app::component::DevtoolsInspectable for SidebarProps {}
 
-/// What a sidebar keeps between renders.
+/// A sidebar in a window: what it keeps between renders is shared with its items, which are components of their
+/// own where its selection is a signal.
 struct SidebarHost {
+  kept: Arc<Kept>,
+}
+
+/// What a sidebar keeps between renders.
+struct Kept {
   /// Whether each nested list and each group that opens and closes is open, by where it is in the sidebar.
   opened: Mutex<HashMap<Arc<str>, Signal<bool>>>,
   /// The anchor and the open signal of each menu the rail opens beside an item, by where the item is.
@@ -760,6 +812,10 @@ struct SidebarHost {
   /// Where its items are scrolled to: over the page they are built again each time it opens, and are where they
   /// were when it closed.
   scroll: ScrollState,
+  /// Which item the app's signal says is selected ([`Sidebar::selected`]), for the items that read it.
+  chosen: Mutex<Chosen>,
+  /// The selected item has moved and was not scrolled into view yet: what shows it next does that.
+  reveal_soon: AtomicBool,
 }
 
 impl Component for SidebarHost {
@@ -767,12 +823,7 @@ impl Component for SidebarHost {
 
   fn create(ctx: &mut Ctx) -> Self {
     Self {
-      opened: Mutex::new(HashMap::new()),
-      menus: Mutex::new(HashMap::new()),
-      open: ctx.signal(false),
-      revealed: Mutex::new(None),
-      reveal: ElementRef::new(),
-      scroll: ScrollState::new(),
+      kept: Arc::new(Kept::with(ctx.signal(false))),
     }
   }
 
@@ -782,21 +833,252 @@ impl Component for SidebarHost {
     let navigator = ctx.navigator();
     #[cfg(not(feature = "router"))]
     let navigator = None;
-    build_sidebar(&sidebar, &current_theme(), self, Some(ctx), navigator)
+    build_sidebar(&sidebar, &current_theme(), &self.kept, Some(ctx), navigator)
   }
 }
 
-impl SidebarHost {
-  /// What keeps nothing past one build: for a sidebar converted into an element on its own.
-  fn detached() -> Self {
+impl Kept {
+  /// What a sidebar keeps, `open` whether it is open over the page where the app gives no signal.
+  fn with(open: Signal<bool>) -> Self {
     Self {
       opened: Mutex::new(HashMap::new()),
       menus: Mutex::new(HashMap::new()),
-      open: Signal::new(false),
+      open,
       revealed: Mutex::new(None),
       reveal: ElementRef::new(),
       scroll: ScrollState::new(),
+      chosen: Mutex::new(Chosen::default()),
+      reveal_soon: AtomicBool::new(false),
     }
+  }
+
+  /// What keeps nothing past one build: for a sidebar converted into an element on its own.
+  fn detached() -> Self {
+    Self::with(Signal::new(false))
+  }
+
+  /// Takes what `sidebar` has now for the signal's selection: where each item is, and a mark for each. With
+  /// `listen` it listens to `signal` from now on, so that a change of it moves the marks with no render of the
+  /// sidebar. Says where the item the signal names now is.
+  fn follow(self: &Arc<Self>, sidebar: &Sidebar, signal: &Signal<String>, listen: bool) -> Option<Place> {
+    {
+      let mut chosen = self.chosen.lock();
+      let places = places(sidebar);
+      let mut marks = HashMap::with_capacity(places.len() + sidebar.groups.len());
+      let groups = sidebar
+        .groups
+        .iter()
+        .enumerate()
+        .map(|(index, group)| Arc::from(format!("{index}:{}", group.ident())));
+      for key in groups.chain(places.iter().map(|place| place.key.clone())) {
+        let mark = chosen.marks.remove(&key).unwrap_or_else(Mark::new);
+        marks.insert(key, mark);
+      }
+      chosen.marks = marks;
+      chosen.places = places;
+      if listen && chosen.listening.as_ref().map(|(id, _)| *id) != Some(signal.id()) {
+        // The listener does not keep what it is kept by.
+        let kept = Arc::downgrade(self);
+        let listener = signal.subscribe(move |value: &String| {
+          if let Some(kept) = kept.upgrade() {
+            kept.moved(value);
+          }
+        });
+        chosen.listening = Some((signal.id(), Box::new(listener)));
+      }
+    }
+    self.choose(&signal.get_untracked())
+  }
+
+  /// Marks the item whose key is `value` as the selected one, what it is in as holding it, and every other as
+  /// neither: a mark that changes renders what reads it. Says where the item is.
+  fn choose(&self, value: &str) -> Option<Place> {
+    let (found, changes) = {
+      let chosen = self.chosen.lock();
+      let found = chosen.places.iter().find(|place| &*place.ident == value).cloned();
+      let mut changes: Vec<(Signal<bool>, bool)> = Vec::new();
+      for (key, mark) in &chosen.marks {
+        let selected = found.as_ref().is_some_and(|place| &place.key == key);
+        let holds = found.as_ref().is_some_and(|place| place.within.contains(key));
+        if mark.selected.get_untracked() != selected {
+          changes.push((mark.selected.clone(), selected));
+        }
+        if mark.holds.get_untracked() != holds {
+          changes.push((mark.holds.clone(), holds));
+        }
+      }
+      (found, changes)
+    };
+    // Set with nothing locked: what a mark renders reads the marks.
+    for (signal, on) in changes {
+      signal.set(on);
+    }
+    found
+  }
+
+  /// The app's signal has changed to `value`: the marks move, and where the selected item is another one now,
+  /// the lists it is in open and what shows it next scrolls it into view, as a render of the sidebar does for an
+  /// item that says it is selected.
+  fn moved(&self, value: &str) {
+    let found = self.choose(value);
+    let key = found.as_ref().map(|place| place.key.clone());
+    let before = self.revealed.lock().replace(key.clone());
+    let Some(place) = found.filter(|_| before.as_ref() != Some(&key)) else {
+      return;
+    };
+    self.reveal_soon.store(true, Ordering::Relaxed);
+    for list in &place.within {
+      let signal = self
+        .opened
+        .lock()
+        .entry(list.clone())
+        .or_insert_with(|| Signal::new(true))
+        .clone();
+      if !signal.get_untracked() {
+        signal.set(true);
+      }
+    }
+  }
+
+  /// The mark of the item or the group at `key`, where the selection is a signal.
+  fn mark(&self, key: &str) -> Option<Mark> {
+    self.chosen.lock().marks.get(key).cloned()
+  }
+}
+
+/// Which item the app's signal says is selected, as the sidebar keeps it.
+#[derive(Default)]
+struct Chosen {
+  /// The signal that is listened to, by its id, and what stops listening when it is dropped.
+  listening: Option<(usize, Box<dyn std::any::Any + Send + Sync>)>,
+  /// A mark for each item and each group, by where it is in the sidebar.
+  marks: HashMap<Arc<str>, Mark>,
+  /// Where each item is, in the order of the sidebar.
+  places: Vec<Place>,
+}
+
+/// Whether an item is the selected one, and whether it holds it: two signals that only the item reads, so that a
+/// change of one renders it alone.
+#[derive(Clone)]
+struct Mark {
+  selected: Signal<bool>,
+  holds: Signal<bool>,
+}
+
+impl Mark {
+  fn new() -> Self {
+    Self {
+      selected: Signal::new(false),
+      holds: Signal::new(false),
+    }
+  }
+}
+
+/// Where an item is: what the app calls it, its place in the sidebar, and the group and the items it is in,
+/// outermost first.
+#[derive(Clone)]
+struct Place {
+  ident: Arc<str>,
+  key: Arc<str>,
+  within: Vec<Arc<str>>,
+}
+
+/// Where every item of `sidebar` is, in its order.
+fn places(sidebar: &Sidebar) -> Vec<Place> {
+  fn walk(items: &[SidebarItem], key: &str, within: &mut Vec<Arc<str>>, found: &mut Vec<Place>) {
+    for item in items {
+      let own: Arc<str> = Arc::from(format!("{key}/{}", item.ident()));
+      found.push(Place {
+        ident: Arc::from(item.ident()),
+        key: own.clone(),
+        within: within.clone(),
+      });
+      within.push(own.clone());
+      walk(&item.children, &own, within, found);
+      within.pop();
+    }
+  }
+  let mut found = Vec::new();
+  for (index, group) in sidebar.groups.iter().enumerate() {
+    let key = format!("{index}:{}", group.ident());
+    let mut within = vec![Arc::from(key.as_str())];
+    walk(&group.items, &key, &mut within, &mut found);
+  }
+  found
+}
+
+/// What the items of a sidebar whose selection is a signal are built with, each by itself: what a build of the
+/// sidebar has that is the same for all of them.
+struct Shared {
+  theme: Theme,
+  owner: ResolvedRecipe,
+  states: Vec<Name>,
+  rules: Recipe,
+  collapsed: bool,
+  overlay: bool,
+  close: Option<Signal<bool>>,
+  kept: Arc<Kept>,
+  navigator: Option<Navigator>,
+  recipes: Recipes,
+}
+
+/// An item of a sidebar whose selection is a signal: built by itself, with what the sidebar shares with its items.
+#[derive(Clone)]
+struct SidebarItemProps {
+  shared: Arc<Shared>,
+  item: SidebarItem,
+  /// Where it is in the sidebar.
+  key: Arc<str>,
+  level: u32,
+}
+
+/// The items are built anew with the sidebar, and what it shares with them is made anew then.
+impl PartialEq for SidebarItemProps {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.shared, &other.shared) && self.key == other.key && self.level == other.level
+  }
+}
+
+impl crate::app::component::DevtoolsInspectable for SidebarItemProps {}
+
+/// An item of a sidebar whose selection is a signal, with what is nested in it: it reads whether it is the
+/// selected one, and is rendered alone when that changes.
+struct SidebarItemHost;
+
+impl Component for SidebarItemHost {
+  type Props = SidebarItemProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<SidebarItemProps>().clone();
+    let shared = &props.shared;
+    let build = Build {
+      theme: shared.theme.clone(),
+      owner: shared.owner.clone(),
+      states: &shared.states,
+      rules: &shared.rules,
+      collapsed: shared.collapsed,
+      overlay: shared.overlay,
+      close: shared.close.clone(),
+      host: &shared.kept,
+      navigator: shared.navigator.clone(),
+      marked: RefCell::new(None),
+      recipes: shared.recipes.clone(),
+      bound: true,
+      apart: true,
+      shared: None,
+    };
+    let element = build.item(&mut Some(&mut *ctx), &props.item, &props.key, 0, props.level);
+    // It shows the selected item, which has moved: it is scrolled into view.
+    if let Some(marked) = build.marked.borrow().as_ref()
+      && shared.kept.reveal_soon.swap(false, Ordering::Relaxed)
+    {
+      ctx.scroll_into_view(marked);
+    }
+    element
   }
 }
 
@@ -810,7 +1092,7 @@ type Navigator = ();
 fn build_sidebar(
   sidebar: &Sidebar,
   theme: &Theme,
-  host: &SidebarHost,
+  host: &Arc<Kept>,
   ctx: Option<&mut Ctx>,
   navigator: Option<Navigator>,
 ) -> Element {
@@ -821,12 +1103,23 @@ fn build_sidebar(
   let open = sidebar.open.clone().unwrap_or_else(|| host.open.clone());
   // Where the selected item has moved to since the last render, it is scrolled into view, and the lists it is in are
   // opened: by the app, a router, a search, as by a press of it. The lists start open where it starts.
-  let mut reveal = false;
+  // The selection that is a signal: the marks its items read are made, and set as the signal is now.
+  let bound = sidebar
+    .selected
+    .as_ref()
+    .map(|signal| host.follow(sidebar, signal, ctx.is_some()));
   if ctx.is_some() {
-    let selected = selected_path(sidebar);
+    let selected = bound
+      .clone()
+      .flatten()
+      .map(|place| (place.within, place.key))
+      .or_else(|| selected_path(sidebar));
     let key = selected.as_ref().map(|(_, key)| key.clone());
     let before = host.revealed.lock().replace(key.clone());
-    reveal = key.is_some() && before.as_ref() != Some(&key);
+    let reveal = key.is_some() && before.as_ref() != Some(&key);
+    if reveal {
+      host.reveal_soon.store(true, Ordering::Relaxed);
+    }
     // The first render opens what holds it by the lists' own start, which the app may have closed.
     if let Some((lists, _)) = selected.as_ref().filter(|_| reveal && before.is_some()) {
       for list in lists {
@@ -846,16 +1139,38 @@ fn build_sidebar(
   let owner = theme
     .resolve::<Sidebar>(&Case::new(), Some(&sidebar.rules))
     .owned_by(sidebar.id.as_ref());
+  let recipes = Recipes::default();
+  let close = overlay.then(|| open.clone());
+  // In a window, the items of a sidebar whose selection is a signal are components of their own.
+  let shared = (bound.is_some() && ctx.is_some()).then(|| {
+    Arc::new(Shared {
+      theme: theme.clone(),
+      owner: owner.clone(),
+      states: sidebar.states.clone(),
+      rules: sidebar.rules.clone(),
+      collapsed,
+      overlay,
+      close: close.clone(),
+      kept: host.clone(),
+      navigator: navigator.clone(),
+      recipes: recipes.clone(),
+    })
+  });
   let build = Build {
     theme: theme.clone(),
     owner,
-    sidebar,
+    states: &sidebar.states,
+    rules: &sidebar.rules,
     collapsed,
     overlay,
-    close: overlay.then(|| open.clone()),
+    close,
     host,
     navigator,
     marked: RefCell::new(None),
+    recipes,
+    bound: bound.is_some(),
+    apart: false,
+    shared,
   };
   let mut ctx = ctx;
   let groups: Vec<Element> = sidebar
@@ -864,8 +1179,16 @@ fn build_sidebar(
     .enumerate()
     .map(|(index, group)| build.group(&mut ctx, group, index))
     .collect();
-  if let (true, Some(ctx), Some(marked)) = (reveal, ctx.as_deref_mut(), build.marked.borrow().as_ref()) {
-    ctx.scroll_into_view(marked);
+  match (ctx.as_deref_mut(), build.marked.borrow().as_ref()) {
+    // What this render built shows the selected item, which has moved: it is scrolled into view.
+    (Some(ctx), Some(marked)) => {
+      if host.reveal_soon.swap(false, Ordering::Relaxed) {
+        ctx.scroll_into_view(marked);
+      }
+    }
+    // An item that is a component of its own shows it, and scrolls it into view when it is rendered.
+    _ if build.bound => {}
+    _ => host.reveal_soon.store(false, Ordering::Relaxed),
   }
   let (header, footer) = if collapsed {
     (sidebar.header_collapsed.clone(), sidebar.footer_collapsed.clone())
@@ -916,17 +1239,36 @@ struct Build<'a> {
   theme: Theme,
   /// What every recipe of the build names its parts after.
   owner: ResolvedRecipe,
-  sidebar: &'a Sidebar,
+  /// The sidebar's own states and rules.
+  states: &'a [Name],
+  rules: &'a Recipe,
   collapsed: bool,
   overlay: bool,
   /// What choosing an item closes: the sidebar over the page.
   close: Option<Signal<bool>>,
-  host: &'a SidebarHost,
+  host: &'a Arc<Kept>,
   navigator: Option<Navigator>,
   /// What the selected item is marked on: itself, or the closed group or item it is in. Its ref is what a move of
   /// the selection scrolls into view.
   marked: RefCell<Option<ElementRef>>,
+  /// The recipes this build has resolved, by the case each is for: a sidebar with rules of its own is resolved
+  /// for each case once, where the theme keeps nothing of it, and not for each of its items.
+  recipes: Recipes,
+  /// Whether the selection is a signal ([`Sidebar::selected`]): an item reads its mark beside what it says itself.
+  bound: bool,
+  /// Whether this builds one item by itself, for its component: it is named after its key, having no count of
+  /// the items before it.
+  apart: bool,
+  /// What the items are built with, each by itself, where they are components of their own.
+  shared: Option<Arc<Shared>>,
 }
+
+/// The case a recipe of a build is resolved for: whether the sidebar is the rail, whether it is over the page, and
+/// the states of the part.
+type RecipeCase = (bool, bool, Vec<(SidebarState, bool)>);
+
+/// The recipes a build has resolved, which the items built by themselves take from it.
+type Recipes = Arc<Mutex<Vec<(RecipeCase, ResolvedRecipe)>>>;
 
 impl Build<'_> {
   /// The sidebar's recipe for a part of it in `states`, as the sidebar is now.
@@ -935,12 +1277,61 @@ impl Build<'_> {
   }
 
   fn recipe_in(&self, collapsed: bool, overlay: bool, states: &[(SidebarState, bool)]) -> ResolvedRecipe {
+    if let Some((_, recipe)) = self
+      .recipes
+      .lock()
+      .iter()
+      .find(|((rail, over, held), _)| *rail == collapsed && *over == overlay && held == states)
+    {
+      return recipe.clone();
+    }
+    let recipe = self.resolved_in(collapsed, overlay, states);
+    self
+      .recipes
+      .lock()
+      .push(((collapsed, overlay, states.to_vec()), recipe.clone()));
+    recipe
+  }
+
+  /// Whether `item`, at `key`, is the selected one: it says so, or the app's signal does.
+  fn selected(&self, item: &SidebarItem, key: &str) -> bool {
+    item.selected || (self.bound && self.host.mark(key).is_some_and(|mark| mark.selected.get()))
+  }
+
+  /// Whether one of the items nested in `item`, at `key`, is the selected one.
+  fn holds(&self, item: &SidebarItem, key: &str) -> bool {
+    item.holds_selected() || (self.bound && self.host.mark(key).is_some_and(|mark| mark.holds.get()))
+  }
+
+  /// [`holds`](Self::holds) as it is now, for what only starts with it: nothing renders again when it changes.
+  fn holds_now(&self, item: &SidebarItem, key: &str) -> bool {
+    item.holds_selected() || (self.bound && self.host.mark(key).is_some_and(|mark| mark.holds.get_untracked()))
+  }
+
+  /// `item` of a group, at `key`: a component of its own where the selection is a signal in a window, so that a
+  /// change of the selection renders it and not the sidebar.
+  fn group_item(&self, ctx: &mut Option<&mut Ctx>, item: &SidebarItem, key: &str, level: u32) -> Element {
+    match (ctx.as_deref_mut(), &self.shared) {
+      (Some(ctx), Some(shared)) => ctx.mount_keyed::<SidebarItemHost>(
+        key,
+        SidebarItemProps {
+          shared: shared.clone(),
+          item: item.clone(),
+          key: Arc::from(key),
+          level,
+        },
+      ),
+      _ => self.item(ctx, item, key, 0, level),
+    }
+  }
+
+  fn resolved_in(&self, collapsed: bool, overlay: bool, states: &[(SidebarState, bool)]) -> ResolvedRecipe {
     let mut case = Case {
       variant: None,
       size: None,
       density: None,
       breakpoint: super::current_breakpoint(),
-      states: self.sidebar.states.clone(),
+      states: self.states.to_vec(),
     }
     .state(SidebarState::Collapsed, collapsed)
     .state(SidebarState::Overlay, overlay);
@@ -949,7 +1340,7 @@ impl Build<'_> {
     }
     self
       .theme
-      .resolve::<Sidebar>(&case, Some(&self.sidebar.rules))
+      .resolve::<Sidebar>(&case, Some(self.rules))
       .owned_like(&self.owner)
   }
 
@@ -1019,7 +1410,10 @@ impl Build<'_> {
       true
     };
     // A closed group shows that it holds the selected item, as a tree's closed item does.
-    let holds = !open && group.items.iter().any(|item| item.selected || item.holds_selected());
+    // Read only while it is closed: an open group is not rendered for a selection that moves.
+    let holds = !open
+      && (group.items.iter().any(|item| item.selected || item.holds_selected())
+        || (self.bound && self.host.mark(&key).is_some_and(|mark| mark.holds.get())));
     let recipe = self.recipe(&[
       (SidebarState::Open, open),
       (SidebarState::Pressable, collapsible),
@@ -1045,7 +1439,7 @@ impl Build<'_> {
     let mut items: Vec<Element> = group
       .items
       .iter()
-      .map(|item| self.item(ctx, item, &format!("{key}/{}", item.ident()), 0, level))
+      .map(|item| self.group_item(ctx, item, &format!("{key}/{}", item.ident()), level))
       .collect();
     if let Some(content) = group.content.as_ref().filter(|_| !self.collapsed) {
       items.push(
@@ -1162,17 +1556,22 @@ impl Build<'_> {
   fn item(&self, ctx: &mut Option<&mut Ctx>, item: &SidebarItem, key: &str, depth: usize, level: u32) -> Element {
     let has_children = !item.children.is_empty();
     let open_signal = (has_children && !self.collapsed)
-      .then(|| self.opened(key, item.default_open.unwrap_or_else(|| item.holds_selected())));
+      .then(|| self.opened(key, item.default_open.unwrap_or_else(|| self.holds_now(item, key))));
     let open = open_signal.as_ref().is_some_and(Signal::get);
     // On the rail, and closed, an item stands for its nested items, which it does not show.
-    let selected = item.selected || (!open && item.holds_selected());
+    let chosen = self.selected(item, key);
+    let selected = chosen || (!open && self.holds(item, key));
     let recipe = self.recipe(&[
       (SidebarState::Selected, selected),
       (SidebarState::Disabled, item.disabled),
       (SidebarState::Open, open),
-    ])
-    // An item the app gave an id names its parts after it.
-    .item(item.id.as_ref(), SidebarPart::Item);
+    ]);
+    let recipe = match &item.id {
+      // Built by itself it cannot count the items before it: it names its parts after its key.
+      None if self.apart => recipe.keyed_item(item.ident(), SidebarPart::Item),
+      // An item the app gave an id names its parts after it.
+      id => recipe.item(id.as_ref(), SidebarPart::Item),
+    };
     let part = |name: SidebarPart| recipe.part(name).forced(item.forced);
     let mut button = pressable(&part(SidebarPart::Item), item.disabled)
       .focusable(item.focusable)
@@ -1189,7 +1588,7 @@ impl Build<'_> {
       .focus_level(level);
     if selected {
       // Where it stands for the selected item it is the current page's place, not the page.
-      let current = if item.selected { "page" } else { "location" };
+      let current = if chosen { "page" } else { "location" };
       button = button.describe("a11y_current", current).focus_entry(true);
     }
     if let Some(id) = &item.id {
@@ -1382,7 +1781,7 @@ impl Build<'_> {
       return entry.submenu(self.menu(item, key, anchor, open));
     }
     // The one the app is at is marked, as a chosen tab is in the menu of the tabs that do not fit.
-    entry = entry.radio(item.selected);
+    entry = entry.radio(self.selected(item, key));
     if let Some(choose) = self.choose(item) {
       entry = entry.on_select(move || choose());
     }

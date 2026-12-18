@@ -64,7 +64,8 @@ impl Tree {
     let requested = self
       .root_ctx
       .as_ref()
-      .and_then(|ctx| ctx.take_scroll_into_view_request());
+      .map(|ctx| ctx.take_scroll_into_view_requests())
+      .unwrap_or_default();
     let range = self
       .root_ctx
       .as_ref()
@@ -76,7 +77,7 @@ impl Tree {
     let (Some(root), Some(layout)) = (&self.root, &self.last_layout) else {
       return false;
     };
-    targets.extend(requested.and_then(|element| node_with_ref(root, &element)));
+    targets.extend(requested.iter().filter_map(|element| node_with_ref(root, element)));
     let window = self.window().info();
     let shown_above = (window.safe_area.keyboard > 0.0).then(|| window.logical_size().height - window.safe_area.bottom);
     let mut scrolled = false;

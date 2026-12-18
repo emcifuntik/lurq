@@ -198,6 +198,9 @@ pub struct SidebarPage {
   /// The sidebar with a tree of pages: its window, the page selected in the tree and the pages open.
   pages: (Signal<bool>, Signal<bool>, Signal<usize>),
   page: Signal<Option<&'static str>>,
+  /// The place the app is at, in the section whose sidebar is given it as a signal: no signal of the page's, so
+  /// that going to a place renders two items and not the page.
+  at: Signal<String>,
   pages_open: Signal<Vec<&'static str>>,
 }
 
@@ -403,6 +406,7 @@ impl Component for SidebarPage {
       over,
       pages,
       page: ctx.signal(Some("queue")),
+      at: Signal::new("inbox".to_owned()),
       pages_open: ctx.signal(vec!["handbook"]),
     }
   }
@@ -418,6 +422,42 @@ impl Component for SidebarPage {
     let rail = section(ctx, "rail", &self.rail, false);
     let over = section(ctx, "over", &self.over, true);
     // A tree of pages in a group of its own, under the board's places: it scrolls with them.
+    // The app's place as a signal: an item is pressed, the app goes there, and the signal says so.
+    let followed = {
+      let items = [
+        ("Inbox", icons::INBOX),
+        ("Members", icons::USERS),
+        ("Tokens", icons::LAYERS),
+        ("Settings", icons::SETTINGS),
+      ]
+      .into_iter()
+      .map(|(name, icon)| {
+        let (go, key) = (self.at.clone(), name.to_lowercase());
+        SidebarItem::new(name)
+          .icon(icon)
+          .key(key.clone())
+          .on_select(move || go.set(key.clone()))
+      });
+      let sidebar = Sidebar::new()
+        .narrow(false)
+        .selected(self.at.clone())
+        .items(items)
+        .key("followed")
+        .mount(ctx);
+      let page = Column::new()
+        .flex(1.0)
+        .height(FILL)
+        .padding(16.0)
+        .child(text("What the place shows.", 13.0, FontWeight::Normal).color(PaletteColor::MutedForeground));
+      let window = Column::new()
+        .width(FILL)
+        .height(220.0)
+        .border(line())
+        .rounded(8.0)
+        .clip()
+        .child(Row::new().size(FILL, FILL).child(sidebar).child(page));
+      fit("followed", room, BESIDE, window)
+    };
     let tree = {
       let props = Self::section(&self.pages, false);
       let sidebar = board(&props, |_| {}).group(
@@ -493,6 +533,13 @@ impl Component for SidebarPage {
         "Signal<bool>",
         "its own",
         "On a narrow window, whether it is open over the page. Choosing an item closes it.",
+      ),
+      (
+        "selected",
+        "Signal<String>",
+        "",
+        "The key of the item that is selected, beside any that says so itself: a change of it renders the two \
+         items and not the sidebar. Read and never set.",
       ),
       (
         "narrow",
@@ -607,6 +654,26 @@ impl Component for SidebarPage {
               "            .collapsible(true)",
               "            .content(TreeView::new(page, pages).open(open).label_tooltip_when_cut(true)),",
               "    )",
+              "    .mount(ctx)",
+            ],
+          ),
+        ),
+        Section::new(
+          "The selection as a signal",
+          "Given the app's place as a signal, the sidebar selects the item whose key is its value, and a change \
+           of it renders the item that was selected and the one that is: not the sidebar, nor what holds it. The \
+           lists the item is in open and it is scrolled into view. The sidebar reads the signal and never sets \
+           it: here each item's on_select does, as an app's router would.",
+          self.frame.demo(
+            4,
+            followed,
+            ".selected(at)",
+            &[
+              "let at: Signal<String> = Signal::new(\"inbox\".to_owned());",
+              "Sidebar::new()",
+              "    .selected(at.clone())",
+              "    .item(SidebarItem::new(\"Inbox\").key(\"inbox\").href(\"/inbox\"))",
+              "    .item(SidebarItem::new(\"Members\").key(\"members\").href(\"/members\"))",
               "    .mount(ctx)",
             ],
           ),

@@ -4,7 +4,10 @@
 //!
 //! The sizes here are the design's (`pencil/lurq-design-system-demo.pen`).
 
-use std::sync::{Arc, Mutex};
+use std::{
+  cell::Cell,
+  sync::{Arc, Mutex},
+};
 
 use lurq::{
   app::{
@@ -35,6 +38,20 @@ const TITLE_BLOCK: f32 = 620.0;
 const READING_LINE: f32 = 140.0;
 /// The same from the top of the window, where nothing says what scrolls the page: under the title bar and the tabs.
 const READING_LINE_IN_WINDOW: f32 = 240.0;
+thread_local! {
+  /// How wide a section of the last page laid out on this thread was: 0 until one was. The thread's, as the
+  /// pages are: a test that lays pages out is not given the width of another test's window.
+  static LAST_ROOM: Cell<f32> = const { Cell::new(0.0) };
+  /// How many times a page was built on this thread: see [`pages_built`].
+  #[cfg(test)]
+  static PAGES_BUILT: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many times a page was built on this thread so far: each render of a page builds its frame once.
+#[cfg(test)]
+pub fn pages_built() -> usize {
+  PAGES_BUILT.with(Cell::get)
+}
 
 /// What scrolls the pages of a tab, said by the tab to the pages in it: the list of a page's sections follows it.
 #[derive(Clone)]
@@ -90,19 +107,21 @@ impl Frame {
     Self {
       anchors: Arc::default(),
       shown_code: ctx.signal(0),
-      room: ctx.signal(0.0),
+      // A page opened after another starts with the width the last one measured: its sections are as wide in the
+      // same window, and a page that starts with no width is built once more as soon as it is laid out.
+      room: ctx.signal(LAST_ROOM.with(Cell::get)),
     }
   }
 
-  /// How wide a section of the page is: the room a card of it has. Nothing until the page was laid out
-  /// once. What cannot be narrower than some width asks, and scrolls sideways where there is less
-  /// (`kit::fit`).
+  /// How wide a section of the page is: the room a card of it has. Nothing until a page was laid out once,
+  /// and the width of the last page's until this one is. What cannot be narrower than some width asks, and
+  /// scrolls sideways where there is less (`kit::fit`).
   pub fn room(&self) -> f32 {
     self.room.get()
   }
 
   /// How wide the stage of a demo card is: the card less its edges and the room around what it shows. Nothing
-  /// until the page was laid out once. What a stage shows that cannot be narrower than some width asks, and
+  /// until a page was laid out once. What a stage shows that cannot be narrower than some width asks, and
   /// scrolls sideways where there is less (`kit::fit`).
   pub fn stage_room(&self) -> f32 {
     let room = self.room.get();
@@ -170,6 +189,8 @@ impl Frame {
   /// The page: its header, its sections, and the list of them on the right
   /// where the window is wide enough for it.
   pub fn page(&self, ctx: &mut Ctx, header: Header, sections: Vec<Section>) -> Element {
+    #[cfg(test)]
+    PAGES_BUILT.with(|built| built.set(built.get() + 1));
     // The design is drawn for a desktop: 48 beside the content. A narrower window gets 32, and one as narrow
     // as a phone 16: what is left for the page there is what its cards need.
     let wide = ctx.breakpoint() >= Some(Breakpoint::Lg);
@@ -193,6 +214,7 @@ impl Frame {
       first.observe_rect(move |rect| {
         if (room.get() - rect.width).abs() >= 0.5 {
           room.set(rect.width);
+          LAST_ROOM.with(|last| last.set(rect.width));
         }
       });
     }

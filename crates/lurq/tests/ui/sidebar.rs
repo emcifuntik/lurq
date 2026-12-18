@@ -980,6 +980,239 @@ fn a_selection_that_moves_into_a_closed_list_opens_it() {
   assert_eq!(stage.fill_color("buttons"), Some(light(PaletteColor::Background)));
 }
 
+/// A sidebar of 40 pages in a window 300 high, the page whose key is `at`'s value selected.
+fn pages_at(ctx: &mut Ctx, at: &Signal<String>) -> Element {
+  let mut sidebar = Sidebar::new().id("sidebar").narrow(false).selected(at.clone());
+  for index in 0..40 {
+    sidebar = sidebar.item(
+      SidebarItem::new(&format!("Page {index}"))
+        .key(format!("page-{index}"))
+        .id(format!("page-{index}")),
+    );
+  }
+  Row::new()
+    .size(1024.0, 300.0)
+    .child(sidebar.mount(ctx))
+    .child(page())
+    .into()
+}
+
+#[test]
+fn the_item_whose_key_is_the_signals_value_is_the_selected_one() {
+  let at = Signal::new("page-1".to_owned());
+  let (held, renders) = (at.clone(), Arc::new(AtomicUsize::new(0)));
+  let counted = renders.clone();
+  let mut stage = stage(move |ctx| {
+    counted.fetch_add(1, Ordering::SeqCst);
+    pages_at(ctx, &held)
+  });
+  let selected = Some(light(PaletteColor::Background));
+  assert_eq!(stage.fill_color("page-1"), selected);
+  assert_ne!(stage.fill_color("page-2"), selected);
+  // The app goes to another place: the signal says so, and nothing renders what holds the sidebar.
+  let before = renders.load(Ordering::SeqCst);
+  at.set("page-2".to_owned());
+  stage.pass();
+  assert_eq!(stage.fill_color("page-2"), selected);
+  assert_ne!(
+    stage.fill_color("page-1"),
+    selected,
+    "the one before is selected no more"
+  );
+  assert_eq!(
+    renders.load(Ordering::SeqCst),
+    before,
+    "what holds the sidebar is not rendered"
+  );
+  // A value no item has: none is selected.
+  at.set("nowhere".to_owned());
+  stage.pass();
+  assert_ne!(stage.fill_color("page-2"), selected);
+  // And back to one.
+  at.set("page-3".to_owned());
+  stage.pass();
+  assert_eq!(stage.fill_color("page-3"), selected);
+}
+
+#[test]
+fn the_item_the_signal_moves_to_is_scrolled_into_view() {
+  let at = Signal::new("page-0".to_owned());
+  let held = at.clone();
+  let mut stage = stage(move |ctx| pages_at(ctx, &held));
+  assert!(!in_view(&mut stage, "page-30"), "past the height at the start");
+  at.set("page-30".to_owned());
+  stage.pass();
+  stage.pass();
+  assert!(in_view(&mut stage, "page-30"), "the selected item is shown");
+  at.set("page-0".to_owned());
+  stage.pass();
+  stage.pass();
+  assert!(in_view(&mut stage, "page-0"));
+}
+
+/// What holds the sidebar of [`pages_at`], rendered once: its props are the same at every render of what it is in.
+struct Holder;
+
+#[derive(Clone)]
+struct HolderProps {
+  at: Signal<String>,
+}
+
+impl PartialEq for HolderProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.at.id() == other.at.id()
+  }
+}
+
+impl lurq::app::component::DevtoolsInspectable for HolderProps {}
+
+impl lurq::app::component::Component for Holder {
+  type Props = HolderProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let at = ctx.props::<HolderProps>().at.clone();
+    pages_at(ctx, &at)
+  }
+}
+
+#[test]
+fn the_item_the_signal_moves_to_is_scrolled_into_view_in_a_pass_that_renders_the_window_around_the_sidebar() {
+  // An app that shows another tab: the place changes, and its window is rendered for the tab, but not what holds
+  // the sidebar, which is given the same as before.
+  let at = Signal::new("page-30".to_owned());
+  let tab = Signal::new(0usize);
+  let (held, shown) = (at.clone(), tab.clone());
+  let mut stage = stage(move |ctx| {
+    let _ = shown.get();
+    ctx.mount::<Holder>(HolderProps { at: held.clone() })
+  });
+  stage.pass();
+  assert!(in_view(&mut stage, "page-30"));
+  tab.set(1);
+  at.set("page-0".to_owned());
+  stage.pass();
+  stage.pass();
+  assert_eq!(stage.fill_color("page-0"), Some(light(PaletteColor::Background)));
+  assert!(in_view(&mut stage, "page-0"), "the selected item is shown");
+}
+
+#[test]
+fn the_item_the_signal_starts_at_is_scrolled_into_view() {
+  let at = Signal::new("page-35".to_owned());
+  let mut stage = stage(move |ctx| pages_at(ctx, &at));
+  stage.pass();
+  assert!(in_view(&mut stage, "page-35"), "an app that starts at a page shows it");
+}
+
+/// Inbox, and Buttons nested in Components, the item whose key is `at`'s value selected.
+fn nested_at(ctx: &mut Ctx, at: &Signal<String>, open: Option<bool>) -> Element {
+  let mut components = SidebarItem::new("Components")
+    .id("components")
+    .child(SidebarItem::new("Buttons").key("buttons").id("buttons"));
+  if let Some(open) = open {
+    components = components.default_open(open);
+  }
+  layout(
+    ctx,
+    Sidebar::new()
+      .narrow(false)
+      .selected(at.clone())
+      .item(SidebarItem::new("Inbox").key("inbox").id("inbox"))
+      .item(components),
+  )
+}
+
+#[test]
+fn a_signal_that_moves_into_a_closed_list_opens_it() {
+  let at = Signal::new("inbox".to_owned());
+  let held = at.clone();
+  let mut stage = stage(move |ctx| nested_at(ctx, &held, None));
+  assert!(!stage.paints("Buttons"), "closed at the start");
+  at.set("buttons".to_owned());
+  stage.pass();
+  assert!(stage.paints("Buttons"), "opened to show the selected item");
+  assert_eq!(stage.fill_color("buttons"), Some(light(PaletteColor::Background)));
+  assert_eq!(stage.fill_color("inbox"), None);
+}
+
+#[test]
+fn a_closed_item_holding_the_item_of_the_signal_is_marked_as_it_is() {
+  let at = Signal::new("buttons".to_owned());
+  let mut stage = stage(move |ctx| nested_at(ctx, &at, Some(false)));
+  assert!(!stage.paints("Buttons"), "the app closed it");
+  assert_eq!(
+    stage.fill_color("components"),
+    Some(light(PaletteColor::Background)),
+    "it stands for the selected item it does not show"
+  );
+  // Tab stops on it, where the selected item would be: Enter opens it.
+  stage.key("Tab");
+  stage.key("Enter");
+  assert!(stage.paints("Buttons"), "Tab stopped on Components");
+  assert_eq!(stage.fill_color("buttons"), Some(light(PaletteColor::Background)));
+  assert_eq!(stage.fill_color("components"), None);
+}
+
+#[test]
+fn an_item_that_says_it_is_selected_is_beside_the_signals() {
+  let at = Signal::new("sent".to_owned());
+  let mut stage = stage(move |ctx| {
+    layout(
+      ctx,
+      Sidebar::new()
+        .narrow(false)
+        .selected(at.clone())
+        .item(SidebarItem::new("Inbox").id("inbox").selected(true))
+        .item(SidebarItem::new("Sent").key("sent").id("sent"))
+        .item(SidebarItem::new("Drafts").id("drafts")),
+    )
+  });
+  assert_eq!(stage.fill_color("inbox"), Some(light(PaletteColor::Background)));
+  assert_eq!(stage.fill_color("sent"), Some(light(PaletteColor::Background)));
+  assert_eq!(stage.fill_color("drafts"), None);
+}
+
+#[test]
+fn with_a_signal_an_item_with_no_id_is_named_after_its_key() {
+  let at = Signal::new("inbox".to_owned());
+  let held = at.clone();
+  let mut stage = stage(move |ctx| {
+    layout(
+      ctx,
+      Sidebar::new()
+        .id("side")
+        .narrow(false)
+        .selected(held.clone())
+        .item(SidebarItem::new("Inbox").key("inbox"))
+        .item(SidebarItem::new("Sent").key("sent")),
+    )
+  });
+  let named = |stage: &Stage| {
+    let ids = stage.ids();
+    (
+      ids.contains(&"side-item-inbox".to_owned()),
+      ids.contains(&"side-item-sent".to_owned()),
+    )
+  };
+  assert_eq!(named(&stage), (true, true), "{:?}", stage.ids());
+  assert_eq!(
+    stage.fill_color("side-item-inbox"),
+    Some(light(PaletteColor::Background))
+  );
+  // An item rendered by itself keeps its name.
+  at.set("sent".to_owned());
+  stage.pass();
+  assert_eq!(named(&stage), (true, true), "{:?}", stage.ids());
+  assert_eq!(
+    stage.fill_color("side-item-sent"),
+    Some(light(PaletteColor::Background))
+  );
+}
+
 #[test]
 fn a_closed_item_holding_the_selected_item_is_marked_as_it_is() {
   let mut stage = stage(|ctx| {
@@ -1083,6 +1316,37 @@ fn a_heading_s_handlers_are_given_the_press_and_each_is_called() {
     (1, 1),
     "a second handler is called after the first, not in its place"
   );
+}
+
+#[test]
+fn rules_of_its_own_style_each_item_by_the_state_it_is_in() {
+  // A sidebar with rules of its own resolves them once for each case, and each item takes those of its own case:
+  // the selected one among the others, and those after it.
+  let mut stage = stage(|ctx| {
+    let rules = lurq::ui::Recipe::new()
+      .base(SidebarPart::Item, |s| s.background(PaletteColor::Muted))
+      .state(SidebarState::Selected, SidebarPart::Item, |s| {
+        s.background(PaletteColor::Primary)
+      })
+      .state(SidebarState::Disabled, SidebarPart::Item, |s| {
+        s.background(PaletteColor::Secondary)
+      });
+    layout(
+      ctx,
+      Sidebar::new().rules(&rules).items([
+        SidebarItem::new("One").id("one"),
+        SidebarItem::new("Two").id("two").selected(true),
+        SidebarItem::new("Three").id("three"),
+        SidebarItem::new("Four").id("four").disabled(true),
+        SidebarItem::new("Five").id("five"),
+      ]),
+    )
+  });
+  assert_eq!(stage.fill_color("one"), Some(light(PaletteColor::Muted)));
+  assert_eq!(stage.fill_color("two"), Some(light(PaletteColor::Primary)));
+  assert_eq!(stage.fill_color("three"), Some(light(PaletteColor::Muted)));
+  assert_eq!(stage.fill_color("four"), Some(light(PaletteColor::Secondary)));
+  assert_eq!(stage.fill_color("five"), Some(light(PaletteColor::Muted)));
 }
 
 #[test]
