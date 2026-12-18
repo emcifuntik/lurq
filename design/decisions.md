@@ -11,6 +11,20 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-18
 
+### A pull request is checked only where it changes a version
+
+- **Question.** Every pull request ran the Web build, and one that touched lurq ran lurq_js's tests and typings too:
+  minutes of runners for each change, where the checks matter for a release.
+- **Decision (Ivan, 2026-12-18: "нам вони потрібні тільки коли ПР апдейтить версію").** `web.yml` and `lurq-js.yml`
+  run on a pull request only where it changes the version of a crate lurq publishes (`lurq`, `lurq_macros`,
+  `lurq_js`, `lurq_js_macros`): they start only for a pull request that changes one of those four manifests, and
+  their job `version` tells whether the `version` line changed; the checks run after it only where it did. A push to
+  `master` and a run by hand (`workflow_dispatch`) run them as before, and `publish-crates.yml` and
+  `deploy-docs.yml` run on `master` alone, as they did.
+- **Why.** A release is what is published: its pull request is the one to check before it is merged. The checks
+  that skip are no required ones (none is, on `master`), so a pull request merges as before.
+- **State.** Built on `ci/checks-on-version-bumps`.
+
 ### A sidebar's selection may be a signal
 
 - **Question.** Which item of a `ui::Sidebar` is selected is a prop of each item (`SidebarItem::selected(bool)`),
