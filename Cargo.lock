@@ -2182,7 +2182,7 @@ dependencies = [
 
 [[package]]
 name = "lurq"
-version = "0.83.0"
+version = "0.84.0"
 dependencies = [
  "arboard",
  "ash",
@@ -2255,7 +2255,7 @@ dependencies = [
 
 [[package]]
 name = "lurq_js"
-version = "0.83.0"
+version = "0.84.0"
 dependencies = [
  "lurq",
  "lurq_js_macros",
