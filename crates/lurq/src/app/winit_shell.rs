@@ -3615,7 +3615,59 @@ mod native_window_tests {
 
     runtime_title_reaches_the_os_window(window);
 
+    a_click_through_window_has_its_layer(&event_loop);
+
     first_seen_where_its_root_put_it(event_loop);
+  }
+
+  /// The alpha of the window's layer, `None` while it has none.
+  fn layer_alpha(window: &Window) -> Option<u8> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetLayeredWindowAttributes, LAYERED_WINDOW_ATTRIBUTES_FLAGS};
+    let RawWindowHandle::Win32(handle) = window.window_handle().expect("window handle").as_raw() else {
+      panic!("not a Win32 window");
+    };
+    let hwnd = HWND(handle.hwnd.get() as *mut std::ffi::c_void);
+    let (mut key, mut alpha, mut flags) = (Default::default(), 0u8, LAYERED_WINDOW_ATTRIBUTES_FLAGS(0));
+    // SAFETY: `hwnd` is the test's own live window; this only reads it.
+    unsafe { GetLayeredWindowAttributes(hwnd, Some(&mut key), Some(&mut alpha), Some(&mut flags)) }
+      .is_ok()
+      .then_some(alpha)
+  }
+
+  /// A window that lets the mouse through is layered, and is given its layer: with none the system shows no frame
+  /// of it, or, hidden and shown again, the one it had before it was hidden (#410). The layer stays as it is hidden
+  /// and shown, and is given again as it lets the mouse through again, which winit made it lose.
+  fn a_click_through_window_has_its_layer(event_loop: &EventLoop<()>) {
+    use crate::app::window::traits::{WindowTraitChange, WindowTraits};
+    let traits = WindowTraits {
+      visible: false,
+      click_through: true,
+      skip_taskbar: true,
+      no_activate: true,
+      ..WindowTraits::default()
+    };
+    // Off every screen, off the taskbar and never activated: shown, it is seen by no one.
+    let attributes = native_traits::with_traits(
+      WindowAttributes::default()
+        .with_decorations(false)
+        .with_position(PhysicalPosition::new(-20_000, -20_000))
+        .with_inner_size(winit::dpi::PhysicalSize::new(40, 20)),
+      &traits,
+    );
+    #[allow(deprecated)]
+    let window = event_loop.create_window(attributes).expect("hidden test window");
+    native_traits::made(&window, &traits);
+    assert_eq!(layer_alpha(&window), Some(255), "made to let the mouse through");
+
+    window.set_visible(true);
+    window.set_visible(false);
+    window.set_visible(true);
+    assert_eq!(layer_alpha(&window), Some(255), "hidden and shown again");
+
+    let taking = native_traits::change(Some(&window), traits, WindowTraitChange::ClickThrough(false));
+    assert_eq!(layer_alpha(&window), None, "it takes the mouse: it is not layered");
+    native_traits::change(Some(&window), taking, WindowTraitChange::ClickThrough(true));
+    assert_eq!(layer_alpha(&window), Some(255), "it lets the mouse through again");
   }
 
   /// Where a window was, and how large its client area, as the system first showed it.

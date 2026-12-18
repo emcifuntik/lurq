@@ -9,16 +9,20 @@
 //! its own flags whenever one of them changes, and a style of the app's it does not know is gone then. While the window
 //! may not be activated, the subclass keeps it from being activated as it is shown or moved, which winit's
 //! `ShowWindow(SW_SHOW)` does for a window made active.
+//!
+//! A window that lets the mouse through is made layered by winit (`WS_EX_LAYERED`, with `WS_EX_TRANSPARENT`), and
+//! a layered window is given its layer here ([`give_layer`]): with none, the system shows no frame of it, or only
+//! the one it had before it was hidden.
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::{
-  Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+  Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM},
   UI::{
     Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass},
     WindowsAndMessaging::{
-      GWL_EXSTYLE, GetWindowLongPtrW, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-      SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_NCDESTROY, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
-      WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+      GWL_EXSTYLE, GetWindowLongPtrW, LWA_ALPHA, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+      SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, WINDOWPOS, WM_NCDESTROY,
+      WM_STYLECHANGING, WM_WINDOWPOSCHANGING, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     },
   },
 };
@@ -94,6 +98,28 @@ pub(super) fn keep(window: &Window, before: &WindowTraits, now: &WindowTraits) {
       0,
       SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
     );
+  }
+}
+
+/// Gives a layered window its layer, all of it opaque: what it draws is shown as it draws it, its own alpha with
+/// it. A window is layered while it lets the mouse through, and a layered window that was never given its layer
+/// (`SetLayeredWindowAttributes` or `UpdateLayeredWindow`) is not drawn as it changes: it showed nothing, or, hidden
+/// and shown again, the frame it had before it was hidden (#410). The layer is lost with `WS_EX_LAYERED`, which
+/// winit takes off when the window takes the mouse again, so it is given each time the window is made to let the
+/// mouse through.
+pub(super) fn give_layer(window: &Window) {
+  let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|handle| handle.as_raw()) else {
+    return;
+  };
+  let hwnd = HWND(handle.hwnd.get() as *mut _);
+  // Safety: the window is winit's, alive, and of this thread, the loop's.
+  unsafe {
+    if GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 == 0 {
+      return;
+    }
+    if let Err(error) = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA) {
+      tracing::warn!(target: "lurq::window", %error, "the layered window was not given its layer: it may not be seen");
+    }
   }
 }
 

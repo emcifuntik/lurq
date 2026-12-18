@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **A window that lets the mouse through is drawn on Windows, shown again too** ([#410](https://github.com/ivanzaida/lurq/issues/410)). winit makes such a window layered (`WS_EX_LAYERED`), and nothing gave it its layer, so the system showed no new frame of it: nothing at all, or, hidden and shown again, the frame it had before it was hidden, for as long as it was up. lurq gives it its layer, all of it opaque, each time it is made to let the mouse through (`with_click_through`, `WindowOptions::click_through`, `WindowHandle::set_click_through`); an app no longer calls `SetLayeredWindowAttributes` itself.
+
 ## 0.84.0 — 2026-12-17
 
 Breaking:
