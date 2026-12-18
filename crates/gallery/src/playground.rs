@@ -122,6 +122,8 @@ pub struct Playground {
   opposite: Theme,
   /// What the window of its own shows in place of `Spec::make`, for a component that is mounted.
   mounted: Arc<std::sync::Mutex<Option<MakeMounted>>>,
+  /// The values the page shows that change as it is laid out or loads, of the render that is building the card.
+  lives: Mutex<Vec<Live>>,
   /// Which section the panel shows: the props, or the styling.
   panel_tab: Signal<usize>,
   /// What the styling section keeps.
@@ -197,19 +199,72 @@ impl Component for Detached {
 /// What stands for the measured size in the lines a page writes of its layout tree
 /// ([`Playground::measured`]): the tab that shows them writes the size in its place.
 const SIZE: &str = "\u{e000}";
+/// What a mark of a value the page shows as it is laid out or loads ([`Playground::live`]) starts and ends with,
+/// its number between them.
+const LIVE_START: char = '\u{e001}';
+const LIVE_END: char = '\u{e002}';
+
+/// A value a page shows that changes as the page is laid out or loads: what reads it, in the render of what shows it.
+type Live = Arc<dyn Fn() -> String + Send + Sync>;
+
+/// The values of a render of a page that change as it is laid out or loads, by their number.
+#[derive(Clone, Default)]
+struct Lives(Arc<[Live]>);
+
+impl PartialEq for Lives {
+  /// The same reads: a page that renders again gives new ones.
+  fn eq(&self, other: &Self) -> bool {
+    self.0.len() == other.0.len() && self.0.iter().zip(other.0.iter()).all(|(a, b)| Arc::ptr_eq(a, b))
+  }
+}
+
+/// `text` with the size measured where [`SIZE`] is, and each value of `lives` where its mark is: read here, so
+/// that what renders this is rendered again when they change.
+fn filled(text: &str, measured: &Signal<String>, lives: &Lives) -> String {
+  let text = if text.contains(SIZE) {
+    text.replace(SIZE, &measured.get())
+  } else {
+    text.to_owned()
+  };
+  if !text.contains(LIVE_START) {
+    return text;
+  }
+  let mut out = String::with_capacity(text.len());
+  let mut rest = text.as_str();
+  while let Some(start) = rest.find(LIVE_START) {
+    out.push_str(&rest[..start]);
+    let after = &rest[start + LIVE_START.len_utf8()..];
+    let Some(end) = after.find(LIVE_END) else {
+      rest = after;
+      continue;
+    };
+    if let Some(read) = after[..end].parse::<usize>().ok().and_then(|index| lives.0.get(index)) {
+      out.push_str(&read());
+    }
+    rest = &after[end + LIVE_END.len_utf8()..];
+  }
+  out.push_str(rest);
+  out
+}
 
 /// The props of the line under the stage: the measured size, and what the page says after it.
 #[derive(Clone, lurq::DevtoolsInspectable)]
 struct SizeLineProps {
   measured: Signal<String>,
+  /// What the page says after the size, with the marks of the values it shows as it is laid out.
   facts: String,
+  #[devtools_ignore]
+  lives: Lives,
   /// Whether the card is as narrow as a phone: the line wraps there, on as many lines as it takes.
   narrow: bool,
 }
 
 impl PartialEq for SizeLineProps {
   fn eq(&self, other: &Self) -> bool {
-    self.measured.id() == other.measured.id() && self.facts == other.facts && self.narrow == other.narrow
+    self.measured.id() == other.measured.id()
+      && self.facts == other.facts
+      && self.lives == other.lives
+      && self.narrow == other.narrow
   }
 }
 
@@ -229,7 +284,11 @@ impl Component for SizeLine {
     let said = if props.facts.is_empty() {
       props.measured.get()
     } else {
-      format!("{} · {}", props.measured.get(), props.facts)
+      format!(
+        "{} · {}",
+        props.measured.get(),
+        filled(&props.facts, &props.measured, &props.lives)
+      )
     };
     if props.narrow {
       mono(&said, 12.0).width(FILL)
@@ -239,14 +298,47 @@ impl Component for SizeLine {
   }
 }
 
+/// The props of the count of what the component did, under the stage.
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct CountProps {
+  count: Signal<u32>,
+}
+
+impl PartialEq for CountProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.count.id() == other.count.id()
+  }
+}
+
+/// How many times the component did what is counted, a component of its own: what the component does as it is
+/// mounted or laid out (a picture loaded, a page shown) renders this and not the page.
+struct Count;
+
+impl Component for Count {
+  type Props = CountProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let count = ctx.props::<CountProps>().count.get();
+    mono(&format!("× {count}"), 12.0).nowrap().flex_shrink(0.0)
+  }
+}
+
 /// The props of the tabs under the stage: what each shows, as the page said it, and what the playground measured.
 #[derive(Clone, lurq::DevtoolsInspectable)]
 struct OutputProps {
   code: Vec<String>,
-  /// The lines of the layout tree, with [`SIZE`] where the measured size goes.
+  /// The lines of the layout tree, with [`SIZE`] where the measured size goes, and the marks of the values the page
+  /// shows as it is laid out.
   tree: Vec<String>,
-  events: String,
-  count: u32,
+  #[devtools_ignore]
+  lives: Lives,
+  /// What the component did, and how many times: what the Events tab shows.
+  events: Signal<String>,
+  count: Signal<u32>,
   /// The tab that is shown, and what a press of another sets.
   shown: usize,
   tab: Signal<usize>,
@@ -262,8 +354,9 @@ impl PartialEq for OutputProps {
   fn eq(&self, other: &Self) -> bool {
     self.code == other.code
       && self.tree == other.tree
-      && self.events == other.events
-      && self.count == other.count
+      && self.lives == other.lives
+      && self.events.id() == other.events.id()
+      && self.count.id() == other.count.id()
       && self.shown == other.shown
       && self.tab.id() == other.tab.id()
       && self.measured.id() == other.measured.id()
@@ -295,12 +388,13 @@ impl Component for Output {
       OUTPUT
     };
     let tab = props.tab.clone();
+    let (count, events) = (props.count.get(), props.events.get());
     let tabs = Tabs::controlled(
       shown,
       [
         Tab::new(0, "Code"),
-        if props.count > 0 {
-          Tab::new(1, "Events").count(props.count)
+        if count > 0 {
+          Tab::new(1, "Events").count(count)
         } else {
           Tab::new(1, "Events")
         },
@@ -319,18 +413,21 @@ impl Component for Output {
     };
     // The size is read where the tree is shown, and nowhere else: a size measured anew is nothing to the code.
     let tree = || -> Vec<String> {
-      let size = props.measured.get();
-      props.tree.iter().map(|line| line.replace(SIZE, &size)).collect()
+      props
+        .tree
+        .iter()
+        .map(|line| filled(line, &props.measured, &props.lives))
+        .collect()
     };
     let (copied, body) = match shown {
       0 => (props.code.join("\n"), code_block(&props.code)),
-      1 if props.events.is_empty() => (
+      1 if events.is_empty() => (
         String::new(),
         plain_block(&["Nothing yet: use what is on the stage.".to_owned()]),
       ),
       1 => (
-        props.events.clone(),
-        plain_block(&props.events.lines().map(str::to_owned).collect::<Vec<_>>()),
+        events.clone(),
+        plain_block(&events.lines().map(str::to_owned).collect::<Vec<_>>()),
       ),
       _ => {
         let tree = tree();
@@ -463,8 +560,10 @@ impl Playground {
     Self {
       forced: ctx.signal(0),
       tab: ctx.signal(0),
-      count: ctx.signal(0),
-      events: ctx.signal(String::new()),
+      // Made with no component to render when they are written: what the component does is counted as it is
+      // mounted and laid out too, and only the count under the stage and the Events tab read them.
+      count: Signal::new(0),
+      events: Signal::new(String::new()),
       anchor: ElementRef::new(),
       // Made with no component to render when it is written: the line under the stage reads it, and the tab
       // of the layout tree, each a component of its own, and the page is not built again for a size.
@@ -479,6 +578,7 @@ impl Playground {
       other: ctx.signal(false),
       opposite: Theme::new(),
       mounted: Arc::default(),
+      lives: Mutex::new(Vec::new()),
       panel_tab: ctx.signal(usize::from(STYLING_FIRST.with(std::cell::Cell::get))),
       styling: Styling::new(ctx),
     }
@@ -525,6 +625,28 @@ impl Playground {
   /// size itself, so that a page is not built again when its component is measured.
   pub fn measured(&self) -> String {
     SIZE.to_owned()
+  }
+
+  /// A value the page shows that changes as the page is laid out or loads, for a line of the layout tree
+  /// ([`Spec::tree`]) or what is said after the size ([`Spec::facts`]): a size the page measures, a count of rows
+  /// built, whether a picture is decoded. What it gives is a mark: the line under the stage and the tab of the tree
+  /// call `read` where it is, in their own render, so that a change of what it reads renders them and not the page.
+  /// Called in the render that builds the card, before [`card`](Self::card).
+  pub fn live(&self, read: impl Fn() -> String + Send + Sync + 'static) -> String {
+    let mut lives = self.lives.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    lives.push(Arc::new(read));
+    format!("{LIVE_START}{}{LIVE_END}", lives.len() - 1)
+  }
+
+  /// The values the page shows as it is laid out, of the render that is building the card.
+  fn lives_now(&self) -> Lives {
+    Lives(Arc::from(
+      self
+        .lives
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone(),
+    ))
   }
 
   /// The component of a scene that holds more than it, in the row that is measured: as wide and as high as the
@@ -758,12 +880,13 @@ impl Playground {
       SizeLineProps {
         measured: self.measured.clone(),
         facts: spec.facts.clone(),
+        lives: self.lives_now(),
         narrow,
       },
     );
     // The names of the handlers give way to the size, which is what the line is for: they end in an ellipsis
     // where there is no room for all of them.
-    let counted = || {
+    let mut counted = || {
       Row::new()
         .spacing(6.0)
         .min_width(0.0)
@@ -776,7 +899,12 @@ impl Playground {
             .flex_shrink(1.0)
             .child(mono(spec.event, 12.0).nowrap().text_overflow(TextOverflow::Elipsis)),
         )
-        .child(mono(&format!("× {}", self.count.get()), 12.0).nowrap().flex_shrink(0.0))
+        .child(ctx.mount_keyed::<Count>(
+          "playground-count",
+          CountProps {
+            count: self.count.clone(),
+          },
+        ))
     };
     let stage = Column::new()
       .width(FILL)
@@ -826,8 +954,9 @@ impl Playground {
       OutputProps {
         code: spec.code.clone(),
         tree: spec.tree.clone(),
-        events: self.events.get(),
-        count: self.count.get(),
+        lives: self.lives_now(),
+        events: self.events.clone(),
+        count: self.count.clone(),
         shown: self.tab.get(),
         tab: self.tab.clone(),
         measured: self.measured.clone(),
@@ -988,7 +1117,7 @@ impl Playground {
       .foreground(PaletteColor::CardForeground)
       .border(line())
       .ref_element(self.card.clone());
-    if wide {
+    let card: Element = if wide {
       card
         .child(
           Row::new()
@@ -1003,7 +1132,14 @@ impl Playground {
         .child(preview.width(FILL))
         .child(panel.width(FILL).border_top(line()))
         .into()
-    }
+    };
+    // The values of this render are the line's and the tab's now: the next render says its own.
+    self
+      .lives
+      .lock()
+      .unwrap_or_else(|poisoned| poisoned.into_inner())
+      .clear();
+    card
   }
 }
 

@@ -17,22 +17,6 @@ use lurq::{
 
 use crate::{Gallery, GalleryProps, pages::PAGES};
 
-/// The pages that are built again as they are opened, each for what its own demo tells the page in the pass that
-/// opens it. A page that is built once now leaves this list.
-const BUILT_AGAIN: &[&str] = &[
-  // What the component on the stage does as it is laid out is an event the playground counts: a picture loaded,
-  // the page a pager is on, what came into view.
-  "/picture",
-  "/engine/pager",
-  "/engine/visibility",
-  // The page says what its demo measured or loaded: the size of a box, the rows a list shows, a picture decoded.
-  "/engine/sizing",
-  "/engine/virtualized-list",
-  "/engine/backgrounds",
-  // The router of the demo gives the page a context of its own.
-  "/engine/router",
-];
-
 thread_local! {
   /// The navigator of the gallery last rendered on this thread: what a test opens a page with.
   static NAVIGATOR: RefCell<Option<Navigator>> = const { RefCell::new(None) };
@@ -76,13 +60,12 @@ fn gallery(route: &str) -> (App, Tree) {
 fn open(app: &mut App, tree: &mut Tree, route: &str) -> usize {
   let before = crate::doc::pages_built();
   NAVIGATOR.with(|kept| kept.borrow().as_ref().expect("the gallery was rendered").push(route));
-  // The pass that opens it: what a page measures as it is laid out is told in this pass, and builds what reads it
-  // in this pass.
+  // The pass that opens it, and the one after: what a page measures as it is laid out is told in the first, and
+  // what loads off the UI thread (a picture decoded, a page for a preview) may come in by the second. Neither builds
+  // the page again: what shows them is rendered for them.
   tree.pass_headless(app);
-  let built = crate::doc::pages_built() - before;
-  // What loads off the UI thread (a picture, a page for a preview) is not the opening: it may come in here.
   tree.pass_headless(app);
-  built
+  crate::doc::pages_built() - before
 }
 
 /// Every text the window says, in the order of the tree.
@@ -112,7 +95,6 @@ fn a_page_opened_after_another_is_built_once() {
         .as_ref()
         .is_none_or(|only| only.iter().any(|chosen| chosen == path))
     })
-    .filter(|path| !BUILT_AGAIN.contains(path))
     .filter_map(|path| match open(&mut app, &mut tree, path) {
       1 => None,
       times => Some(format!("{path} was built {times} times")),
@@ -198,4 +180,78 @@ fn the_strip_calls_its_tab_as_the_page_that_is_opened() {
   let now = title_bar(&mut tree);
   assert!(now.iter().any(|text| text == "Link"), "{now:?}");
   assert!(now.iter().all(|text| text != "Button"), "{now:?}");
+}
+
+#[test]
+fn the_count_under_a_stage_follows_what_the_component_did() {
+  let (mut app, mut tree) = gallery("/tokens");
+  open(&mut app, &mut tree, "/button");
+  assert!(said(&mut tree).iter().any(|text| text == "× 0"), "nothing done yet");
+  // The button on the stage: the first of the page that says "Save changes".
+  let button = tree
+    .find_element(|element| element.text_content() == Some("Save changes"))
+    .expect("the button on the stage");
+  let (x, y) = button.bounds().center();
+  tree.mouse_down(x, y, MouseButton::Left);
+  tree.mouse_up(x, y, MouseButton::Left);
+  tree.pass_headless(&mut app);
+  let said = said(&mut tree);
+  assert!(said.iter().any(|text| text == "× 1"), "{said:?}");
+}
+
+#[test]
+fn what_a_page_shows_as_it_is_laid_out_is_said_under_its_stage() {
+  // The box the Sizing page measures, and the rows the Virtualized List page builds: said by the line under the
+  // stage, which reads them where the page does not.
+  let (mut app, mut tree) = gallery("/tokens");
+  open(&mut app, &mut tree, "/engine/sizing");
+  let line = said(&mut tree)
+    .into_iter()
+    .find(|text| text.contains("· box "))
+    .expect("the line under the stage");
+  assert!(!line.contains('\u{e001}') && !line.contains("box  px"), "{line}");
+  open(&mut app, &mut tree, "/engine/virtualized-list");
+  let line = said(&mut tree)
+    .into_iter()
+    .find(|text| text.contains(" built · "))
+    .expect("the line under the stage");
+  assert!(!line.contains(" 0 built"), "rows are built: {line}");
+}
+
+#[test]
+fn the_visibility_page_marks_its_rows_and_counts_them_as_its_list_scrolls() {
+  let (mut app, mut tree) = gallery("/tokens");
+  open(&mut app, &mut tree, "/engine/visibility");
+  // The rows marked over the threshold, by their names, and the count under the stage.
+  let marked = |tree: &mut Tree| -> (Vec<String>, String) {
+    let said = said(tree);
+    let rows = said
+      .windows(2)
+      .filter(|pair| pair[0].starts_with("Row ") && pair[1] == "over the threshold")
+      .map(|pair| pair[0].clone())
+      .collect();
+    let line = said
+      .into_iter()
+      .find(|text| text.contains("rows over the threshold"))
+      .expect("the line under the stage");
+    (rows, line)
+  };
+  let (before, line) = marked(&mut tree);
+  assert!(before.contains(&"Row 1".to_owned()), "{before:?}");
+  assert!(line.contains(&format!("{} of 14 ", before.len())), "{line}");
+  let list = tree
+    .find_element(|element| element.id() == Some("visibility-list"))
+    .expect("the playground's list");
+  let (x, y) = list.bounds().center();
+  for _ in 0..8 {
+    tree.wheel(x, y, 0.0, -120.0, lurq::app::events::ScrollPhase::Scroll);
+    tree.pass_headless(&mut app);
+  }
+  tree.pass_headless(&mut app);
+  let (after, line) = marked(&mut tree);
+  assert!(
+    !after.contains(&"Row 1".to_owned()),
+    "the first row went out of view: {after:?}"
+  );
+  assert!(line.contains(&format!("{} of 14 ", after.len())), "{line}");
 }

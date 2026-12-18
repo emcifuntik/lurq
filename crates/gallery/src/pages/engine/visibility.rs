@@ -66,6 +66,44 @@ fn list_frame(content: impl Into<Element>, height: f32) -> ScrollVertical {
     .border(line())
 }
 
+/// The props of the rows of the playground's list: each one's ref, and whether each is over the threshold.
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct RowsProps {
+  #[devtools_ignore]
+  rows: Arc<[ElementRef]>,
+  over: Signal<Vec<bool>>,
+}
+
+impl PartialEq for RowsProps {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.rows, &other.rows) && self.over.id() == other.over.id()
+  }
+}
+
+/// The rows of the playground's list, a component of its own: the observers say whether a row is over the threshold
+/// as the list is laid out and scrolled, and that renders the rows and not the page.
+struct Rows;
+
+impl Component for Rows {
+  type Props = RowsProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<RowsProps>();
+    let over = props.over.get();
+    Column::new().width(FILL).with_children(
+      props
+        .rows
+        .iter()
+        .enumerate()
+        .map(|(index, at)| row(index, over[index]).ref_element(at.clone())),
+    )
+  }
+}
+
 /// How many pages the feed has, and how large one is.
 const PAGES: usize = 5;
 const PAGE_WIDTH: f32 = 240.0;
@@ -311,7 +349,7 @@ pub struct VisibilityPage {
   threshold: Signal<usize>,
   margin: Signal<i32>,
   /// The rows of the playground's list, and whether each was last told over the threshold.
-  rows: Vec<ElementRef>,
+  rows: Arc<[ElementRef]>,
   over: Signal<Vec<bool>>,
   /// The observers of the rows, and the threshold and the margin they were added with: a render with others
   /// drops them and adds new ones.
@@ -352,19 +390,23 @@ impl VisibilityPage {
   fn play(&self, ctx: &mut Ctx) -> Element {
     let (threshold, margin) = (self.threshold.get(), self.margin.get());
     self.watch(threshold, margin);
-    let over = self.over.get();
     let list = {
-      let rows = self.rows.clone();
-      let over = over.clone();
+      let rows = RowsProps {
+        rows: self.rows.clone(),
+        over: self.over.clone(),
+      };
       move || -> Element {
-        let column = Column::new().width(FILL).with_children(
-          rows
-            .iter()
-            .enumerate()
-            .map(|(index, at)| row(index, over[index]).ref_element(at.clone())),
-        );
-        list_frame(column, 230.0).id("visibility-list").into()
+        list_frame(Element::component::<Rows>(rows), 230.0)
+          .id("visibility-list")
+          .into()
       }
+    };
+    // How many rows are over the threshold is the line's to read: the page is not built again for it.
+    let counted = {
+      let over = self.over.clone();
+      self
+        .playground
+        .live(move || over.get().iter().filter(|over| **over).count().to_string())
     };
     // The window of its own shows the list with no refs: a ref is one element's.
     let plain = || -> Element {
@@ -436,10 +478,7 @@ impl VisibilityPage {
         shown: Shown::built(move |_| list()),
         fill: true,
         forceable: false,
-        facts: format!(
-          "{} of {ROWS} rows over the threshold",
-          over.iter().filter(|over| **over).count()
-        ),
+        facts: format!("{counted} of {ROWS} rows over the threshold"),
         event: "observe_visibility",
         code,
         tree,
@@ -463,8 +502,9 @@ impl Component for VisibilityPage {
       playground: Playground::new(ctx, 2),
       threshold: ctx.signal(0),
       margin: ctx.signal(0),
-      rows: (0..ROWS).map(|_| ElementRef::new()).collect(),
-      over: ctx.signal(vec![false; ROWS]),
+      rows: (0..ROWS).map(|_| ElementRef::new()).collect::<Vec<_>>().into(),
+      // Made with no component to render when it is written: the observers write it as the list is laid out.
+      over: Signal::new(vec![false; ROWS]),
       watching: Mutex::new(None),
     }
   }

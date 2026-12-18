@@ -5,7 +5,8 @@ use std::sync::{Arc, Mutex};
 use lurq::{
   app::{App, Tree, component::Component, ctx::Ctx, events::MouseButton, window::SafeAreaInsets},
   components::{
-    Column, NavigationItem, StackOutlet, TabBar, TabBarPlace, TabItem, TabOutlet, TabOutletProps, Tabs, Text,
+    Column, NavigationItem, Outlet, Router, StackOutlet, TabBar, TabBarPlace, TabItem, TabOutlet, TabOutletProps, Tabs,
+    Text,
   },
   node::Element,
   router::{RouterHandle, Routes},
@@ -458,4 +459,160 @@ fn a_floating_bar_stands_clear_of_the_windows_edges() {
   pointer_click(&mut tree, x, y, MouseButton::Left);
   run_pass(&mut tree);
   assert_eq!(tabs.active(), "t3");
+}
+
+/// Where a page keeps the router of the stack of screens in it, for the test to drive.
+#[derive(Clone)]
+struct InnerStack(Arc<Mutex<Option<RouterHandle>>>);
+
+impl PartialEq for InnerStack {
+  fn eq(&self, other: &Self) -> bool {
+    Arc::ptr_eq(&self.0, &other.0)
+  }
+}
+
+impl lurq::app::component::DevtoolsInspectable for InnerStack {
+  fn write_info(&self, _buffer: &mut Vec<lurq::app::component::ComponentInfo>) {}
+}
+
+/// A page of a tab with a stack of screens of its own in it, one of which hides a tab bar: a demo of a stack.
+struct StackedPage {
+  stack: RouterHandle,
+}
+
+impl Component for StackedPage {
+  type Props = InnerStack;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let stack = ctx.router(Routes::new().layout("/", StackOutlet::mount, |routes| {
+      routes
+        .route("/", |_| Text::new("demo's first").into())
+        .route("/whole", |ctx| {
+          ctx.navigation_item(NavigationItem::new("Whole").hides_tab_bar(true));
+          Text::new("demo's whole").into()
+        })
+    }));
+    stack.replace("/");
+    *ctx.props::<InnerStack>().0.lock().unwrap() = Some(stack.clone());
+    Self { stack }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    // What the tab's layout tells it, as a page reads what scrolls it.
+    let _ = ctx.use_context::<PageFrame>();
+    Column::new()
+      .child(Text::new("the page"))
+      .child(Router::mount(ctx, self.stack.clone()))
+  }
+}
+
+/// What a tab's layout says to its pages, given anew at each of its renders: what scrolls them.
+#[derive(Clone)]
+struct PageFrame;
+
+/// Tabs with no bar of their own, a page in the one tab, under a layout that tells its pages something.
+struct Pages {
+  tabs: Tabs,
+}
+
+impl Component for Pages {
+  type Props = InnerStack;
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let inner = ctx.props::<InnerStack>().clone();
+    let page = ctx.router(Routes::new().layout(
+      "/",
+      |ctx| {
+        ctx.provide(PageFrame);
+        Column::new().child(Outlet::mount(ctx)).into()
+      },
+      move |routes| {
+        let inner = inner.clone();
+        routes.route("/", move |ctx| ctx.mount::<StackedPage>(inner.clone()))
+      },
+    ));
+    page.replace("/");
+    let tabs = Tabs::new();
+    tabs.add("page", TabItem::new("Page"), page);
+    Self { tabs }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    TabOutlet::mount(ctx, TabOutletProps::new(self.tabs.clone()))
+  }
+}
+
+/// What made the tabs render, of the updates `drive` brings: each cause as the profiler names it.
+#[cfg(feature = "perf_profile")]
+fn tabs_rendered(tree: &mut Tree, drive: impl FnOnce(&mut Tree)) -> Vec<String> {
+  use lurq::app::profiler::{RecordingOptions, SampleData};
+  let handle = tree.profiling_handle();
+  let started = handle
+    .start_recording(RecordingOptions {
+      detailed: true,
+      ..Default::default()
+    })
+    .expect("a recording");
+  drive(tree);
+  let report = handle.end(started.id).expect("its report");
+  report
+    .samples
+    .iter()
+    .filter_map(|sample| match &sample.data {
+      SampleData::UiUpdate(update) => Some(update.causes.clone()),
+      _ => None,
+    })
+    .flatten()
+    .filter(|cause| cause.component.ends_with("TabOutlet"))
+    .map(|cause| format!("{:?} {:?}", cause.source.trigger, cause.source.value_type))
+    .collect()
+}
+
+#[cfg(feature = "perf_profile")]
+#[test]
+fn tabs_with_no_bar_are_not_rendered_for_a_stack_of_screens_in_their_page() {
+  // A stack of screens tells the tabs it is in how far it has their bar out of view. Tabs with no bar have none
+  // to move: they are not rendered for it, as the page opens nor as a screen that hides a bar comes in.
+  let inner = InnerStack(Arc::new(Mutex::new(None)));
+  let mut app = App::new();
+  let mut tree = Tree::new();
+  tree.resize(400, 800);
+  let opened = tabs_rendered(&mut tree, |tree| {
+    tree.mount_root::<Pages>(&mut app, inner.clone());
+    for _ in 0..3 {
+      run_pass(tree);
+    }
+  });
+  assert!(
+    opened.iter().all(|cause| cause.starts_with("Mount")),
+    "rendered as the page opened: {opened:?}"
+  );
+  let stack = inner.0.lock().unwrap().clone().expect("the page made its stack");
+  let pushed = tabs_rendered(&mut tree, |tree| {
+    stack.push("/whole");
+    for _ in 0..3 {
+      run_pass(tree);
+    }
+  });
+  assert!(shows(&mut tree, "demo's whole"));
+  assert!(pushed.is_empty(), "rendered for a screen that hides a bar: {pushed:?}");
+}
+
+#[cfg(feature = "perf_profile")]
+#[test]
+fn a_stack_whose_screen_shows_the_bar_does_not_render_the_tabs_for_it() {
+  // A tab that is a stack of screens, its first one with the bar: the bar does not move, and the tabs are rendered
+  // for the tab chosen, not for what the stack says of the bar.
+  let (mut tree, tabs) = setup(Bar::Bottom);
+  let chosen = tabs_rendered(&mut tree, |tree| {
+    tabs.select("stacked");
+    for _ in 0..3 {
+      run_pass(tree);
+    }
+  });
+  assert!(shows(&mut tree, "stack's first"));
+  assert!(
+    chosen.iter().all(|cause| !cause.contains("BarMove")),
+    "rendered for a bar that does not move: {chosen:?}"
+  );
 }
