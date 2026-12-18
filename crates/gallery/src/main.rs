@@ -21,6 +21,8 @@ mod icon;
 mod kit;
 #[cfg(test)]
 mod narrow;
+#[cfg(test)]
+mod opened;
 mod pages;
 mod playground;
 mod scene;
@@ -104,6 +106,9 @@ impl Component for Gallery {
     // is shown is: read here, so that this is built again when another tab is shown.
     let router = self.open.router();
     ctx.provide(router.navigator());
+    // A test opens a page as a press in the side bar does.
+    #[cfg(test)]
+    opened::rendered_with(router.navigator());
     #[cfg(feature = "mcp")]
     if let Some(handle) = MCP.get() {
       handle.set_navigator(router.navigator());

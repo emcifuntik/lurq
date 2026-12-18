@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Changed:
+
+- **A page of the gallery is built once when it is opened.** A page was built, laid out and built again in the pass that opened it: the size of the component on its playground's stage and the height of the playground's panel, measured as the page is laid out, were written to signals the page had made, and a write to a signal renders the component that made it. The line under the stage and the tabs under it are components of their own now and read what was measured; a page's layout tree has the size written where the tree is shown; and a page's sections start as wide as those of the page before it, as its playground's card did. Of the gallery's 198 pages, 193 were built more than once as they were opened, and 7 are, each for what its own demo tells it (`crates/gallery/src/opened.rs` keeps the count). On a first visit Data Grid opens in 85 ms where it took 113, Table in 46 where it took 51, and 81 pages take longer than a frame of 60 Hz where 130 did.
+
 Fixed:
 
 - **A window that lets the mouse through is drawn on Windows, shown again too** ([#410](https://github.com/ivanzaida/lurq/issues/410)). winit makes such a window layered (`WS_EX_LAYERED`), and nothing gave it its layer, so the system showed no new frame of it: nothing at all, or, hidden and shown again, the frame it had before it was hidden, for as long as it was up. lurq gives it its layer, all of it opaque, each time it is made to let the mouse through (`with_click_through`, `WindowOptions::click_through`, `WindowHandle::set_click_through`); an app no longer calls `SetLayeredWindowAttributes` itself.

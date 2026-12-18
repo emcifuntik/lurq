@@ -856,6 +856,41 @@ fn capitalized(name: &str) -> String {
     .unwrap_or_default()
 }
 
+/// The props of the line under the searched grid: what the grid last told of its matches.
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct MatchesLineProps {
+  found: Signal<SearchMatches>,
+}
+
+impl PartialEq for MatchesLineProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.found.id() == other.found.id()
+  }
+}
+
+/// What the searched grid last told of its matches, a component of its own: the grid tells them as soon as it is
+/// mounted, and that renders this line and not the page with every grid on it.
+struct MatchesLine;
+
+impl Component for MatchesLine {
+  type Props = MatchesLineProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let found = ctx.props::<MatchesLineProps>().found.get();
+    quiet(
+      &match found.current {
+        Some(current) => format!("on_matches_change: match {} of {}", current + 1, found.count),
+        None => "on_matches_change: no match".to_owned(),
+      },
+      12.0,
+    )
+  }
+}
+
 impl Component for DataGridPage {
   type Props = ();
 
@@ -906,7 +941,8 @@ impl Component for DataGridPage {
       filter_row: ctx.signal(false),
       filters: ctx.signal(TableFilters::new().with("status", ColumnFilter::one_of(["Passing", "Building"]))),
       query: ctx.signal("rs".to_owned()),
-      found: ctx.signal(SearchMatches::default()),
+      // Made with no component to render when it is written: the line under the searched grid reads it.
+      found: Signal::new(SearchMatches::default()),
       asked_sort: ctx.signal(Vec::new()),
       asked_filters: ctx.signal(TableFilters::new()),
       asked: ctx.signal(String::new()),
@@ -1301,7 +1337,6 @@ impl Component for DataGridPage {
     });
 
     // Searched: every match in the cells marked, F3 to the next, Ctrl+F the find bar over the grid.
-    let found = self.found.get();
     let told = self.found.clone();
     let search_grid = crate::kit::apart(|| {
       Column::new()
@@ -1324,12 +1359,11 @@ impl Component for DataGridPage {
             .key("searched")
             .mount(ctx),
         )
-        .child(quiet(
-          &match found.current {
-            Some(current) => format!("on_matches_change: match {} of {}", current + 1, found.count),
-            None => "on_matches_change: no match".to_owned(),
+        .child(ctx.mount_keyed::<MatchesLine>(
+          "searched-matches",
+          MatchesLineProps {
+            found: self.found.clone(),
           },
-          12.0,
         ))
     });
 
