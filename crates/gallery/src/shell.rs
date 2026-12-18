@@ -3,6 +3,7 @@
 
 use lurq::{
   app::{
+    component::Component,
     ctx::Ctx,
     events::{EdgePanEvent, KeyboardEvent, ScreenEdge},
     theme::{BorderSize, Breakpoint, Density, PaletteColor, RadiusSize, Theme, TypographyStyle},
@@ -64,8 +65,6 @@ impl Shell {
 
 /// The shell around the page of the tab that is shown.
 pub fn shell(ctx: &mut Ctx, state: &Shell, open: &OpenTabs) -> Element {
-  let router = open.router();
-  let current = page_at(&router.path().get()).path;
   let find = state.search_open.clone();
   let new_tab = open.clone();
   // On a phone on its side the side bar and the page keep clear of the notch. The bottom is left to the pages:
@@ -99,7 +98,10 @@ pub fn shell(ctx: &mut Ctx, state: &Shell, open: &OpenTabs) -> Element {
         .padding_left(safe.left)
         .padding_right(safe.right)
         .align_items(Alignment::Stretch)
-        .child(sidebar(ctx, state, open, current))
+        .child(ctx.mount::<Pages>(PagesProps {
+          state: state.clone(),
+          open: open.clone(),
+        }))
         .child(Column::new().flex(1.0).min_width(0.0).child(open.outlet(ctx))),
     )
     // Every key pressed in the window comes by here, whatever has the focus, after everything on the page has
@@ -475,6 +477,41 @@ fn density_name(density: Density) -> &'static str {
 /// The pages in the design system's groups, each group with how many it has, and the page the tab that is shown is
 /// at selected: a press goes there in that tab, the middle button or a press with Ctrl opens it in another. A row of it
 /// is 32 high at the default density, and follows the density.
+/// The props of the side bar: what the shell keeps, and the tabs whose page it marks.
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct PagesProps {
+  #[devtools_ignore]
+  state: Shell,
+  #[devtools_ignore]
+  open: OpenTabs,
+}
+
+impl PartialEq for PagesProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.state.collapsed.id() == other.state.collapsed.id()
+      && self.state.sidebar_open.id() == other.state.sidebar_open.id()
+      && self.open.is(&other.open)
+  }
+}
+
+/// The side bar with the pages, a component of its own: it reads where the tab that is shown is, to mark its page,
+/// so a page opened renders the side bar and the page, and not the header, the search and the window around them.
+struct Pages;
+
+impl Component for Pages {
+  type Props = PagesProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<PagesProps>().clone();
+    let current = page_at(&props.open.router().path().get()).path;
+    sidebar(ctx, &props.state, &props.open, current)
+  }
+}
+
 fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &str) -> Element {
   let groups = Group::ALL.into_iter().filter_map(|group| {
     let pages: Vec<_> = PAGES.iter().filter(|page| page.group == group).collect();

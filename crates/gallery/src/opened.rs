@@ -2,9 +2,12 @@
 //! sections are, the size of the component on its stage, how high the panel of its playground is) is read by
 //! what shows it, and the page with all that is on it is not built again for it.
 //!
+//! And the window around the page is not built for it: the side bar reads where the page is, to mark it, and the
+//! strip of the tabs to call its tab, each a component of its own.
+//!
 //! `OPENED_PAGES=/button,/table cargo test -p gallery opened -- --nocapture` opens those pages alone.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use lurq::{
   app::{App, Tree, events::MouseButton},
@@ -32,11 +35,14 @@ const BUILT_AGAIN: &[&str] = &[
 thread_local! {
   /// The navigator of the gallery last rendered on this thread: what a test opens a page with.
   static NAVIGATOR: RefCell<Option<Navigator>> = const { RefCell::new(None) };
+  /// How many times the gallery's root was rendered on this thread.
+  static WINDOWS_BUILT: Cell<usize> = const { Cell::new(0) };
 }
 
-/// The gallery rendered with `navigator`: kept for the tests of this thread.
+/// The gallery's root rendered with `navigator`: counted, and the navigator kept, for the tests of this thread.
 pub fn rendered_with(navigator: Navigator) {
   NAVIGATOR.with(|kept| *kept.borrow_mut() = Some(navigator));
+  WINDOWS_BUILT.with(|built| built.set(built.get() + 1));
 }
 
 /// The gallery on `route` in a desktop's window, laid out. The window is high enough for the whole of a
@@ -137,4 +143,37 @@ fn the_layout_tree_says_the_size_where_the_page_wrote_its_mark() {
     .expect("the tree's first line");
   assert!(root.contains(" px") && !root.contains("0 × 0 px"), "{root}");
   assert!(said.iter().all(|text| !text.contains('\u{e000}')), "a mark is shown");
+}
+
+#[test]
+fn a_page_opened_does_not_build_the_window_around_it() {
+  let (mut app, mut tree) = gallery("/button");
+  let before = WINDOWS_BUILT.with(Cell::get);
+  for route in ["/link", "/table", "/button"] {
+    open(&mut app, &mut tree, route);
+  }
+  assert_eq!(
+    WINDOWS_BUILT.with(Cell::get) - before,
+    0,
+    "the gallery's root was rendered"
+  );
+}
+
+#[test]
+fn the_strip_calls_its_tab_as_the_page_that_is_opened() {
+  let (mut app, mut tree) = gallery("/button");
+  // What the title bar says: the window's name and its tabs, the last of the tree.
+  let title_bar = |tree: &mut Tree| -> Vec<String> {
+    let said = said(tree);
+    let name = said
+      .iter()
+      .rposition(|text| text == "lurq gallery")
+      .expect("the window's name");
+    said[name..].to_vec()
+  };
+  assert!(title_bar(&mut tree).iter().any(|text| text == "Button"));
+  open(&mut app, &mut tree, "/link");
+  let now = title_bar(&mut tree);
+  assert!(now.iter().any(|text| text == "Link"), "{now:?}");
+  assert!(now.iter().all(|text| text != "Button"), "{now:?}");
 }

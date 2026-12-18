@@ -1086,6 +1086,37 @@ fn a_heading_s_handlers_are_given_the_press_and_each_is_called() {
 }
 
 #[test]
+fn rules_of_its_own_style_each_item_by_the_state_it_is_in() {
+  // A sidebar with rules of its own resolves them once for each case, and each item takes those of its own case:
+  // the selected one among the others, and those after it.
+  let mut stage = stage(|ctx| {
+    let rules = lurq::ui::Recipe::new()
+      .base(SidebarPart::Item, |s| s.background(PaletteColor::Muted))
+      .state(SidebarState::Selected, SidebarPart::Item, |s| {
+        s.background(PaletteColor::Primary)
+      })
+      .state(SidebarState::Disabled, SidebarPart::Item, |s| {
+        s.background(PaletteColor::Secondary)
+      });
+    layout(
+      ctx,
+      Sidebar::new().rules(&rules).items([
+        SidebarItem::new("One").id("one"),
+        SidebarItem::new("Two").id("two").selected(true),
+        SidebarItem::new("Three").id("three"),
+        SidebarItem::new("Four").id("four").disabled(true),
+        SidebarItem::new("Five").id("five"),
+      ]),
+    )
+  });
+  assert_eq!(stage.fill_color("one"), Some(light(PaletteColor::Muted)));
+  assert_eq!(stage.fill_color("two"), Some(light(PaletteColor::Primary)));
+  assert_eq!(stage.fill_color("three"), Some(light(PaletteColor::Muted)));
+  assert_eq!(stage.fill_color("four"), Some(light(PaletteColor::Secondary)));
+  assert_eq!(stage.fill_color("five"), Some(light(PaletteColor::Muted)));
+}
+
+#[test]
 fn a_heading_takes_rules_a_forced_state_and_a_variant_by_its_name() {
   let mut stage = stage(|_| {
     let rules = lurq::ui::Recipe::new().base(SidebarPart::HeadingTitle, |s| s.foreground(PaletteColor::Primary));

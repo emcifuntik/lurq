@@ -856,6 +856,7 @@ fn build_sidebar(
     host,
     navigator,
     marked: RefCell::new(None),
+    recipes: RefCell::new(Vec::new()),
   };
   let mut ctx = ctx;
   let groups: Vec<Element> = sidebar
@@ -926,7 +927,14 @@ struct Build<'a> {
   /// What the selected item is marked on: itself, or the closed group or item it is in. Its ref is what a move of
   /// the selection scrolls into view.
   marked: RefCell<Option<ElementRef>>,
+  /// The recipes this build has resolved, by the case each is for: a sidebar with rules of its own is resolved
+  /// for each case once, where the theme keeps nothing of it, and not for each of its items.
+  recipes: RefCell<Vec<(RecipeCase, ResolvedRecipe)>>,
 }
+
+/// The case a recipe of a build is resolved for: whether the sidebar is the rail, whether it is over the page, and
+/// the states of the part.
+type RecipeCase = (bool, bool, Vec<(SidebarState, bool)>);
 
 impl Build<'_> {
   /// The sidebar's recipe for a part of it in `states`, as the sidebar is now.
@@ -935,6 +943,23 @@ impl Build<'_> {
   }
 
   fn recipe_in(&self, collapsed: bool, overlay: bool, states: &[(SidebarState, bool)]) -> ResolvedRecipe {
+    if let Some((_, recipe)) = self
+      .recipes
+      .borrow()
+      .iter()
+      .find(|((rail, over, held), _)| *rail == collapsed && *over == overlay && held == states)
+    {
+      return recipe.clone();
+    }
+    let recipe = self.resolved_in(collapsed, overlay, states);
+    self
+      .recipes
+      .borrow_mut()
+      .push(((collapsed, overlay, states.to_vec()), recipe.clone()));
+    recipe
+  }
+
+  fn resolved_in(&self, collapsed: bool, overlay: bool, states: &[(SidebarState, bool)]) -> ResolvedRecipe {
     let mut case = Case {
       variant: None,
       size: None,
