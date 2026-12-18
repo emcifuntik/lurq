@@ -74,6 +74,12 @@ fn level(always_on_top: bool) -> WindowLevel {
 fn set_click_through(window: &Window, through: bool) {
   if let Err(error) = window.set_cursor_hittest(!through) {
     tracing::debug!(target: "lurq::window", %error, "the window cannot let the mouse through");
+    return;
+  }
+  // On Windows winit makes the window layered for it, and a layered window is drawn once it has its layer.
+  #[cfg(windows)]
+  if through {
+    super::window_styles::give_layer(window);
   }
 }
 
