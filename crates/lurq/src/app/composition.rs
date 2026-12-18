@@ -27,6 +27,11 @@ pub(crate) struct WindowComposition {
   visual: IDCompositionVisual,
 }
 
+// SAFETY: a renderer makes its window's composition with its surface, on the thread that draws, and uses and drops
+// it there: an engine goes to lurq's render thread when it is made, before it has a surface, and is not moved again.
+// DirectComposition's objects take calls from any thread of the process, one at a time.
+unsafe impl Send for WindowComposition {}
+
 impl WindowComposition {
   /// The composition of `hwnd`'s frames, with no content yet.
   pub(crate) fn new(hwnd: HWND) -> Result<Self> {

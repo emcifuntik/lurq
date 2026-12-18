@@ -437,7 +437,8 @@ The viewport takes input through the element's own handlers, as any element does
   ([Every Gesture](../styling-events/#every-gesture)).
 
 Handlers run on the UI thread. To have the extension react, they change state it reads: a `Signal`, an atomic
-or a lock shared with it, as the example's angle is.
+or a lock shared with it, as the example's angle is. On Windows the extension runs on another thread
+([Threads](#threads)).
 
 ## When lurq Draws
 
@@ -456,8 +457,10 @@ To have a new picture shown:
 
 ## Threads
 
-lurq calls the extension on the thread that draws the window, the UI thread with `WinitWindow`, inside the
-frame: what `prepare` does adds to the frame's time, and the extension does not need to be `Send`.
+lurq calls the extension on the thread that draws the window, inside the frame: what `prepare` does adds to the
+frame's time. On Windows that is lurq's render thread, not the UI thread ([The Render Thread](../render-thread/#your-own-gpu-code)),
+so an extension is `Send`, and what it shares with the UI goes through what can cross threads: a `Signal`, as the
+example's angle is, an `Arc` of a `Mutex` or of atomics, a channel. Elsewhere it is the UI thread.
 
 Rendering that takes long can run on a thread of its own. Clone the `SharedWgpuContext` in `initialize` and
 send it to that thread, render there into a texture other than the one the slot shows, and give its view with
@@ -490,8 +493,8 @@ told apart as on a desktop, and an error the app makes outside them ends the pro
 
 ## A Lost Device
 
-A device is lost when its card is reset (a driver that hung or was updated) or removed. lurq finds it and, on
-the UI thread, before its next frame:
+A device is lost when its card is reset (a driver that hung or was updated) or removed. lurq finds it and, before
+the window's next frame (on the thread that draws it; the new engines are made on the UI thread):
 
 1. calls `device_lost` on each extension that was initialized, once. `prepare` is not called again. Let go of
    everything made with the device: pipelines, buffers, textures. Tell any other part of the app that uses it

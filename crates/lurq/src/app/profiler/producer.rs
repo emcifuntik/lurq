@@ -191,6 +191,67 @@ impl Drop for PhaseGuard {
   }
 }
 
+impl ProfileContext {
+  /// This window's context for its render thread (`Tree::set_render_thread`), for the pass in progress: its
+  /// phases are published in a slot of their own, so they neither nest in the UI thread's nor end them.
+  pub(crate) fn for_render_thread(&self) -> Self {
+    Self {
+      handle: self.handle.clone(),
+      window: self.window.clone(),
+      phase: self.handle.render_slot(&self.window),
+      frame_id: self.frame_id,
+    }
+  }
+
+  /// Begins drawing, on the render thread, the frame of the pass this context was made for.
+  pub(crate) fn begin_render(&self) -> RenderScope {
+    let captured = self.handle.inner.active.load(Ordering::Acquire) && self.frame_id.is_some();
+    if let Some(slot) = &self.phase {
+      slot.begin_spans(captured, false);
+    }
+    RenderScope {
+      guard: self.phase(Phase::Render),
+      context: self.clone(),
+      captured,
+    }
+  }
+}
+
+/// A frame drawn on the render thread (`ProfileContext::begin_render`): its spans, rooted at `render`.
+pub(crate) struct RenderScope {
+  guard: PhaseGuard,
+  context: ProfileContext,
+  captured: bool,
+}
+
+impl RenderScope {
+  /// The frame is drawn (presented when `rendered`) with `profile`: its pass's sample gets them.
+  pub(crate) fn finish(self, rendered: bool, profile: Option<crate::app::profile_types::RenderProfile>) {
+    let presented = Instant::now();
+    let (spans, dropped_spans) = self
+      .context
+      .phase
+      .as_ref()
+      .and_then(|slot| slot.finish_spans(self.guard.entered, self.captured))
+      .unwrap_or_default();
+    let Self { guard, context, .. } = self;
+    drop(guard);
+    if let Some(frame_id) = context.frame_id {
+      context.handle.frame_drawn(
+        &context.window,
+        super::DrawnFrame {
+          frame_id,
+          rendered,
+          presented,
+          profile,
+          spans,
+          dropped_spans,
+        },
+      );
+    }
+  }
+}
+
 pub(crate) struct WindowProfiler {
   pub(crate) context: ProfileContext,
   root: bool,
@@ -210,6 +271,8 @@ pub(crate) struct WindowProfiler {
   wants_next_frame: bool,
   /// When this pass's present returned (`presented`).
   presented_at: Option<Instant>,
+  /// This pass handed its frame to the render thread (`render_deferred`): its sample waits for the frame.
+  render_deferred: bool,
   /// When the pass's own work ended, before the runtime gathered its counters
   /// (`end_pass_work`); the pass total stops here.
   work_ended: Option<Instant>,
@@ -252,6 +315,7 @@ impl WindowProfiler {
       continuing_from: None,
       wants_next_frame: false,
       presented_at: None,
+      render_deferred: false,
       work_ended: None,
       refresh: None,
       presents: PresentTracker::default(),
@@ -310,6 +374,12 @@ impl WindowProfiler {
   /// The pass's present returned at `at`.
   pub(crate) fn presented(&mut self, at: Instant) {
     self.presented_at = Some(at);
+  }
+
+  /// The pass handed its frame to the window's render thread, which presents it later: the pass's sample is
+  /// recorded once it does (`ProfilingHandle::defer_pass`).
+  pub(crate) fn render_deferred(&mut self) {
+    self.render_deferred = true;
   }
 
   /// The pass ended wanting the next frame at once (an animation, a
@@ -497,10 +567,13 @@ impl WindowProfiler {
     let presented_at = self.presented_at.take();
     let work_ended = self.work_ended.take();
     let frame_id = self.context.frame_id.take();
+    let deferred = std::mem::take(&mut self.render_deferred) && report.rendered && report.required;
     let presented = report
       .rendered
       .then(|| (frame_id.unwrap(), presented_at.unwrap_or_else(Instant::now)));
-    let present = presented.map(|(_, at)| {
+    // A frame the render thread presents is timed when it does, with what wanted it.
+    let deferred_wanted = deferred.then(|| self.wanted.take()).flatten();
+    let present = presented.filter(|_| !deferred).map(|(_, at)| {
       // First wanted when the frame before ended wanting it, or when the
       // first input that asked for it came.
       let wanted = self.continuing_from.into_iter().chain(self.wanted).min();
@@ -515,52 +588,74 @@ impl WindowProfiler {
         missed_vsyncs,
       }
     });
-    self.wants_next_frame = false;
+    let wants_next_frame = std::mem::take(&mut self.wants_next_frame);
+    if deferred {
+      self.continuing_from = None;
+    }
     if report.required {
-      self.context.handle.record(
-        &self.context.window,
-        start,
-        SampleData::Pass(PassSample {
-          frame_id: presented.map(|(frame_id, _)| frame_id),
-          rendered: report.rendered,
-          cached_render_list: report.used_cached_render_list,
-          total: work_ended.map_or_else(|| start.elapsed(), |ended| ended.saturating_duration_since(start)),
-          layout_update: self.layout,
-          layout_compute: self.layout_compute,
-          component_after_layout: self.component_after_layout,
-          layout_recalculated: report.layout_recalculated,
-          canvas_recording: self.canvas_recording,
-          canvas_preparation: self.canvas_preparation,
-          canvas_text: {
-            #[cfg(all(feature = "canvas", feature = "perf_profile"))]
-            {
-              super::canvas_text::snapshot()
-            }
-            #[cfg(not(all(feature = "canvas", feature = "perf_profile")))]
-            {
-              None
-            }
+      let sample = PassSample {
+        frame_id: presented.map(|(frame_id, _)| frame_id),
+        rendered: report.rendered,
+        cached_render_list: report.used_cached_render_list,
+        total: work_ended.map_or_else(|| start.elapsed(), |ended| ended.saturating_duration_since(start)),
+        layout_update: self.layout,
+        layout_compute: self.layout_compute,
+        component_after_layout: self.component_after_layout,
+        layout_recalculated: report.layout_recalculated,
+        canvas_recording: self.canvas_recording,
+        canvas_preparation: self.canvas_preparation,
+        canvas_text: {
+          #[cfg(all(feature = "canvas", feature = "perf_profile"))]
+          {
+            super::canvas_text::snapshot()
+          }
+          #[cfg(not(all(feature = "canvas", feature = "perf_profile")))]
+          {
+            None
+          }
+        },
+        backend,
+        frame: frame.cloned(),
+        spans,
+        render_spans: Vec::new(),
+        dropped_spans,
+        reasons: report.reasons,
+        present,
+        counters: self.counters,
+        // A frame that was not rendered copied nothing.
+        screenshot: self.screenshot && report.rendered,
+        gpu: None,
+        component_layouts,
+      };
+      match presented.filter(|_| deferred) {
+        Some((frame_id, _)) => self.context.handle.defer_pass(
+          &self.context.window,
+          super::DeferredPass {
+            frame_id,
+            started: start,
+            sample,
+            wanted: deferred_wanted,
+            refresh: self.refresh,
+            wants_next_frame,
+            // Told by the collector as it takes the pass.
+            inputs_before: 0,
           },
-          backend,
-          frame: frame.cloned(),
-          spans,
-          dropped_spans,
-          reasons: report.reasons,
-          present,
-          counters: self.counters,
-          // A frame that was not rendered copied nothing.
-          screenshot: self.screenshot && report.rendered,
-          gpu: None,
-          component_layouts,
-        }),
-      );
+        ),
+        None => self
+          .context
+          .handle
+          .record(&self.context.window, start, SampleData::Pass(sample)),
+      }
     }
     self.counters = None;
     self.screenshot = false;
     // The inputs since the last present are presented by this frame; a pass
     // that had nothing to do ends them presented by none, and the run of
     // frames with them. A required pass that could not render keeps them.
-    if presented.is_some() || !report.required {
+    // A frame the render thread presents presents them when it does.
+    if deferred {
+      self.wanted = None;
+    } else if presented.is_some() || !report.required {
       #[cfg(feature = "perf_profile")]
       self.context.handle.inputs_presented(&self.context.window, presented);
       self.wanted = None;

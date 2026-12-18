@@ -103,10 +103,24 @@ pub struct WinitWindow {
   traits: WindowTraits,
   start_without_focus: bool,
   corner_radius: Option<WindowCornerRadius>,
+  render_thread: bool,
   on_tick: Option<TickFn>,
   on_paint: Option<PaintFn>,
   on_position_changed: Option<PositionChangedFn>,
   on_size_changed: Option<SizeChangedFn>,
+}
+
+/// The windows draw on lurq's render thread on Windows (`Tree::set_render_thread`), unless the app said otherwise
+/// ([`WinitWindow::with_render_thread`]) or `LURQ_RENDER_THREAD` is `0`. Elsewhere they draw on the UI thread: macOS
+/// and iOS ask for their views on the main thread when a surface is made of them, which the render thread does not
+/// do yet.
+fn draw_on_render_thread(tree: &mut Tree, wanted: bool) {
+  #[cfg(target_os = "windows")]
+  if wanted && std::env::var_os("LURQ_RENDER_THREAD").is_none_or(|value| value != "0") {
+    tree.set_render_thread(true);
+  }
+  #[cfg(not(target_os = "windows"))]
+  let _ = (tree, wanted);
 }
 
 impl WinitWindow {
@@ -118,11 +132,21 @@ impl WinitWindow {
       traits: WindowTraits::default(),
       start_without_focus: false,
       corner_radius: None,
+      render_thread: true,
       on_tick: None,
       on_paint: None,
       on_position_changed: None,
       on_size_changed: None,
     }
+  }
+
+  /// Whether the windows draw on lurq's render thread, on by default where there is one (Windows): the UI thread
+  /// lays a frame out and hands it over, and the render thread encodes, submits and presents it while the UI thread
+  /// goes on to the next input. `false` keeps them on the UI thread, for an app whose own render engine or frame
+  /// extension must stay there. `LURQ_RENDER_THREAD=0` turns it off as well, for a build that did not.
+  pub fn with_render_thread(mut self, on: bool) -> Self {
+    self.render_thread = on;
+    self
   }
 
   pub fn with_title(mut self, title: &str) -> Self {
@@ -343,8 +367,9 @@ impl WinitWindow {
       self.tree.window().set_safe_area(device.safe_area);
       tracing::info!(target: "lurq::emulate", "emulating a {} of {}x{}", device.name, device.size.0, device.size.1);
     }
-    let tree = self.tree;
+    let mut tree = self.tree;
     tree.window().attach_shell(waker.clone());
+    draw_on_render_thread(&mut tree, self.render_thread);
     #[cfg(feature = "mcp")]
     tree.set_mcp_waker(waker.clone());
     // A paste's text comes from the browser a turn later; see `clipboard::web`.
@@ -792,6 +817,9 @@ impl ManagedWindow {
           if self.close_exits {
             event_loop.exit();
           } else {
+            // The render thread lets go of the window's surface before the window goes: a frame it still draws
+            // would present to a window that is no more.
+            self.tree.release_window_surface();
             self.window = None;
             self.tree.window().set_parent(None);
             self.frames.settle();
@@ -930,7 +958,8 @@ impl ManagedWindow {
   }
 
   fn check_redraw(&mut self) {
-    if self.tree.needs_redraw() {
+    // A window whose render thread is not ready yet is asked for its frame when it is: see `present_now`.
+    if self.tree.needs_redraw() && self.tree.ready_for_frame() {
       self.request_redraw();
     }
     if let Some(window) = &self.window {
@@ -952,6 +981,12 @@ impl ManagedWindow {
   }
 
   fn present_now(&mut self, app: &mut App, request_followup_redraw: bool) -> bool {
+    self.present(app, request_followup_redraw, true)
+  }
+
+  /// Runs a pass and presents its frame. `may_put_off`: the pass waits until the window's render thread is ready
+  /// for the frame (see below); an input of an MCP call has a pass of its own at once.
+  fn present(&mut self, app: &mut App, request_followup_redraw: bool, may_put_off: bool) -> bool {
     if let Some(w) = &self.window {
       let started_at = Instant::now();
       let setup_started_at = Instant::now();
@@ -995,6 +1030,13 @@ impl ManagedWindow {
         if let Some(status_bar_tap) = &mut self.status_bar_tap {
           status_bar_tap.set_height(f64::from(safe_area.top));
         }
+      }
+      // The render thread still draws the frame before, or waits for the display to take the next: the pass is
+      // put off until it can be shown at once, and the inputs that come meanwhile go into it. The render thread
+      // wakes the loop then, which asks for the frame again.
+      if may_put_off && !self.tree.ready_for_frame() {
+        self.frames.settle();
+        return false;
       }
       self.frames.settle();
       #[cfg(feature = "perf_profile")]
@@ -1855,7 +1897,8 @@ impl ManagedSecondaryWindow {
   }
 
   fn check_redraw(&mut self, tree: &Tree) {
-    if tree.needs_redraw() {
+    // See the main window's `check_redraw`.
+    if tree.needs_redraw() && tree.ready_for_frame() {
       self.request_redraw();
     }
     if let Some(window) = &self.window {
@@ -1872,6 +1915,11 @@ impl ManagedSecondaryWindow {
   }
 
   fn present_now(&mut self, app: &mut App, tree: &mut Tree) -> bool {
+    self.present(app, tree, true)
+  }
+
+  /// See the main window's `present`.
+  fn present(&mut self, app: &mut App, tree: &mut Tree, may_put_off: bool) -> bool {
     if let Some(w) = &self.window {
       let size = surface_size(w);
       tree.set_scale_factor(w.scale_factor() as f32);
@@ -1889,6 +1937,11 @@ impl ManagedSecondaryWindow {
           left,
           keyboard: 0.0,
         });
+      }
+      // See the main window's `present_now`.
+      if may_put_off && !tree.ready_for_frame() {
+        self.frames.settle();
+        return false;
       }
       self.frames.settle();
       let started = Instant::now();
@@ -2398,7 +2451,7 @@ impl WinitHandler {
   fn present_mcp_input(&mut self, event_loop: &ActiveEventLoop) {
     if self.main.tree.take_mcp_input_present()
       && self.main.tree.needs_redraw()
-      && self.main.present_now(&mut self.app, false)
+      && self.main.present(&mut self.app, false, false)
     {
       self.main.apply_window_commands(event_loop);
     }
@@ -2409,7 +2462,7 @@ impl WinitHandler {
       };
       let tree = secondary.tree_mut();
       if tree.take_mcp_input_present() && tree.needs_redraw() {
-        self.secondaries[position].present_now(&mut self.app, tree);
+        self.secondaries[position].present(&mut self.app, tree, false);
       }
     }
   }
@@ -2823,11 +2876,12 @@ impl ApplicationHandler for WinitHandler {
         .main
         .tree
         .secondary_window(secondary_window.index())
-        .is_some_and(|secondary| secondary.tree().has_continuous_redraw_video())
+        .is_some_and(|secondary| secondary.tree().has_continuous_redraw_video() && secondary.tree().ready_for_frame())
     });
     // A video's frames wake the loop as they come: it waits for them, and turns again at once only for a frame or
-    // a redraw that is still to be presented.
-    let main_has_continuous_video = self.main.video_to_present(now);
+    // a redraw that is still to be presented, and that the window's render thread is ready for (it wakes the loop
+    // when it is).
+    let main_has_continuous_video = self.main.video_to_present(now) && self.main.tree.ready_for_frame();
     let has_continuous_video = main_has_continuous_video || secondary_has_continuous_video;
     let redraw_pending =
       self.main.frames.pending() || self.secondaries.iter().any(|secondary| secondary.frames.pending());

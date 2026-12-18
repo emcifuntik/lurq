@@ -199,6 +199,19 @@ fn not_the_frames(held: &[u8], frame: &[u8], width: usize, height: usize) -> usi
 }
 
 #[test]
+fn a_checkout_with_crlf_line_ends_makes_the_same_three_plane_shader() {
+  // Git's core.autocrlf on Windows checks the shaders out with CRLF: the shader made of them is the LF one's.
+  let lf = concat!(
+    include_str!("shaders/image_nv12.wgsl"),
+    include_str!("shaders/yuv.wgsl")
+  )
+  .replace("\r\n", "\n");
+  let crlf = lf.replace('\n', "\r\n");
+  assert_eq!(super::i420_from_nv12(&crlf), super::i420_from_nv12(&lf));
+  assert_eq!(super::i420_from_nv12(&lf), super::i420_shader_source());
+}
+
+#[test]
 fn the_three_planes_of_a_picture_are_sent_to_the_card_as_they_are_and_its_shader_is_made() {
   let Some((device, queue)) = device() else {
     eprintln!("skipped: no device");
