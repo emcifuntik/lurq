@@ -173,9 +173,14 @@ impl SizingPage {
       }
     });
     let boxed = self.boxed.clone();
+    // The box's size is the line's and the tree's to read, where it is shown: the page is not built again for it.
+    let box_size = || {
+      let size = self.boxed_size.clone();
+      self.playground.live(move || size.get())
+    };
     let tree = vec![
       format!("well   {}   padding 16", self.playground.measured()),
-      format!("└─ box   {}   padding {}", self.boxed_size.get(), sized.padding),
+      format!("└─ box   {}   padding {}", box_size(), sized.padding),
       "   └─ content".to_owned(),
     ];
 
@@ -245,7 +250,7 @@ impl SizingPage {
         shown: Shown::built(move |_| sized.build(Some(boxed))),
         fill: true,
         forceable: false,
-        facts: format!("box {} px", self.boxed_size.get()),
+        facts: format!("box {} px", box_size()),
         event: "",
         code: sized.code(),
         tree,
@@ -391,7 +396,8 @@ impl Component for SizingPage {
       max_height: ctx.signal(0),
       padding: ctx.signal(16),
       boxed: ElementRef::new(),
-      boxed_size: ctx.signal(String::new()),
+      // Made with no component to render when it is written: the box is measured as it is laid out.
+      boxed_size: Signal::new(String::new()),
     }
   }
 

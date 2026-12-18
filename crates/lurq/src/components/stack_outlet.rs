@@ -1762,8 +1762,10 @@ impl Component for StackOutlet {
     if std::mem::take(&mut shown.begin_due) {
       self.begin.restart();
     }
+    // Told only where it is out of view by another share: a move of the same share, a curve or a pace of a bar
+    // that does not move, is nothing to the tabs, and renders nothing of them.
     if let Some(link) = &shown.tab_link
-      && link.0.get_untracked() != shown.tab_bar
+      && link.0.get_untracked().hidden != shown.tab_bar.hidden
     {
       link.0.set(shown.tab_bar);
     }

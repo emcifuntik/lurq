@@ -860,7 +860,9 @@ impl Component for TabOutlet {
         },
         entry.active,
       );
-      if entry.active {
+      // How far the tab's screens have the bar out of view, and whether its list went down, are the bar's: with no
+      // bar they are not read, and a screen that says so renders nothing of the tabs.
+      if entry.active && props.bar.is_some() {
         moved = entry.bar_move.get();
         scrolled = entry.scrolled.get();
       }

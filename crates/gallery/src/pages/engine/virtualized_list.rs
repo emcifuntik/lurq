@@ -220,7 +220,15 @@ impl VirtualizedListPage {
         .playground
         .window_shows(move |ctx| listed.build(ctx, items.clone(), Arc::new(|_| {})));
     }
-    let (now, ever) = (self.built.now.get(), self.built.ever.get());
+    // How many rows are built is the line's and the tree's to read, where it is shown: the rows count themselves as
+    // they are mounted, and the page is not built again for it.
+    let (now, ever) = {
+      let (now, ever) = (self.built.now.clone(), self.built.ever.clone());
+      (
+        self.playground.live(move || now.get().to_string()),
+        self.playground.live(move || ever.get().to_string()),
+      )
+    };
     let tree = vec![
       format!("virtualized list   {}", self.playground.measured()),
       "└─ scroll vertical".to_owned(),
@@ -369,8 +377,9 @@ impl Component for VirtualizedListPage {
 
   fn create(ctx: &mut Ctx) -> Self {
     let built = Built {
-      now: ctx.signal(0),
-      ever: ctx.signal(0),
+      // Made with no component to render when they are written: the rows count themselves as they are mounted.
+      now: Signal::new(0),
+      ever: Signal::new(0),
     };
     // Provided from here for the page's life: the rows of the playground's list count themselves into it.
     ctx.provide(built.clone());

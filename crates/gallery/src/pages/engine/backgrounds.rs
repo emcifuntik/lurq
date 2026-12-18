@@ -124,6 +124,55 @@ pub(super) fn resource(file: &str) -> Option<String> {
   Some(folder.join(file).to_string_lossy().into_owned())
 }
 
+thread_local! {
+  /// Whether the pictures are decoded, said to what shows them: the page's signal, which a page made on this thread
+  /// gives here, so that the functions that build what shows a picture need not be given it.
+  static READY: std::cell::RefCell<Option<Signal<bool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The props of what shows the decoded pictures: what builds it, and whether they are decoded.
+#[derive(Clone, lurq::DevtoolsInspectable)]
+struct DecodedProps {
+  ready: Signal<bool>,
+  #[devtools_ignore]
+  build: Arc<dyn Fn() -> Element + Send + Sync>,
+}
+
+impl PartialEq for DecodedProps {
+  fn eq(&self, other: &Self) -> bool {
+    self.ready.id() == other.ready.id() && Arc::ptr_eq(&self.build, &other.build)
+  }
+}
+
+/// What shows decoded pictures, a component of its own: the pictures are decoded off the window's thread while the
+/// page opens, and that renders what shows them and not the page.
+struct Decoded;
+
+impl Component for Decoded {
+  type Props = DecodedProps;
+
+  fn create(_ctx: &mut Ctx) -> Self {
+    Self
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    let props = ctx.props::<DecodedProps>();
+    let _ = props.ready.get();
+    (props.build)()
+  }
+}
+
+/// What `build` makes, built again when the pictures are decoded.
+fn decoded(build: impl Fn() -> Element + Send + Sync + 'static) -> Element {
+  match READY.with(|ready| ready.borrow().clone()) {
+    Some(ready) => Element::component::<Decoded>(DecodedProps {
+      ready,
+      build: Arc::new(build),
+    }),
+    None => build(),
+  }
+}
+
 /// What stands where a picture will be while it is decoded.
 fn waiting(width: impl Into<Length>, height: impl Into<Length>) -> Element {
   Skeleton::block(width, height).into()
@@ -217,7 +266,7 @@ fn backgrounds() -> Column {
           .width(160.0)
           .max_width(FILL)
           .spacing(6.0)
-          .child(backdrop(index, fit, 132.0))
+          .child(decoded(move || backdrop(index, fit, 132.0)))
           .child(quiet(asset.file, 11.0))
       })))
   };
@@ -231,7 +280,7 @@ fn backgrounds() -> Column {
 /// The two pictures that move, as the backgrounds of boxes with a label in their middle.
 fn moving_backgrounds() -> lurq::components::Row {
   samples().with_children(MOVING.into_iter().map(|index| {
-    let shown: Element = match pixels(index) {
+    let shown: Element = decoded(move || match pixels(index) {
       Some(pixels) => Stack::new()
         .size(FILL, 220.0)
         .stack_align(StackAlignment::Center)
@@ -248,7 +297,7 @@ fn moving_backgrounds() -> lurq::components::Row {
         )
         .into(),
       None => waiting(Length::Fill, 220.0),
-    };
+    });
     Column::new()
       .width(260.0)
       .max_width(FILL)
@@ -357,14 +406,21 @@ impl BackgroundsPage {
       asset.label
     ));
 
-    let facts = match pixels(picture) {
-      Some(pixels) => format!(
-        "{} × {} px, {}",
-        pixels.width(),
-        pixels.height(),
-        if pixels.is_animated() { "animated" } else { "still" }
-      ),
-      None => "decoding".to_owned(),
+    // What is said of the picture is the line's to read: it is known once the pictures are decoded.
+    let facts = {
+      let ready = self.ready.clone();
+      self.playground.live(move || {
+        let _ = ready.get();
+        match pixels(picture) {
+          Some(pixels) => format!(
+            "{} × {} px, {}",
+            pixels.width(),
+            pixels.height(),
+            if pixels.is_animated() { "animated" } else { "still" }
+          ),
+          None => "decoding".to_owned(),
+        }
+      })
     };
     let tree = vec![
       format!("stack   {}   background image", self.playground.measured()),
@@ -430,7 +486,7 @@ impl BackgroundsPage {
       Spec {
         title: "Background",
         make: Arc::new(build),
-        shown: Shown::built(move |_| build()),
+        shown: Shown::built(move |_| decoded(build)),
         fill: size == 3,
         forceable: false,
         facts,
@@ -452,7 +508,8 @@ impl Component for BackgroundsPage {
   type Props = ();
 
   fn create(ctx: &mut Ctx) -> Self {
-    let ready = ctx.signal(DECODED.get().is_some());
+    // Made with no component to render when it is written: what shows the pictures reads it.
+    let ready = Signal::new(DECODED.get().is_some());
     load(&ready);
     Self {
       frame: Frame::new(ctx),
@@ -467,8 +524,8 @@ impl Component for BackgroundsPage {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    // Read so that the page is drawn again when the pictures are decoded.
-    let _ = self.ready.get();
+    // What shows the pictures is drawn again when they are decoded, and not the page: it is told by the signal.
+    READY.with(|ready| *ready.borrow_mut() = Some(self.ready.clone()));
     let rows = [
       (
         "background_image",
