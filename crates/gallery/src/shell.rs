@@ -494,25 +494,41 @@ impl PartialEq for PagesProps {
   }
 }
 
-/// The side bar with the pages, a component of its own: it reads where the tab that is shown is, to mark its page,
-/// so a page opened renders the side bar and the page, and not the header, the search and the window around them.
-struct Pages;
+/// The side bar with the pages, a component of its own. It keeps the page of the tab that is shown in a signal the
+/// side bar's selection is, so a page opened renders its item and the item of the page before, and the page: not
+/// the side bar, nor the header, the search and the window around them.
+struct Pages {
+  /// The path of the page the tab that is shown is at.
+  current: Signal<String>,
+}
 
 impl Component for Pages {
   type Props = PagesProps;
 
-  fn create(_ctx: &mut Ctx) -> Self {
-    Self
+  fn create(ctx: &mut Ctx) -> Self {
+    let open = ctx.props::<PagesProps>().open.clone();
+    // Not the component's own signal: it is written where the app goes, and only the side bar's items read it.
+    let current = Signal::new(String::new());
+    let follows = current.clone();
+    // Run again when the tab that is shown goes to another page, and when another tab is shown.
+    ctx.on_effect(move || {
+      let page = page_at(&open.router().path().get()).path;
+      if follows.get_untracked() != page {
+        follows.set(page.to_owned());
+      }
+    });
+    Self { current }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let props = ctx.props::<PagesProps>().clone();
-    let current = page_at(&props.open.router().path().get()).path;
-    sidebar(ctx, &props.state, &props.open, current)
+    sidebar(ctx, &props.state, &props.open, &self.current)
   }
 }
 
-fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &str) -> Element {
+fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &Signal<String>) -> Element {
+  #[cfg(test)]
+  crate::opened::side_bar_built();
   let groups = Group::ALL.into_iter().filter_map(|group| {
     let pages: Vec<_> = PAGES.iter().filter(|page| page.group == group).collect();
     if pages.is_empty() {
@@ -523,7 +539,6 @@ fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &str) -> Elem
       let mut item = SidebarItem::new(page.name)
         .key(page.path)
         .href(page.path)
-        .selected(page.path == current)
         // The middle button, or a press with Ctrl: in a tab of its own.
         .on_open_aside(move |_| aside.open(path));
       if let Some(name) = page.icon {
@@ -580,6 +595,8 @@ fn sidebar(ctx: &mut Ctx, state: &Shell, open: &OpenTabs, current: &str) -> Elem
     );
   Sidebar::new()
     .label("Pages")
+    // The page that is open, by its path, which is its item's key.
+    .selected(current.clone())
     .rules(&look)
     .groups(groups)
     .collapsed(state.collapsed.get())

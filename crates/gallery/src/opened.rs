@@ -2,8 +2,9 @@
 //! sections are, the size of the component on its stage, how high the panel of its playground is) is read by
 //! what shows it, and the page with all that is on it is not built again for it.
 //!
-//! And the window around the page is not built for it: the side bar reads where the page is, to mark it, and the
-//! strip of the tabs to call its tab, each a component of its own.
+//! And the window around the page is not built for it, nor the side bar: the page that is open is a signal the
+//! side bar's selection is, which renders the item of the page and the item of the page before, and the strip of
+//! the tabs reads where its tabs are, a component of its own.
 //!
 //! `OPENED_PAGES=/button,/table cargo test -p gallery opened -- --nocapture` opens those pages alone.
 
@@ -37,6 +38,13 @@ thread_local! {
   static NAVIGATOR: RefCell<Option<Navigator>> = const { RefCell::new(None) };
   /// How many times the gallery's root was rendered on this thread.
   static WINDOWS_BUILT: Cell<usize> = const { Cell::new(0) };
+  /// How many times the side bar with its items was built on this thread.
+  static SIDE_BARS_BUILT: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The side bar was built, with an item for each page: counted for the tests of this thread.
+pub fn side_bar_built() {
+  SIDE_BARS_BUILT.with(|built| built.set(built.get() + 1));
 }
 
 /// The gallery's root rendered with `navigator`: counted, and the navigator kept, for the tests of this thread.
@@ -156,6 +164,20 @@ fn a_page_opened_does_not_build_the_window_around_it() {
     WINDOWS_BUILT.with(Cell::get) - before,
     0,
     "the gallery's root was rendered"
+  );
+}
+
+#[test]
+fn a_page_opened_does_not_build_the_side_bar() {
+  let (mut app, mut tree) = gallery("/button");
+  let before = SIDE_BARS_BUILT.with(Cell::get);
+  for route in ["/link", "/table", "/button"] {
+    open(&mut app, &mut tree, route);
+  }
+  assert_eq!(
+    SIDE_BARS_BUILT.with(Cell::get) - before,
+    0,
+    "the side bar was built again"
   );
 }
 
