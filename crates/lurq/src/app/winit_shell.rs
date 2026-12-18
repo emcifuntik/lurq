@@ -83,6 +83,9 @@ const WINIT_BREAKDOWN_THRESHOLD: Duration = Duration::from_millis(45);
 /// drags and hover restyles; vsync usually paces harder — this guards the
 /// vsync-off case).
 const INTERACTION_PRESENT_INTERVAL: Duration = Duration::from_millis(7);
+/// The most passes a window is drawn in, hidden, before it is first shown: one, and one more each time what the
+/// pass asked of the window (a `resize` from what its root measured) made it another size.
+const PASSES_BEFORE_SHOWN: usize = 3;
 /// The pixels a wheel scrolls for one line, which is what winit tells a notch as on a desktop.
 const WHEEL_LINE: f32 = 40.0;
 
@@ -744,8 +747,23 @@ impl ManagedWindow {
     macos_controls::draw_lights_in_screenshots(&window, &mut self.tree);
     self.window = Some(window);
     self.sync_window_state();
-    let presented = show_after_first_present && self.present_now(app, true);
+    // What the root asked of its window as it was made (`move_to`, `resize` in its `create`) is done before the
+    // window is seen; see `ManagedSecondaryWindow::create_window`.
+    self.apply_window_commands(event_loop);
+    self.sync_window_state();
+    let mut presented = false;
     if show_after_first_present {
+      for _ in 0..PASSES_BEFORE_SHOWN {
+        let size = self.window.as_ref().map(surface_size);
+        presented = self.present_now(app, true);
+        self.apply_window_commands(event_loop);
+        self.sync_window_state();
+        if self.window.as_ref().map(surface_size) == size {
+          break;
+        }
+        // Made another size by what the pass asked: the frame is drawn again, at that size.
+        presented = false;
+      }
       if let Some(window) = &self.window {
         window.set_visible(true);
       }
@@ -1694,8 +1712,29 @@ impl ManagedSecondaryWindow {
       ios::join_other_scene(view);
     }
     self.sync_window_state(tree);
-    let presented = show_after_first_present && self.present_now(app, tree);
-    if show_after_first_present && let Some(window) = &self.window {
+    // What the tree asks of its window before it is seen is done before it is seen: what its root asked as it was
+    // made (`move_to`, `resize` in its `create`), and what its first passes ask (a root that measures its content,
+    // then fits the window to it and places it). The window is never seen where the system puts a new one, nor at
+    // the size it was opened with (#408).
+    let mut closed = self.apply_window_commands(tree);
+    let mut presented = false;
+    if show_after_first_present && !closed {
+      for _ in 0..PASSES_BEFORE_SHOWN {
+        let size = self.window.as_ref().map(surface_size);
+        presented = self.present_now(app, tree);
+        closed |= self.apply_window_commands(tree);
+        if closed || self.window.as_ref().map(surface_size) == size {
+          break;
+        }
+        // Made another size by what the pass asked: the frame is drawn again, at that size.
+        presented = false;
+      }
+    }
+    // A window closed before it was seen is never shown.
+    if show_after_first_present
+      && !closed
+      && let Some(window) = &self.window
+    {
       window.set_visible(true);
     }
     if !presented {
@@ -2803,6 +2842,8 @@ impl ApplicationHandler for WinitHandler {
         let secondary_window = &mut self.secondaries[position];
         secondary_window.tick(secondary.tree_mut());
         closed = secondary_window.apply_window_commands(secondary.tree_mut());
+        // Or it was closed before it was shown, as it was made (`create_window`).
+        closed |= secondary_window.close_requested();
         // The person closed the window's scene, or its display was unplugged.
         #[cfg(target_os = "ios")]
         {
@@ -2894,7 +2935,14 @@ impl ApplicationHandler for WinitHandler {
       },
       now,
     );
-    event_loop.set_control_flow(wait.control_flow());
+    // A loop told to exit in this turn (the main window's `close()`, from its commands above) does not wait: winit
+    // on Windows waits for the next message after `about_to_wait` before it looks whether it is to exit, and with
+    // nothing more to come it would wait for ever, the app's windows still on the screen.
+    event_loop.set_control_flow(if event_loop.exiting() {
+      winit::event_loop::ControlFlow::Poll
+    } else {
+      wait.control_flow()
+    });
     let control_flow = wait.name();
     self.loop_cadence.record(
       now,
@@ -3566,6 +3614,167 @@ mod native_window_tests {
     assert_ne!(icon_handle(&window, ICON_BIG), 0);
 
     runtime_title_reaches_the_os_window(window);
+
+    first_seen_where_its_root_put_it(event_loop);
+  }
+
+  /// Where a window was, and how large its client area, as the system first showed it.
+  #[derive(Clone, Copy, Debug, PartialEq)]
+  struct Shown {
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+  }
+
+  thread_local! {
+    static SHOWN: std::cell::RefCell<Vec<Shown>> = const { std::cell::RefCell::new(Vec::new()) };
+  }
+
+  /// Hears each window of this thread the system shows, as it shows it: before anything is seen.
+  unsafe extern "system" fn hear_shown(
+    code: i32,
+    wparam: windows::Win32::Foundation::WPARAM,
+    lparam: windows::Win32::Foundation::LPARAM,
+  ) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::{
+      Foundation::RECT,
+      UI::WindowsAndMessaging::{
+        CWPRETSTRUCT, CallNextHookEx, GetClientRect, SWP_SHOWWINDOW, WINDOWPOS, WM_WINDOWPOSCHANGED,
+      },
+    };
+    if code >= 0 {
+      // SAFETY: a `WH_CALLWNDPROCRET` hook's `lparam` is a `CWPRETSTRUCT`, and a `WM_WINDOWPOSCHANGED`'s a `WINDOWPOS`.
+      let message = unsafe { &*(lparam.0 as *const CWPRETSTRUCT) };
+      if message.message == WM_WINDOWPOSCHANGED {
+        let position = unsafe { &*(message.lParam.0 as *const WINDOWPOS) };
+        if position.flags.contains(SWP_SHOWWINDOW) {
+          let mut client = RECT::default();
+          // SAFETY: the window is alive: the system is telling it it was shown.
+          let _ = unsafe { GetClientRect(message.hwnd, &mut client) };
+          SHOWN.with_borrow_mut(|shown| {
+            shown.push(Shown {
+              x: position.x,
+              y: position.y,
+              width: client.right - client.left,
+              height: client.bottom - client.top,
+            })
+          });
+        }
+      }
+    }
+    // SAFETY: passing the message on, as a hook does.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+  }
+
+  /// What the window's tree is built with.
+  type Build = Box<dyn FnOnce(&mut App, &mut Tree) + Send>;
+
+  /// Opens a secondary window with the tree `build` makes, and hears where and how large it is first shown.
+  struct OpenAPlacedWindow {
+    build: Option<Build>,
+    shown: Vec<Shown>,
+  }
+
+  impl winit::application::ApplicationHandler for OpenAPlacedWindow {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+      use windows::Win32::{
+        System::Threading::GetCurrentThreadId,
+        UI::WindowsAndMessaging::{SetWindowsHookExW, UnhookWindowsHookEx, WH_CALLWNDPROCRET},
+      };
+      let Some(build) = self.build.take() else {
+        return;
+      };
+      let mut app = App::new();
+      let mut root = Tree::new();
+      app
+        .window_opener()
+        .open_with(crate::app::WindowOptions::new("Placed", 200, 120).undecorated(), build);
+      root.apply_secondary_window_requests(&mut app);
+      let secondary = root.secondary_window_mut(0).expect("opened secondary window");
+      let mut managed = ManagedSecondaryWindow::new(0, secondary);
+      SHOWN.with_borrow_mut(Vec::clear);
+      // SAFETY: a hook of this thread's own, taken off before the call returns.
+      let hook = unsafe { SetWindowsHookExW(WH_CALLWNDPROCRET, Some(hear_shown), None, GetCurrentThreadId()) }
+        .expect("a hook of the thread's windows");
+      managed.create_window(event_loop, &mut app, secondary.tree_mut());
+      // SAFETY: the hook set above.
+      let _ = unsafe { UnhookWindowsHookEx(hook) };
+      self.shown = SHOWN.with_borrow_mut(std::mem::take);
+      managed.window = None;
+      event_loop.exit();
+    }
+
+    fn window_event(&mut self, _: &ActiveEventLoop, _: winit::window::WindowId, _: WindowEvent) {}
+  }
+
+  /// Where and how large the window `build` makes the tree of is first shown.
+  fn first_shown(
+    event_loop: &mut EventLoop<()>,
+    build: impl FnOnce(&mut App, &mut Tree) + Send + 'static,
+  ) -> Vec<Shown> {
+    use winit::platform::run_on_demand::EventLoopExtRunOnDemand;
+    let mut opener = OpenAPlacedWindow {
+      build: Some(Box::new(build)),
+      shown: Vec::new(),
+    };
+    event_loop.run_app_on_demand(&mut opener).expect("event loop");
+    opener.shown
+  }
+
+  /// A root that fits its window to its content and places it once its content is measured, as a panel that
+  /// sits over a tray icon does: in its first pass, from the observer of its content's rect.
+  struct FitsItsContent {
+    content: crate::core::ElementRef,
+  }
+
+  impl crate::app::component::Component for FitsItsContent {
+    type Props = ();
+
+    fn create(ctx: &mut crate::app::ctx::Ctx) -> Self {
+      let window = ctx.window();
+      let placed = std::sync::atomic::AtomicBool::new(false);
+      let content = crate::core::ElementRef::new();
+      content.observe_rect(move |_| {
+        if !placed.swap(true, std::sync::atomic::Ordering::Relaxed) {
+          window.resize(260, 140);
+          window.move_to(321, 234);
+        }
+      });
+      Self { content }
+    }
+
+    fn render(&self, _ctx: &mut crate::app::ctx::Ctx) -> impl Into<crate::node::Element> {
+      crate::components::Column::new()
+        .child(crate::components::Rect::new(100.0, 50.0).ref_element(self.content.clone()))
+    }
+  }
+
+  /// A window is first seen where, and as large as, its tree asked for, and not for a frame where the system puts
+  /// a new window, nor at the size it was opened with (#408): what its root asked as it was made, and what it asked
+  /// in its first pass, once it had measured its content.
+  fn first_seen_where_its_root_put_it(mut event_loop: EventLoop<()>) {
+    let placed = Shown {
+      x: 321,
+      y: 234,
+      width: 260,
+      height: 140,
+    };
+    let shown = first_shown(&mut event_loop, |_, tree| {
+      tree.window().handle().move_to(321, 234);
+      tree.window().handle().resize(260, 140);
+    });
+    assert_eq!(
+      shown.first(),
+      Some(&placed),
+      "asked in `create`; every time it was shown: {shown:?}"
+    );
+    let shown = first_shown(&mut event_loop, |app, tree| tree.mount_root::<FitsItsContent>(app, ()));
+    assert_eq!(
+      shown.first(),
+      Some(&placed),
+      "asked in its first pass; every time it was shown: {shown:?}"
+    );
   }
 
   /// `WindowHandle::set_title` is applied by the shell to the live window.
