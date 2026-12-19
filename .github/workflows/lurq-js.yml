@@ -8,14 +8,13 @@ on:
   push:
     branches: [master]
   pull_request:
+    # A pull request is checked only where it changes the version of a crate lurq publishes: these are the manifests
+    # that say it, and the job `version` tells whether one of them does.
     paths:
-      - "crates/lurq/**"
-      - "crates/lurq_macros/**"
-      - "crates/lurq_js/**"
-      - "crates/lurq_js_macros/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - ".github/workflows/lurq-js.yml"
+      - "crates/lurq/Cargo.toml"
+      - "crates/lurq_macros/Cargo.toml"
+      - "crates/lurq_js/Cargo.toml"
+      - "crates/lurq_js_macros/Cargo.toml"
   workflow_dispatch:
 
 permissions:
@@ -27,9 +26,48 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # The manifests of the crates lurq publishes, whose versions a release changes.
+  CRATES: crates/lurq/Cargo.toml crates/lurq_macros/Cargo.toml crates/lurq_js/Cargo.toml crates/lurq_js_macros/Cargo.toml
 
 jobs:
+  version:
+    # On a pull request: whether it changes the version of a crate lurq publishes. The checks are for those, and a pull
+    # request that changes no version runs nothing here; a push to master and a run by hand run them as before.
+    runs-on: ubuntu-latest
+    outputs:
+      bumped: ${{ steps.bumped.outputs.bumped }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: A version changed
+        id: bumped
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The diff is read whole first: with pipefail, a grep that stops at the first line would fail the diff it
+          # cut short.
+          changed="$(git diff "$BASE...$HEAD" -- $CRATES)"
+          if grep -qE '^[+-]version = ' <<< "$changed"; then
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No crate's version changes: nothing to check."
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: version
+    if: needs.version.outputs.bumped == 'true'
     # The platform lurq_js is built and tried on.
     runs-on: windows-latest
     steps:
@@ -64,6 +102,8 @@ jobs:
         run: cargo check -p lurq_js --no-default-features
 
   typings:
+    needs: version
+    if: needs.version.outputs.bumped == 'true'
     # The checked-in typings, checked by tsc against the examples' modules.
     runs-on: ubuntu-latest
     defaults:
