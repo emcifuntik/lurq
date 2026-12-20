@@ -1320,6 +1320,9 @@ pub struct Ctx {
   subtree_dirty: Arc<AtomicBool>,
   dirty_child_slots: Arc<Mutex<Vec<u64>>>,
   ancestor_dirty_slots: Vec<DirtyAncestor>,
+  /// For a `for_each` group or item, the component whose render builds it: what it reads or makes is marked on that
+  /// component, since its closure runs only in that render.
+  rendered_by: Option<RenderOwner>,
   batch: Arc<BatchState>,
   props: Option<Box<dyn Any + Send>>,
   #[cfg(feature = "devtools")]
@@ -1415,6 +1418,14 @@ struct DirtyAncestor {
   subtree_dirty: Arc<AtomicBool>,
   dirty_child_slots: Arc<Mutex<Vec<u64>>>,
   child_slot_id: u64,
+}
+
+/// The flags a component is marked dirty by, kept by the `for_each` groups and items its render builds.
+#[derive(Clone)]
+struct RenderOwner {
+  dirty: Arc<AtomicBool>,
+  subtree_dirty: Arc<AtomicBool>,
+  ancestor_dirty_slots: Vec<DirtyAncestor>,
 }
 
 #[cfg(feature = "devtools")]
@@ -1949,6 +1960,7 @@ impl Ctx {
       subtree_dirty: Arc::new(AtomicBool::new(true)),
       dirty_child_slots: Arc::new(Mutex::new(Vec::new())),
       ancestor_dirty_slots: Vec::new(),
+      rendered_by: None,
       batch: Arc::new(BatchState::default()),
       props: None,
       #[cfg(feature = "devtools")]
@@ -2106,6 +2118,16 @@ impl Ctx {
     }
   }
 
+  /// The component whose render builds this context's output: this one, or, for a `for_each` group or item, the
+  /// component that called `for_each`.
+  fn render_owner(&self) -> RenderOwner {
+    self.rendered_by.clone().unwrap_or_else(|| RenderOwner {
+      dirty: self.dirty.clone(),
+      subtree_dirty: self.subtree_dirty.clone(),
+      ancestor_dirty_slots: self.ancestor_dirty_slots.clone(),
+    })
+  }
+
   fn inherit_dirty_ancestors_from(&mut self, parent: &Ctx, slot_id: u64) {
     self.ancestor_dirty_slots = parent.ancestor_dirty_slots.clone();
     self.ancestor_dirty_slots.push(DirtyAncestor {
@@ -2171,9 +2193,13 @@ impl Ctx {
     &self,
     #[cfg(feature = "perf_profile")] source: crate::app::profiler::RenderSource,
   ) -> impl Fn() + Send + Sync + 'static {
-    let dirty = self.dirty.clone();
-    let subtree_dirty = self.subtree_dirty.clone();
-    let ancestor_dirty_slots = self.ancestor_dirty_slots.clone();
+    // A `for_each` group or item has no render of its own (`ForEachSlot` renders nothing): what it depends on
+    // renders the component whose render runs its closure.
+    let RenderOwner {
+      dirty,
+      subtree_dirty,
+      ancestor_dirty_slots,
+    } = self.render_owner();
     let batch = self.batch.clone();
     #[cfg(feature = "perf_profile")]
     let component = self.component_name;
@@ -3775,6 +3801,7 @@ impl Ctx {
       let slot_id = next_component_slot_id();
       let mut group_ctx = Ctx::new();
       group_ctx.inherit_dirty_ancestors_from(self, slot_id);
+      group_ctx.rendered_by = Some(self.render_owner());
       group_ctx.batch = self.batch.clone();
       group_ctx.theme = self.theme.clone();
       group_ctx.direction = self.direction;
@@ -3878,6 +3905,7 @@ impl Ctx {
     let slot_id = next_component_slot_id();
     let mut child_ctx = Ctx::new();
     child_ctx.inherit_dirty_ancestors_from(self, slot_id);
+    child_ctx.rendered_by = Some(self.render_owner());
     child_ctx.batch = self.batch.clone();
     child_ctx.theme = self.theme.clone();
     child_ctx.direction = self.direction;
