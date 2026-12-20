@@ -15,10 +15,12 @@ mod dirty_tracking {
 }
 mod component_root_decoration;
 mod effect;
+mod for_each_item_reads;
 mod i18n;
 mod lookup_refresh;
 mod measured_rect;
 mod memo;
+mod memo_in_component;
 mod modal;
 mod nested_refresh;
 mod offstage;

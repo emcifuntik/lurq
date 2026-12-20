@@ -16,6 +16,7 @@ Changed:
 
 Fixed:
 
+- **A row of `for_each` that reads a signal shows its new value, and does not go blank.** A row's closure runs in the render of the component that calls `for_each`, but what the closure read subscribed the row's own context: a write rendered the row alone, which has no render of its own, and every row that read the signal was left empty until something else rendered the owner. What a `for_each` group or row reads or makes now renders the component that called `for_each`, once for a write however many rows read it, as a context they read already did; a row of a list inside a row too.
 - **A window that lets the mouse through is drawn on Windows, shown again too** ([#410](https://github.com/ivanzaida/lurq/issues/410)). winit makes such a window layered (`WS_EX_LAYERED`), and nothing gave it its layer, so the system showed no new frame of it: nothing at all, or, hidden and shown again, the frame it had before it was hidden, for as long as it was up. lurq gives it its layer, all of it opaque, each time it is made to let the mouse through (`with_click_through`, `WindowOptions::click_through`, `WindowHandle::set_click_through`); an app no longer calls `SetLayeredWindowAttributes` itself.
 
 ## 0.84.0 — 2026-12-17
