@@ -529,9 +529,13 @@ impl Fits {
     }
     if !held.scrolls && !held.plain {
       // A ref that was laid out before tells of a box only where it is another: a new one tells of its first.
+      // Their observers hold what is measured weakly: it holds the refs, and the host holds it while mounted.
       let (last, group) = (ElementRef::new(), ElementRef::new());
-      let (state, turn) = (self.held.clone(), self.turn.clone());
+      let (state, turn) = (Arc::downgrade(&self.held), self.turn.clone());
       last.observe_rect_before_paint(move |rect| {
+        let Some(state) = state.upgrade() else {
+          return;
+        };
         let changed = {
           let mut held = state.lock();
           if !held.plain {
@@ -545,8 +549,11 @@ impl Fits {
           turn.update(|turn| *turn = turn.wrapping_add(1));
         }
       });
-      let (state, turn) = (self.held.clone(), self.turn.clone());
+      let (state, turn) = (Arc::downgrade(&self.held), self.turn.clone());
       group.observe_rect_before_paint(move |rect| {
+        let Some(state) = state.upgrade() else {
+          return;
+        };
         let changed = {
           let mut held = state.lock();
           if !held.plain {

@@ -1827,3 +1827,16 @@ fn given_a_source_it_tells_it_started_once_its_video_really_plays() {
   });
   assert_eq!(heard, ["playing true", "started"]);
 }
+
+/// A mounted player keeps none of its refs once its window is gone: the observer of its root held the root's ref.
+#[cfg(debug_assertions)]
+#[test]
+fn a_mounted_player_keeps_no_ref_once_its_window_is_gone() {
+  use lurq::core::element_ref::refs_alive_made_on_this_thread as alive;
+
+  let before = alive();
+  let told = Told::default();
+  let stage = mounted(move || player(&told));
+  drop(stage);
+  assert_eq!(alive(), before);
+}

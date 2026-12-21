@@ -775,7 +775,7 @@ impl Shared {
     let (dropped, app, more_open) = (self.dropped.clone(), self.app.clone(), self.more_open.clone());
     slot.observe_rect_before_paint(move |rect| {
       let now = rect.width <= 0.0 && rect.height <= 0.0;
-      if dropped.get_untracked().get(index).copied().unwrap_or(false) == now {
+      if dropped.with_untracked(|dropped| dropped.get(index).copied().unwrap_or(false)) == now {
         return;
       }
       dropped.update(|dropped| {
@@ -792,7 +792,7 @@ impl Shared {
         {
           app.set(None);
         }
-      } else if more_open.get_untracked() && !dropped.get_untracked().contains(&true) {
+      } else if more_open.get_untracked() && !dropped.with_untracked(|dropped| dropped.contains(&true)) {
         // With every item back in the row More is gone, and its menu with it.
         more_open.set(false);
       }

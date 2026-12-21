@@ -33,6 +33,53 @@ impl WeakElementRef {
       .map(|inner| ElementRef { inner }.bounds())
       .unwrap_or_default()
   }
+
+  /// The ref, while its element's state is still kept by something else.
+  pub(crate) fn upgrade(&self) -> Option<ElementRefMut> {
+    self.inner.upgrade().map(|inner| ElementRefMut { inner })
+  }
+}
+
+/// The refs made on this thread that are still alive: a test of what a component keeps counts them before a window
+/// and after it is gone. Only in a build with debug assertions; for lurq's tests, and not an API.
+#[doc(hidden)]
+#[cfg(debug_assertions)]
+pub fn refs_alive_made_on_this_thread() -> usize {
+  live::alive()
+}
+
+/// The count of the refs alive, by the thread each was made on ([`refs_alive_made_on_this_thread`]).
+#[cfg(debug_assertions)]
+mod live {
+  use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+  };
+
+  thread_local! {
+    static MADE_HERE: Arc<AtomicUsize> = Arc::default();
+  }
+
+  pub(super) fn alive() -> usize {
+    MADE_HERE.with(|count| count.load(Ordering::Relaxed))
+  }
+
+  /// Counted alive from when the ref is made to when it is dropped, on whichever thread drops it.
+  pub(super) struct Live(Arc<AtomicUsize>);
+
+  impl Default for Live {
+    fn default() -> Self {
+      let count = MADE_HERE.try_with(Arc::clone).unwrap_or_default();
+      count.fetch_add(1, Ordering::Relaxed);
+      Self(count)
+    }
+  }
+
+  impl Drop for Live {
+    fn drop(&mut self) {
+      self.0.fetch_sub(1, Ordering::Relaxed);
+    }
+  }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -104,6 +151,8 @@ struct ElementRefInner {
   /// The observers of how much of the element shows ([`ElementRef::observe_visibility`]), each removed when its
   /// [`VisibilityObserver`] is dropped.
   visibility: Vec<Watch>,
+  #[cfg(debug_assertions)]
+  _live: live::Live,
 }
 
 type RectCallback = Arc<dyn Fn(ElementRect) + Send + Sync>;
@@ -211,6 +260,13 @@ impl ElementRef {
 
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// A handle to the ref that does not keep it: see [`ElementRefMut::downgrade`].
+  pub(crate) fn downgrade(&self) -> WeakElementRef {
+    WeakElementRef {
+      inner: Arc::downgrade(&self.inner),
+    }
   }
 
   pub fn mutable(&self) -> ElementRefMut {

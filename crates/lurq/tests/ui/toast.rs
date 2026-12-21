@@ -777,3 +777,25 @@ fn a_corner_is_the_windows_in_an_app_of_either_direction() {
     "and its text starts at its right, right to left: {ltr} {rtl}"
   );
 }
+
+/// A toaster taken away with toasts showing keeps none of its refs: the observer of each toast's height held the
+/// pile, which holds the refs that say the heights.
+#[cfg(debug_assertions)]
+#[test]
+fn a_toaster_keeps_no_ref_once_its_window_is_gone_with_toasts_showing() {
+  use lurq::core::element_ref::refs_alive_made_on_this_thread as alive;
+
+  let before = alive();
+  let toasts = Toasts::new();
+  let mut stage = window(&toasts, ToastPosition::BottomRight);
+  toasts.show(Toast::new("Settings saved"));
+  toasts.show(Toast::new("Copied"));
+  stage.pass();
+  stage.pass();
+  drop(stage);
+  // The layout of the thread keeps the copy of the last modal it laid out until it lays out another.
+  let mut next = Stage::new(|_| Column::new().into());
+  next.pass();
+  drop(next);
+  assert_eq!(alive(), before);
+}

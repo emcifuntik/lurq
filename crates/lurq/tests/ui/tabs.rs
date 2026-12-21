@@ -1153,3 +1153,21 @@ fn the_line_of_tabs_in_the_overflowing_form_is_under_the_selected_tab() {
     assert_eq!(mark(&stage), Some((x, y + height - 2.0, width)), "and still");
   }
 }
+
+/// Mounted tabs that measure whether their list fits keep none of their refs once their window is gone: the
+/// observers of the last tab and of the group at the end held what the tabs measure, which holds those refs.
+#[cfg(debug_assertions)]
+#[test]
+fn mounted_tabs_keep_no_ref_once_their_window_is_gone() {
+  use lurq::core::element_ref::refs_alive_made_on_this_thread as alive;
+
+  let before = alive();
+  let (width, section) = (Signal::new(1000.0), Signal::new(0usize));
+  let mut stage = roomed(&width, &section, TabsVariant::Line);
+  stage.pass();
+  width.set(300.0);
+  stage.pass();
+  stage.pass();
+  drop(stage);
+  assert_eq!(alive(), before);
+}

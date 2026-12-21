@@ -25,7 +25,7 @@ use crate::{
   },
   code::{CodeToken, CodeTokenizer},
   components::{Column, LineGutter, Row, TextInput},
-  core::{ElementRef, Signal},
+  core::{ElementRef, Signal, element_ref::WeakElementRef},
   layout::{
     Alignment,
     layout_kind::Justify,
@@ -947,7 +947,47 @@ struct Follow {
   all: Signal<bool>,
 }
 
+/// A [`Follow`] that holds the column of the lines and the room weakly: what the observers of those refs hold.
+struct WeakFollow {
+  window: Signal<Option<(usize, usize, u32)>>,
+  geometry: Arc<Mutex<Option<Geometry>>>,
+  content: WeakElementRef,
+  room: WeakElementRef,
+  screen: Arc<Mutex<Option<Window>>>,
+  all: Signal<bool>,
+}
+
+impl WeakFollow {
+  /// As [`Follow::follow`], while the block's host holds its refs.
+  fn follow(&self) {
+    let (Some(content), Some(room)) = (self.content.upgrade(), self.room.upgrade()) else {
+      return;
+    };
+    Follow {
+      window: self.window.clone(),
+      geometry: self.geometry.clone(),
+      content: content.as_ref(),
+      room: room.as_ref(),
+      screen: self.screen.clone(),
+      all: self.all.clone(),
+    }
+    .follow();
+  }
+}
+
 impl Follow {
+  /// What follows the lines without keeping their refs.
+  fn weak(&self) -> WeakFollow {
+    WeakFollow {
+      window: self.window.clone(),
+      geometry: self.geometry.clone(),
+      content: self.content.downgrade(),
+      room: self.room.downgrade(),
+      screen: self.screen.clone(),
+      all: self.all.clone(),
+    }
+  }
+
   /// How high the window is now, where the block is in one that has a size.
   fn screen_height(&self) -> Option<f32> {
     self
@@ -2034,8 +2074,9 @@ impl Component for CodeBlockHost {
     let element = block.build_with(&current_theme(), Some(self));
     // Where the lines or their room move (a scroll of the block's own room or of the page round it, a window of
     // another size), the lines in view are taken before the frame is painted.
+    // Each observer holds the refs it is on weakly: the refs hold their observers, and the host holds the refs.
     for watched in [&self.follow.content, &self.follow.room] {
-      let follow = self.follow.clone();
+      let follow = self.follow.weak();
       watched.observe_rect_before_paint(move |_| follow.follow());
     }
     element

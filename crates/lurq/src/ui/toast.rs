@@ -1171,8 +1171,12 @@ impl Component for ToastHost {
         .map(|(_, measured, _)| measured.clone())
         .unwrap_or_default();
       // It says how high it is whenever that changes: those behind it are moved by it.
-      let (held, renders) = (self.pile.clone(), self.renders.clone());
+      // The pile held weakly: it holds the ref this observer is on, and the host holds it while mounted.
+      let (held, renders) = (Arc::downgrade(&self.pile), self.renders.clone());
       measured.observe_rect(move |rect| {
+        let Some(held) = held.upgrade() else {
+          return;
+        };
         let mut pile = held.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(entry) = pile.heights.iter_mut().find(|(known, ..)| *known == id)
           && (entry.2 - rect.height).abs() >= 0.5

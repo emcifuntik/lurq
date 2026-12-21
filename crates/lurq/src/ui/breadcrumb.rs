@@ -1271,7 +1271,7 @@ impl BreadcrumbView {
     let open = self.menu.as_ref().map(|(_, open)| open.clone());
     reference.observe_rect_before_paint(move |rect| {
       let now = rect.width <= 0.0 && rect.height <= 0.0;
-      if dropped.get_untracked().get(index).copied().unwrap_or(false) == now {
+      if dropped.with_untracked(|dropped| dropped.get(index).copied().unwrap_or(false)) == now {
         return;
       }
       dropped.update(|dropped| {
@@ -1281,7 +1281,7 @@ impl BreadcrumbView {
       // With every step back in the row the ellipsis is gone, and its menu with it.
       if let Some(open) = &open
         && open.get_untracked()
-        && !dropped.get_untracked().contains(&true)
+        && !dropped.with_untracked(|dropped| dropped.contains(&true))
       {
         open.set(false);
       }

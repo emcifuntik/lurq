@@ -630,3 +630,20 @@ fn a_strip_that_keeps_its_selected_tab_whole_folds_only_the_tabs_that_do_not_fit
     }
   }
 }
+
+/// Mounted tabs in the list mode keep none of their refs once their window is gone: the observer of a tab that may
+/// leave the strip held what the tabs keep, which holds the tab's ref.
+#[cfg(debug_assertions)]
+#[test]
+fn tabs_in_the_list_mode_keep_no_ref_once_their_window_is_gone() {
+  use lurq::core::element_ref::refs_alive_made_on_this_thread as alive;
+
+  let before = alive();
+  let room = Signal::new(200.0);
+  let mut stage = roomy(3, room.clone(), gapped(false));
+  settle(&mut stage);
+  room.set(800.0);
+  settle(&mut stage);
+  drop(stage);
+  assert_eq!(alive(), before);
+}

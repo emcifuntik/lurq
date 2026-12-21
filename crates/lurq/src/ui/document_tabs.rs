@@ -1272,13 +1272,13 @@ impl DocumentTabsView {
     let (dropped, open, count) = (kept.dropped.clone(), kept.open.clone(), self.tabs.len());
     at.observe_rect(move |rect| {
       let now = rect.width <= 0.0 && rect.height <= 0.0;
-      if dropped.get_untracked().get(index).copied() != Some(now) {
+      if dropped.with_untracked(|dropped| dropped.get(index).copied()) != Some(now) {
         dropped.update(|dropped| {
           dropped.resize(count.max(dropped.len()), false);
           dropped[index] = now;
         });
         // With every tab back in the bar the More button is gone, and its menu with it.
-        if !dropped.get_untracked().contains(&true) && open.get_untracked() {
+        if !dropped.with_untracked(|dropped| dropped.contains(&true)) && open.get_untracked() {
           open.set(false);
         }
       }
