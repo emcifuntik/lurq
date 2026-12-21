@@ -126,4 +126,3 @@ fn items_sharing_an_id_keep_the_last_one_everywhere() {
   assert_eq!(canvas.item_at(45.0, 5.0).unwrap().label.as_deref(), Some("second"));
   assert_bounds(canvas.item_window_bounds("a"), (40.0, 0.0, 10.0, 10.0));
 }
-
