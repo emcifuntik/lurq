@@ -27,7 +27,7 @@ use crate::{
     theme::{PaletteColor, RadiusSize, Theme},
   },
   components::{Column, Row, Stack},
-  core::{ElementRect, ElementRefMut, Signal},
+  core::{ElementRect, ElementRefMut, Signal, element_ref::WeakElementRef},
   layout::{Alignment, stack_alignment::StackAlignment},
   node::{
     BackgroundColor, CursorIcon, Element, HitTestBehavior, color::Color, dimension::Dimension, transform::Transform2D,
@@ -610,17 +610,29 @@ struct Panes {
   shadows: Vec<ElementRefMut>,
   /// The dividers' handles, which tell tooling where they are.
   handles: Vec<ElementRefMut>,
-  /// The row of the panes: its length along the splitter is the room they share.
-  room: ElementRefMut,
+  /// The row of the panes: its length along the splitter is the room they share. Held weakly: the room's own
+  /// observer holds the panes, and so they go with the room's element, and their handlers with them.
+  room: WeakElementRef,
   on_resize: Vec<SizesHandler>,
   on_resize_end: Vec<SizesHandler>,
-  drag: Mutex<Option<DragStart>>,
+  /// The drag in progress: the host's where the splitter is mounted, so that a render in the middle of a drag does
+  /// not end it.
+  drag: Arc<Mutex<Option<DragStart>>>,
   host: Option<Arc<HostLink>>,
   /// What an arrow key moves a divider by, and with Shift.
   steps: (f32, f32),
 }
 
 impl Panes {
+  /// The panes of the splitter's last render, which a drag that began in an earlier one moves.
+  fn live(self: &Arc<Self>) -> Arc<Panes> {
+    self
+      .host
+      .as_ref()
+      .and_then(|host| host.current.lock().upgrade())
+      .unwrap_or_else(|| self.clone())
+  }
+
   fn along(&self, rect: ElementRect) -> f32 {
     match self.orientation {
       SplitterOrientation::Horizontal => rect.width,
@@ -1109,15 +1121,22 @@ impl SplitterView {
       panes: panes.clone(),
       shadows: shadows.clone(),
       handles: (0..count.saturating_sub(1)).map(|_| ElementRefMut::new()).collect(),
-      room: room.clone(),
+      room: room.downgrade(),
       on_resize: self.on_resize.clone(),
       on_resize_end: self.on_resize_end.clone(),
-      drag: Mutex::new(None),
+      drag: self
+        .host
+        .as_ref()
+        .map_or_else(|| Arc::new(Mutex::new(None)), |host| host.drag.clone()),
       host: self.host.clone(),
       steps: (self.step, self.large_step),
     });
+    if let Some(host) = &self.host {
+      *host.current.lock() = Arc::downgrade(&shared);
+    }
     // Before the frame is painted: the panes are laid out again at the sizes that fit the room in the frame that
-    // measured it, so no frame shows a pane under its least size, or the sizes of another room.
+    // measured it, so no frame shows a pane under its least size, or the sizes of another room. The observer is
+    // what keeps the panes for as long as the room's element is mounted (the panes hold the room only weakly).
     {
       let shared = shared.clone();
       room.observe_rect_before_paint(move |rect| {
@@ -1272,7 +1291,7 @@ impl SplitterView {
         .start_drag_buttons(MouseButtonMask::LEFT)
         .on_drag_start({
           let shared = shared.clone();
-          move |_: DragEvent| shared.drag_start()
+          move |_: DragEvent| shared.live().drag_start()
         })
         .on_drag_move({
           let shared = shared.clone();
@@ -1282,12 +1301,12 @@ impl SplitterView {
             if turned {
               event.total_delta_x = -event.total_delta_x;
             }
-            shared.drag_move(index, &event)
+            shared.live().drag_move(index, &event)
           }
         })
         .on_drag_end({
           let shared = shared.clone();
-          move |_: DragEvent| shared.drag_end()
+          move |_: DragEvent| shared.live().drag_end()
         })
         .on_dblclick({
           let shared = shared.clone();
@@ -1425,6 +1444,11 @@ struct HostLink {
   fitted: Mutex<Option<Fitted>>,
   /// Renders the host again: the app set the sizes from outside.
   revision: Signal<u64>,
+  /// The drag of a divider in progress, kept across the renders of the splitter.
+  drag: Arc<Mutex<Option<DragStart>>>,
+  /// The panes of the splitter's last render: a drag that began before it goes on through them, as the window keeps
+  /// the handlers it began with.
+  current: Mutex<std::sync::Weak<Panes>>,
 }
 
 impl HostLink {
@@ -1486,6 +1510,8 @@ impl Component for SplitterHost {
         written: Mutex::new(None),
         fitted: Mutex::new(None),
         revision: ctx.signal(0_u64),
+        drag: Arc::new(Mutex::new(None)),
+        current: Mutex::new(std::sync::Weak::new()),
       }),
       watched: Mutex::new(None),
     }

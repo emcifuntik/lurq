@@ -741,3 +741,59 @@ fn a_fingers_double_tap_puts_the_divider_back_as_a_double_press_does() {
   stage.tap_at(200.5, 150.0);
   assert_eq!(width(&mut stage, "a"), 120.0);
 }
+
+/// A splitter rendered `renders` times, by `build` or mounted, with a resize handler that holds `token`: what keeps
+/// the token once the stage is dropped.
+fn kept_after_drop(mounted: bool) -> usize {
+  let token = Arc::new(());
+  let other = Signal::new(0);
+  let mut stage = Stage::new({
+    let (token, other) = (token.clone(), other.clone());
+    move |ctx| {
+      let _ = other.get();
+      let token = token.clone();
+      let splitter = three().on_resize_end(move |_| {
+        let _ = &token;
+      });
+      if mounted { splitter.mount(ctx) } else { splitter.into() }
+    }
+  });
+  for render in 1..=5 {
+    other.set(render);
+    stage.pass();
+  }
+  drag(&mut stage, 120.5, 150.0, 160.5);
+  drop(stage);
+  Arc::strong_count(&token)
+}
+
+#[test]
+fn a_splitter_keeps_nothing_of_its_handlers_once_its_window_is_gone() {
+  assert_eq!(kept_after_drop(false), 1, "built");
+  assert_eq!(kept_after_drop(true), 1, "mounted");
+}
+
+#[test]
+fn a_render_of_what_holds_a_mounted_splitter_does_not_end_a_drag() {
+  let other = Signal::new(0);
+  let mut stage = Stage::new({
+    let other = other.clone();
+    move |ctx| {
+      let _ = other.get();
+      three().mount(ctx)
+    }
+  });
+  stage.tree.mouse_move(120.5, 150.0);
+  stage.tree.mouse_down(120.5, 150.0, MouseButton::Left);
+  stage.tree.mouse_move(150.5, 150.0);
+  stage.pass();
+  assert_eq!(width(&mut stage, "a"), 150.0);
+  other.set(1);
+  stage.pass();
+  stage.tree.mouse_move(180.5, 150.0);
+  stage.pass();
+  assert_eq!(width(&mut stage, "a"), 180.0, "the drag goes on after the render");
+  stage.tree.mouse_up(180.5, 150.0, MouseButton::Left);
+  stage.pass();
+  assert_eq!(width(&mut stage, "a"), 180.0);
+}
