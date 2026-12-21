@@ -18,6 +18,23 @@ pub struct ElementRefMut {
   inner: Arc<RwLock<ElementRefInner>>,
 }
 
+/// A ref that does not keep its element's state alive ([`ElementRefMut::downgrade`]).
+#[derive(Clone, Default)]
+pub(crate) struct WeakElementRef {
+  inner: std::sync::Weak<RwLock<ElementRefInner>>,
+}
+
+impl WeakElementRef {
+  /// The element's rect as last laid out; empty once the ref is gone.
+  pub(crate) fn bounds(&self) -> ElementRect {
+    self
+      .inner
+      .upgrade()
+      .map(|inner| ElementRef { inner }.bounds())
+      .unwrap_or_default()
+  }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ElementRect {
   pub x: f32,
@@ -687,6 +704,14 @@ impl ElementRefMut {
   pub fn as_ref(&self) -> ElementRef {
     ElementRef {
       inner: self.inner.clone(),
+    }
+  }
+
+  /// A handle to the ref that does not keep it: what its own observer captures reads the element through one, so
+  /// that the ref, the observer and what it holds go with the element.
+  pub(crate) fn downgrade(&self) -> WeakElementRef {
+    WeakElementRef {
+      inner: Arc::downgrade(&self.inner),
     }
   }
 
