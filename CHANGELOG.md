@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.85.0 — 2026-12-21
 
 Added:
 
@@ -16,6 +16,7 @@ Changed:
 
 Fixed:
 
+- **A splitter leaves nothing behind once its element is gone, and a render does not end a drag of its divider** ([#419](https://github.com/ivanzaida/lurq/issues/419)). The observer of the room of a splitter's panes held what the splitter's handlers share, and that held the room: every render of a splitter kept its panes, its `on_resize` and `on_resize_end` handlers and what they capture for as long as the app ran, so a handler that held an app's writer kept it, and its `Drop`, past the window. What the handlers share holds the room weakly and goes with its element. A mounted splitter keeps a drag of a divider in its host, and the handlers the window keeps from the start of a drag move the panes of the last render, so a render of what holds the splitter in the middle of a drag no longer ends it.
 - **A row of `for_each` that reads a signal shows its new value, and does not go blank.** A row's closure runs in the render of the component that calls `for_each`, but what the closure read subscribed the row's own context: a write rendered the row alone, which has no render of its own, and every row that read the signal was left empty until something else rendered the owner. What a `for_each` group or row reads or makes now renders the component that called `for_each`, once for a write however many rows read it, as a context they read already did; a row of a list inside a row too.
 - **A window that lets the mouse through is drawn on Windows, shown again too** ([#410](https://github.com/ivanzaida/lurq/issues/410)). winit makes such a window layered (`WS_EX_LAYERED`), and nothing gave it its layer, so the system showed no new frame of it: nothing at all, or, hidden and shown again, the frame it had before it was hidden, for as long as it was up. lurq gives it its layer, all of it opaque, each time it is made to let the mouse through (`with_click_through`, `WindowOptions::click_through`, `WindowHandle::set_click_through`); an app no longer calls `SetLayeredWindowAttributes` itself.
 
