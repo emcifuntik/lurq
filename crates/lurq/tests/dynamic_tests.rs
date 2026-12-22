@@ -555,3 +555,22 @@ fn lurqs_building_blocks_are_built_by_name_from_their_own_setters() {
     "lurq's building blocks left out of what a binding builds:\n{report}"
   );
 }
+
+#[test]
+fn a_mirror_leaves_nothing_on_its_source_once_it_is_gone() {
+  let source = lurq::core::Signal::new(1.0_f64);
+  let before = source.observers_now();
+  for _ in 0..3 {
+    let mirror = dynamic::mirror(
+      source.clone(),
+      "leak-test",
+      |n: &f64| Some(*n as i64),
+      |n: &i64| Some(*n as f64),
+    )
+    .expect("a number mirrors");
+    source.set(2.0);
+    assert_eq!(mirror.get(), 2);
+    source.set(1.0);
+  }
+  assert_eq!(source.observers_now(), before);
+}

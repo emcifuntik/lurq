@@ -6584,6 +6584,19 @@ impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Tab
   }
 }
 
+/// What a render gave the host to call holds the host back (the export of a grid holds its cells, which hold the
+/// host), so it goes with the table, and the host and what the app gave it are freed.
+impl<R, K> Drop for TableHost<R, K> {
+  fn drop(&mut self) {
+    let state = &self.state;
+    state.export_now.lock().take();
+    state.group_toggle.lock().take();
+    state.tree_toggle.lock().take();
+    state.detail_toggle.lock().take();
+    state.source_query.lock().take();
+  }
+}
+
 impl<R: Send + Sync + 'static, K: Clone + Eq + Hash + Send + Sync + 'static> Component for TableHost<R, K> {
   type Props = TableProps<R, K>;
 

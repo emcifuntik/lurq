@@ -51,33 +51,22 @@ pub fn refs_alive_made_on_this_thread() -> usize {
 /// The count of the refs alive, by the thread each was made on ([`refs_alive_made_on_this_thread`]).
 #[cfg(debug_assertions)]
 mod live {
-  use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-  };
+  use std::sync::{Arc, atomic::AtomicUsize};
 
   thread_local! {
     static MADE_HERE: Arc<AtomicUsize> = Arc::default();
   }
 
   pub(super) fn alive() -> usize {
-    MADE_HERE.with(|count| count.load(Ordering::Relaxed))
+    crate::core::live::alive(&MADE_HERE)
   }
 
   /// Counted alive from when the ref is made to when it is dropped, on whichever thread drops it.
-  pub(super) struct Live(Arc<AtomicUsize>);
+  pub(super) struct Live(#[allow(dead_code)] crate::core::live::Live);
 
   impl Default for Live {
     fn default() -> Self {
-      let count = MADE_HERE.try_with(Arc::clone).unwrap_or_default();
-      count.fetch_add(1, Ordering::Relaxed);
-      Self(count)
-    }
-  }
-
-  impl Drop for Live {
-    fn drop(&mut self) {
-      self.0.fetch_sub(1, Ordering::Relaxed);
+      Self(crate::core::live::Live::new(&MADE_HERE))
     }
   }
 }
@@ -260,6 +249,11 @@ impl ElementRef {
 
   pub fn new() -> Self {
     Self::default()
+  }
+
+  /// Whether another handle than this one holds the ref, as the node of a mounted element does.
+  pub(crate) fn is_shared(&self) -> bool {
+    Arc::strong_count(&self.inner) > 1
   }
 
   /// A handle to the ref that does not keep it: see [`ElementRefMut::downgrade`].

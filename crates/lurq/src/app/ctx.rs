@@ -920,6 +920,21 @@ struct TimerInner {
   /// Wakes the event loop when the timer gets a new fire time, so a shell that waits for the earliest timer learns
   /// about it; `None` outside a window.
   wake: Option<WindowWaker>,
+  #[cfg(debug_assertions)]
+  _live: crate::core::live::Live,
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+  static TIMERS_MADE_HERE: Arc<std::sync::atomic::AtomicUsize> = Arc::default();
+}
+
+/// The timeouts and intervals made on this thread that are still alive: a test of what a component keeps counts
+/// them. Only in a build with debug assertions; for lurq's tests, and not an API.
+#[doc(hidden)]
+#[cfg(debug_assertions)]
+pub fn timers_alive_made_on_this_thread() -> usize {
+  crate::core::live::alive(&TIMERS_MADE_HERE)
 }
 
 impl Timeout {
@@ -972,6 +987,11 @@ impl Interval {
   pub fn is_active(&self) -> bool {
     self.timer.is_active()
   }
+
+  /// The time between two fires from the next start or restart on; a running interval keeps its next fire time.
+  pub(crate) fn set_duration(&self, duration: Duration) {
+    self.timer.inner.lock().duration = duration;
+  }
 }
 
 thread_local! {
@@ -1017,6 +1037,8 @@ impl Timer {
         next_fire: None,
         callback: Arc::new(callback),
         wake,
+        #[cfg(debug_assertions)]
+        _live: crate::core::live::Live::new(&TIMERS_MADE_HERE),
       })),
     }
   }
@@ -1378,6 +1400,8 @@ pub struct Ctx {
   element_ref_cursor: usize,
   future_cursor: usize,
   watch_handles: Vec<Box<dyn Any + Send + Sync>>,
+  /// The component's subscriptions to the reactive contexts it made or read, one to each, dropped with it.
+  context_subscriptions: Vec<crate::core::context::ContextSubscription>,
   render_watch_handles: Vec<Box<dyn Any + Send + Sync>>,
   effects: Vec<Effect>,
   timers: Vec<Timer>,
@@ -2000,6 +2024,7 @@ impl Ctx {
       element_ref_cursor: 0,
       future_cursor: 0,
       watch_handles: Vec::new(),
+      context_subscriptions: Vec::new(),
       render_watch_handles: Vec::new(),
       effects: Vec::new(),
       timers: Vec::new(),
@@ -2717,10 +2742,7 @@ impl Ctx {
     #[cfg(feature = "devtools")]
     ctx.inspect_with(move |value: &T| record_context_value(&held, &history, inspected(value)));
     self.store_context(ctx.clone());
-    ctx.subscribe(self.dirty_notifier(
-      #[cfg(feature = "perf_profile")]
-      crate::app::profiler::detail::source_of::<T>(crate::app::profiler::RenderTrigger::Context),
-    ));
+    self.follow_context(&ctx);
     ctx
   }
 
@@ -2729,11 +2751,22 @@ impl Ctx {
     self.note_consumed(std::any::type_name::<ReactiveContext<T>>(), true);
     self.note_context_read(TypeId::of::<ReactiveContext<T>>());
     let ctx = self.context_map.get::<ReactiveContext<T>>()?;
-    ctx.subscribe(self.dirty_notifier(
+    self.follow_context(&ctx);
+    Some(ctx)
+  }
+
+  /// Renders the component again on each change of `context`, from the first time it is made or read here on, for
+  /// as long as the component is mounted: once, however many renders read it.
+  fn follow_context<T: Clone + std::hash::Hash + Send + Sync + 'static>(&mut self, context: &ReactiveContext<T>) {
+    let address = context.address();
+    if self.context_subscriptions.iter().any(|kept| kept.is_to(address)) {
+      return;
+    }
+    let subscription = context.subscribe(self.dirty_notifier(
       #[cfg(feature = "perf_profile")]
       crate::app::profiler::detail::source_of::<T>(crate::app::profiler::RenderTrigger::Context),
     ));
-    Some(ctx)
+    self.context_subscriptions.push(subscription);
   }
 
   /// Takes the contexts `parent` passes down, keeping the values this

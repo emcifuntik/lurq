@@ -156,6 +156,12 @@ impl<T: SignalValue> Signal<T> {
     }
   }
 
+  /// Whether another handle than this one holds the signal: what a registry that keeps signals for what is built
+  /// tells whether that is still in a window by.
+  pub(crate) fn is_shared(&self) -> bool {
+    Arc::strong_count(&self.inner) > 1
+  }
+
   pub fn id(&self) -> usize {
     self.inner.id
   }
@@ -282,6 +288,14 @@ impl<T: SignalValue> Signal<T> {
     }
   }
 
+  /// How many observers of every kind the signal has now. Only in a build with debug assertions; for lurq's tests
+  /// of what a component keeps, and not an API.
+  #[doc(hidden)]
+  #[cfg(debug_assertions)]
+  pub fn observers_now(&self) -> usize {
+    self.inner.subscribers.count(|_| true) + self.inner.watchers.count(|_| true)
+  }
+
   #[cfg(feature = "devtools")]
   pub(crate) fn devtools_subscriber_count(&self) -> Arc<AtomicUsize> {
     self.inner.devtools_subscriber_count.clone()
@@ -376,6 +390,30 @@ impl<T: SignalValue> Drop for Subscription<T> {
       inner.subscribers.remove(self.id);
       inner.refresh_devtools_subscriber_count();
     }
+  }
+}
+
+/// The one subscription a component keeps to a signal its render is given each time: made again only when the
+/// signal is another, and the one before it is dropped then, so a render does not add a subscriber to a signal.
+pub(crate) struct SubscriptionSlot<T: SignalValue>(Mutex<Option<(usize, Subscription<T>)>>);
+
+impl<T: SignalValue> Default for SubscriptionSlot<T> {
+  fn default() -> Self {
+    Self(Mutex::new(None))
+  }
+}
+
+impl<T: SignalValue + 'static> SubscriptionSlot<T> {
+  /// Subscribes `sub` to `signal`, unless the slot is subscribed to it already: then `sub` is not used.
+  pub(crate) fn subscribe(&self, signal: &Signal<T>, sub: impl FnOnce() -> Box<SignalSubscriber<T>>) {
+    let mut slot = self.0.lock();
+    if slot.as_ref().is_some_and(|(id, _)| *id == signal.id()) {
+      return;
+    }
+    // The subscription before goes first, then the new one is made.
+    *slot = None;
+    let sub = sub();
+    *slot = Some((signal.id(), signal.subscribe(move |value: &T| sub(value))));
   }
 }
 

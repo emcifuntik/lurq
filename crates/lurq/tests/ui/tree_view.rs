@@ -1522,3 +1522,27 @@ fn right_to_left_the_chevron_of_a_closed_row_points_to_the_left() {
   let (ltr, rtl) = (turn(lurq::layout::Direction::Ltr), turn(lurq::layout::Direction::Rtl));
   assert!(ltr < -0.99 && rtl > 0.99, "turned one way and the other: {ltr} {rtl}");
 }
+
+#[test]
+fn a_tree_with_menus_keeps_nothing_once_its_window_is_gone() {
+  let mut after = Vec::new();
+  for round in 0..4 {
+    let held = Held::new(&["crates"], None);
+    let mut stage = Stage::new(move |_| {
+      Column::new()
+        .padding(8.0)
+        .child(
+          held
+            .tree(files())
+            .id(format!("tree-{round}"))
+            .context_menu(|id| vec![MenuItem::new(&format!("Rename {id}")).id("rename")]),
+        )
+        .into()
+    });
+    stage.pass();
+    drop(stage);
+    after.push(lurq::core::element_ref::refs_alive_made_on_this_thread());
+  }
+  // What the tree of a window before kept goes once another is built: it does not add up.
+  assert!(after.windows(2).all(|two| two[1] <= two[0]), "{after:?}");
+}

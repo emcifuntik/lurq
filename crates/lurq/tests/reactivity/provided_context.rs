@@ -219,3 +219,19 @@ fn value_provided_in_render_is_removed_when_render_stops_providing_it() {
   };
   assert_eq!(probe.last_seen(), expected);
 }
+
+#[test]
+fn a_reader_of_a_reactive_context_is_subscribed_once_however_often_it_renders() {
+  let (mut tree, probe) = mount(false);
+  let reactive = probe.reactive.lock().unwrap().clone().expect("created");
+  let first = reactive.subscribers_now();
+  for tick in 1..=5 {
+    set(&probe.reader_tick, tick);
+    run_pass(&mut tree);
+  }
+  assert_eq!(probe.reader_renders(), 6);
+  assert_eq!(reactive.subscribers_now(), first, "a render adds no subscriber");
+
+  drop(tree);
+  assert_eq!(reactive.subscribers_now(), 0, "an unmounted reader is no longer told");
+}

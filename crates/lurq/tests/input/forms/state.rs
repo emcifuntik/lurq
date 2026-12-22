@@ -193,3 +193,20 @@ fn typed_field_constructors_reuse_form_signals() {
   assert!(age.is_dirty());
   assert!(active.is_dirty());
 }
+
+#[test]
+fn a_form_with_fields_is_freed_with_its_last_handle() {
+  let token = std::sync::Arc::new(());
+  let kept = token.clone();
+  let form =
+    FormHandle::new(FormOptions::new().field("name", "Ada").field("age", 36.0)).on_submit(move |_| drop(kept.clone()));
+  let name = form.string("name");
+  form.number("age");
+  name.set("Grace".to_owned());
+  assert_eq!(std::sync::Arc::strong_count(&token), 2);
+
+  drop(form);
+  assert_eq!(std::sync::Arc::strong_count(&token), 1);
+  // The field outlives its form, and its watcher has no form left to tell.
+  name.set("Ada".to_owned());
+}

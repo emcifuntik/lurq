@@ -2702,3 +2702,26 @@ fn a_cell_narrower_than_its_text_ends_it_in_an_ellipsis_and_tooling_reads_all_of
     "the cell says all of its text to tooling: {read:?}"
   );
 }
+
+#[test]
+fn a_grid_that_exports_keeps_nothing_of_its_handlers_once_its_window_is_gone() {
+  let token = Arc::new(());
+  let kept = token.clone();
+  let mut stage = Stage::new(move |ctx| {
+    let kept = kept.clone();
+    Column::new()
+      .size(700.0, 400.0)
+      .child(
+        DataGrid::new(columns(), files())
+          .row_key(|row: &File| row.name.clone())
+          .id("g")
+          .on_export(move |_| drop(kept.clone()))
+          .mount(ctx),
+      )
+      .into()
+  });
+  stage.pass();
+  stage.pass();
+  drop(stage);
+  assert_eq!(Arc::strong_count(&token), 1);
+}

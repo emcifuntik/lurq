@@ -15,6 +15,8 @@ pub mod id_gen;
 mod input_words;
 mod key_words;
 pub(crate) mod layout_dirty;
+#[cfg(debug_assertions)]
+pub(crate) mod live;
 mod locale;
 mod media_words;
 pub mod memo;

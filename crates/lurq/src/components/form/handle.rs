@@ -61,7 +61,20 @@ impl PartialEq for FormHandle {
   }
 }
 
+/// A form that does not keep it alive: what the form keeps holds it this way.
+struct WeakFormHandle(std::sync::Weak<FormHandleInner>);
+
+impl WeakFormHandle {
+  fn upgrade(&self) -> Option<FormHandle> {
+    self.0.upgrade().map(|inner| FormHandle { inner })
+  }
+}
+
 impl FormHandle {
+  fn downgrade(&self) -> WeakFormHandle {
+    WeakFormHandle(Arc::downgrade(&self.inner))
+  }
+
   pub fn new(options: FormOptions) -> Self {
     Self::from_options(options)
   }
@@ -460,9 +473,13 @@ impl FormHandle {
       return;
     }
 
-    let form = self.clone();
+    // The watcher is kept by the form, so it holds the form weakly: a strong one would keep the form alive for good.
+    let form = self.downgrade();
     let state_for_watch = state.clone();
     let handle = state.watch(move || {
+      let Some(form) = form.upgrade() else {
+        return;
+      };
       let state = state_for_watch.get_untracked();
       match state.status {
         FutureStatus::Pending => form.set_submitting_state(true),
@@ -781,9 +798,12 @@ impl FormHandle {
   where
     T: SignalValue + Send + Sync + 'static,
   {
-    let form = self.clone();
+    // The signal and its watcher are kept by the form, so the watcher holds the form weakly.
+    let form = self.downgrade();
     let handle = signal.watch(move || {
-      form.refresh_dirty_signal(&name);
+      if let Some(form) = form.upgrade() {
+        form.refresh_dirty_signal(&name);
+      }
     });
     self.inner.watch_handles.lock().push(Box::new(handle));
   }

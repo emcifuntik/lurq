@@ -4,6 +4,7 @@ use super::form_field::form_field;
 use crate::{
   app::ctx::Ctx,
   components::Control,
+  core::signal::SubscriptionSlot,
   node::{Element, dimension::Dimension},
   ui::{self, InputPart, Length, TextareaPart},
 };
@@ -64,13 +65,18 @@ impl FormTextInputProps {
 /// as wide as the field, which is as wide as what holds it, and as high as the theme's control (36) unless it is
 /// given a [`height`](FormTextInputProps::height). It is styled by the theme's recipes for `ui::Field`,
 /// `ui::Input` and `ui::Textarea`.
-pub struct FormTextInput;
+pub struct FormTextInput {
+  /// What clears the field's error on an edit: subscribed once to the field's value, not once a render.
+  clears_error: SubscriptionSlot<String>,
+}
 
 impl crate::app::component::Component for FormTextInput {
   type Props = FormTextInputProps;
 
   fn create(_ctx: &mut Ctx) -> Self {
-    Self
+    Self {
+      clears_error: SubscriptionSlot::default(),
+    }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -78,10 +84,10 @@ impl crate::app::component::Component for FormTextInput {
     let control = ctx.form_control(&props.control);
     let value = control.value();
 
-    let clear_error_form = props.control.form();
-    let clear_error_name = Arc::<str>::from(props.control.name());
-    ctx.watch(&value, move |_| {
-      clear_error_form.clear_error(&clear_error_name);
+    self.clears_error.subscribe(&value, || {
+      let form = props.control.form();
+      let name = Arc::<str>::from(props.control.name());
+      Box::new(move |_: &String| form.clear_error(&name))
     });
 
     let height = props.height.map(length);
