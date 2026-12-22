@@ -155,6 +155,17 @@ impl SvgData {
     painted
   }
 
+  /// Whether its tree is held by anything besides `self` and the cache of parsed trees: a node that shows it,
+  /// for one. A cache of SVGs lets go of one that nothing else holds.
+  #[cfg(feature = "http")]
+  pub(crate) fn held_elsewhere(&self) -> bool {
+    let guard = TREE_CACHE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let interned = guard
+      .as_ref()
+      .is_some_and(|cache| cache.map.values().any(|tree| Arc::ptr_eq(tree, &self.tree)));
+    Arc::strong_count(&self.tree) > 1 + usize::from(interned)
+  }
+
   pub fn id(&self) -> u64 {
     self.id
   }

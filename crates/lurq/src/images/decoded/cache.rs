@@ -22,6 +22,12 @@ pub const DEFAULT_BUDGET_BYTES: usize = 128 * 1024 * 1024;
 
 const WORKER_COUNT: usize = 2;
 
+/// How many failed decodes the cache keeps, so that a node that asks for one again is told it failed and it is
+/// not decoded again on every pass: past this many, those asked for least recently are forgotten, and decoded
+/// again if they are asked for. A failure weighs no pixels, only its error: far more than a window shows broken
+/// at once, and a few kilobytes for an app that meets a new broken picture on every page.
+pub(crate) const KEPT_FAILURES: usize = 256;
+
 type CacheKey = (ImageKey, Option<ImageSizeCap>);
 
 struct Entry {
@@ -385,9 +391,13 @@ impl Shared {
             Ok(data) => ImageLoadState::Ready(data),
             Err(error) => ImageLoadState::Failed(Arc::new(error)),
           };
+          let failed = matches!(entry.state, ImageLoadState::Failed(_));
           let wakers = std::mem::take(&mut entry.wakers);
           inner.used += bytes;
           evict(&mut inner, Some(cache_key));
+          if failed {
+            forget_failures(&mut inner, cache_key);
+          }
           wakers
         }
         _ => Vec::new(),
@@ -420,6 +430,36 @@ fn evict(inner: &mut Inner, keep: Option<CacheKey>) {
       inner.used -= entry.bytes;
     }
   }
+}
+
+/// Forgets the failures asked for least recently past [`KEPT_FAILURES`], never `keep`.
+fn forget_failures(inner: &mut Inner, keep: CacheKey) {
+  let failed = |entry: &Entry| matches!(entry.state, ImageLoadState::Failed(_));
+  let mut count = inner.entries.values().filter(|entry| failed(entry)).count();
+  while count > KEPT_FAILURES {
+    let victim = inner
+      .entries
+      .iter()
+      .filter(|(key, entry)| **key != keep && failed(entry))
+      .min_by_key(|(_, entry)| entry.last_used)
+      .map(|(key, _)| *key);
+    let Some(victim) = victim else {
+      return;
+    };
+    inner.entries.remove(&victim);
+    count -= 1;
+  }
+}
+
+/// How many failed decodes the cache keeps now.
+#[cfg(test)]
+pub(super) fn failures(cache: &DecodedImages) -> usize {
+  let inner = cache.shared.inner.lock();
+  inner
+    .entries
+    .values()
+    .filter(|entry| matches!(entry.state, ImageLoadState::Failed(_)))
+    .count()
 }
 
 fn rgba_bytes(data: &ImageData) -> usize {

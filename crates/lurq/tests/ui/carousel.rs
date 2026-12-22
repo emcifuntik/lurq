@@ -294,3 +294,31 @@ fn a_sideways_scroll_comes_to_rest_on_a_slide() {
   assert_eq!(index.get(), 2);
   assert_eq!(slide_x(&mut stage, 2), 56.0);
 }
+
+#[test]
+fn autoplay_turned_off_and_on_again_keeps_one_timer() {
+  let playing = Signal::new(true);
+  let index = Signal::new(0);
+  let (plays, shown) = (playing.clone(), index.clone());
+  let mut stage = on_stage(move || {
+    let carousel = Carousel::new(slides(3)).index(shown.clone());
+    if plays.get() {
+      carousel.autoplay(Duration::from_secs(3))
+    } else {
+      carousel
+    }
+  });
+  let first = lurq::app::ctx::timers_alive_made_on_this_thread();
+  for _ in 0..4 {
+    playing.set(false);
+    stage.pass();
+    playing.set(true);
+    stage.pass();
+  }
+  assert_eq!(lurq::app::ctx::timers_alive_made_on_this_thread(), first);
+  // It still turns by itself.
+  let start = Instant::now();
+  stage.tree.tick_timers_at(start + Duration::from_secs(4));
+  stage.pass();
+  assert_eq!(index.get(), 1);
+}

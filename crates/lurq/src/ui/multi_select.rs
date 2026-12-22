@@ -1,7 +1,6 @@
 //! A multi select: several values chosen from a list that what is typed filters, held as tags in its box.
 
 use std::{
-  collections::HashMap,
   panic::Location,
   sync::{Arc, LazyLock, Mutex, Weak},
 };
@@ -41,13 +40,13 @@ struct Kept {
   alive: Weak<()>,
 }
 
-static KEPT: LazyLock<Mutex<HashMap<usize, Kept>>> = LazyLock::new(Default::default);
+static KEPT: LazyLock<Mutex<super::instances::Registry<usize, Kept>>> = LazyLock::new(Default::default);
 
 /// The tag the arrow keys are on in the multi select bound to `binding`, what keeps it while the multi select is
 /// in the tree, and whether a value was chosen since its last build: an option the last did not hold is held now.
 fn kept(binding: usize, chosen: &[usize]) -> (Signal<Option<usize>>, Arc<()>, bool) {
   let mut all = KEPT.lock().unwrap();
-  all.retain(|_, kept| kept.alive.strong_count() > 0);
+  all.prune(|kept| kept.alive.strong_count() > 0);
   if let Some(kept) = all.get_mut(&binding)
     && let Some(alive) = kept.alive.upgrade()
   {

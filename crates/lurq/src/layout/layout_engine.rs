@@ -220,11 +220,6 @@ pub(crate) enum OverlayLayoutRecord {
   },
 }
 
-thread_local! {
-  /// The copies of the modals' declarations the layers are built from, by revision: see [`modal_copy`].
-  static MODAL_COPIES: RefCell<std::collections::HashMap<u64, ModalCopy>> = RefCell::new(std::collections::HashMap::new());
-}
-
 /// A copy of a modal's declaration in the scope it was declared in.
 struct ModalCopy {
   theme: Option<crate::app::theme::Theme>,
@@ -232,95 +227,10 @@ struct ModalCopy {
   spec: Arc<ModalSpec>,
 }
 
-/// The declaration `spec` as its layer is built from it, in `scope`: the copy made at a pass before, while the
-/// declaration keeps its revision and its scope, and a new one otherwise. The declaration stays in the tree; a
-/// copy of a modal of thousands of nodes made at every pass cost as much as all the rest of it (issue #386).
-fn modal_copy(spec: &ModalSpec, scope: LayerScope<'_>) -> Arc<ModalSpec> {
-  MODAL_COPIES.with(|copies| {
-    let mut copies = copies.borrow_mut();
-    if let Some(copy) = copies.get(&spec.revision)
-      && copy.direction == scope.direction
-      && match (&copy.theme, scope.theme) {
-        (Some(kept), Some(theme)) => kept.same(theme),
-        (None, None) => true,
-        _ => false,
-      }
-    {
-      return copy.spec.clone();
-    }
-    let mut copy = spec.clone_for_reuse();
-    scope.put_on(&mut copy.node);
-    let copy = Arc::new(copy);
-    copies.insert(
-      spec.revision,
-      ModalCopy {
-        theme: scope.theme.cloned(),
-        direction: scope.direction,
-        spec: copy.clone(),
-      },
-    );
-    copy
-  })
-}
-
 /// The id of `node`, if it has one yet.
 fn assigned_id(node: &Node) -> Option<NodeId> {
   let id = node.node_id();
   id.is_assigned().then_some(id)
-}
-
-impl Clone for OverlayLayoutIndex {
-  fn clone(&self) -> Self {
-    Self {
-      elements: self.elements.clone(),
-      overlays: self.overlays.clone(),
-      dropdown_anchors: self.dropdown_anchors.clone(),
-    }
-  }
-}
-
-impl Clone for OverlayLayoutRecord {
-  fn clone(&self) -> Self {
-    match self {
-      Self::SelectMenu {
-        reuse_key,
-        origin,
-        state,
-        bounds,
-        visible,
-        theme,
-        direction,
-      } => Self::SelectMenu {
-        reuse_key: reuse_key.clone(),
-        origin: *origin,
-        state: state.clone(),
-        bounds: *bounds,
-        visible: *visible,
-        theme: theme.clone(),
-        direction: *direction,
-      },
-      Self::Overlay {
-        reuse_key,
-        origin,
-        spec,
-      } => Self::Overlay {
-        reuse_key: reuse_key.clone(),
-        origin: *origin,
-        spec: spec.clone_for_reuse(),
-      },
-      Self::Modal {
-        reuse_key,
-        origin,
-        spec,
-        parent,
-      } => Self::Modal {
-        reuse_key: reuse_key.clone(),
-        origin: *origin,
-        spec: spec.clone(),
-        parent: *parent,
-      },
-    }
-  }
 }
 
 /// The scroll container a node is in, while its layout is synced with the
@@ -426,6 +336,9 @@ pub(crate) struct LayoutEngine {
   /// Device pixels per logical pixel of the paint, for geometry that must
   /// match painted glyphs (rich-text links and underlines).
   paint_scale: Cell<f32>,
+  /// The copies of the modals' declarations the layers are built from, by revision: see [`Self::modal_copy`]. The
+  /// engine's own, so that they go with the tree it lays out.
+  modal_copies: RefCell<std::collections::HashMap<u64, ModalCopy>>,
   /// What each pass lays out from scratch, when `LURQ_LAYOUT_TRACE` asks
   /// (`layout_trace.rs`).
   #[cfg(feature = "perf_profile")]
@@ -749,6 +662,7 @@ impl LayoutEngine {
         reach: crate::layout::layout_result::Reach::UNKNOWN,
       }),
       paint_scale: Cell::new(1.0),
+      modal_copies: RefCell::default(),
       #[cfg(feature = "perf_profile")]
       trace: layout_trace::LayoutTrace::from_env(),
     }
@@ -858,7 +772,7 @@ impl LayoutEngine {
     };
     let index = {
       crate::app::profile_support::frame_section!("compute:overlay_index_walk");
-      Self::collect_overlay_index(node, &result)
+      self.collect_overlay_index(node, &result)
     };
     (result, index)
   }
@@ -891,11 +805,14 @@ impl LayoutEngine {
     result
   }
 
-  fn collect_overlay_index(node: &Node, layout: &LayoutResult) -> OverlayLayoutIndex {
+  fn collect_overlay_index(&self, node: &Node, layout: &LayoutResult) -> OverlayLayoutIndex {
     // A copy no layer holds any more is let go.
-    MODAL_COPIES.with(|copies| copies.borrow_mut().retain(|_, copy| Arc::strong_count(&copy.spec) > 1));
+    self
+      .modal_copies
+      .borrow_mut()
+      .retain(|_, copy| Arc::strong_count(&copy.spec) > 1);
     let mut index = OverlayLayoutIndex::default();
-    Self::collect_overlay_index_recursive(
+    self.collect_overlay_index_recursive(
       node,
       layout,
       0.0,
@@ -910,6 +827,7 @@ impl LayoutEngine {
   }
 
   fn collect_overlay_index_recursive(
+    &self,
     node: &Node,
     layout: &LayoutResult,
     abs_x: f32,
@@ -945,10 +863,10 @@ impl LayoutEngine {
         continue;
       }
       if child.modal_declaration().is_some() {
-        Self::index_child_modal(child, rect, scope.within(child), index);
+        self.index_child_modal(child, rect, scope.within(child), index);
       }
 
-      Self::collect_overlay_index_recursive(
+      self.collect_overlay_index_recursive(
         child,
         &child_layout.result,
         abs_x + child_layout.offset.x,
@@ -1016,9 +934,15 @@ impl LayoutEngine {
   }
 
   #[inline(never)]
-  fn index_child_modal(child: &Node, parent: ElementRect, scope: LayerScope<'_>, index: &mut OverlayLayoutIndex) {
+  fn index_child_modal(
+    &self,
+    child: &Node,
+    parent: ElementRect,
+    scope: LayerScope<'_>,
+    index: &mut OverlayLayoutIndex,
+  ) {
     if let Some(spec) = child.modal_declaration() {
-      let spec = modal_copy(spec, scope);
+      let spec = self.modal_copy(spec, scope);
       index.overlays.push(OverlayLayoutRecord::Modal {
         reuse_key: spec
           .node
@@ -1029,6 +953,35 @@ impl LayoutEngine {
         parent,
       });
     }
+  }
+
+  /// The declaration `spec` as its layer is built from it, in `scope`: the copy made at a pass before, while the
+  /// declaration keeps its revision and its scope, and a new one otherwise. The declaration stays in the tree; a
+  /// copy of a modal of thousands of nodes made at every pass cost as much as all the rest of it (issue #386).
+  fn modal_copy(&self, spec: &ModalSpec, scope: LayerScope<'_>) -> Arc<ModalSpec> {
+    let mut copies = self.modal_copies.borrow_mut();
+    if let Some(copy) = copies.get(&spec.revision)
+      && copy.direction == scope.direction
+      && match (&copy.theme, scope.theme) {
+        (Some(kept), Some(theme)) => kept.same(theme),
+        (None, None) => true,
+        _ => false,
+      }
+    {
+      return copy.spec.clone();
+    }
+    let mut copy = spec.clone_for_reuse();
+    scope.put_on(&mut copy.node);
+    let copy = Arc::new(copy);
+    copies.insert(
+      spec.revision,
+      ModalCopy {
+        theme: scope.theme.cloned(),
+        direction: scope.direction,
+        spec: copy.clone(),
+      },
+    );
+    copy
   }
 
   #[cfg_attr(not(feature = "perf_profile"), allow(dead_code))]

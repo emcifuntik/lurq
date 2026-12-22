@@ -1,11 +1,8 @@
 //! A menubar: the menus of an app in a row, File, Edit, View, each opened from its title.
 
-use std::{
-  collections::HashMap,
-  sync::{
-    Arc, LazyLock, Mutex, Weak,
-    atomic::{AtomicBool, Ordering},
-  },
+use std::sync::{
+  Arc, LazyLock, Mutex, Weak,
+  atomic::{AtomicBool, Ordering},
 };
 
 use super::{
@@ -367,12 +364,12 @@ impl State {
   }
 }
 
-static KEPT: LazyLock<Mutex<HashMap<usize, Kept>>> = LazyLock::new(Default::default);
+static KEPT: LazyLock<Mutex<super::instances::Registry<usize, Kept>>> = LazyLock::new(Default::default);
 
 /// What the bar of `open` keeps, with a signal and an anchor for each of its `count` menus.
 fn kept(open: &Signal<Option<usize>>, count: usize) -> Shared {
   let mut all = KEPT.lock().unwrap();
-  all.retain(|_, kept| kept.alive.strong_count() > 0);
+  all.prune(|kept| kept.alive.strong_count() > 0);
   let held = all
     .get(&open.id())
     .and_then(|kept| Some((kept.alive.upgrade()?, kept.state.clone())));

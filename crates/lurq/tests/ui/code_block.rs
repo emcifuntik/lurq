@@ -1140,3 +1140,27 @@ fn the_chevron_of_a_fold_stands_before_its_text_where_told() {
   let (chevron, text) = chevron_and_text(CodeBlockFoldIcon::Leading);
   assert!(chevron < text, "before it");
 }
+
+/// A mounted block keeps none of its refs once its window is gone: the observers of its lines and their room held
+/// what follows them, which holds those refs.
+#[cfg(debug_assertions)]
+#[test]
+fn a_mounted_block_keeps_no_ref_once_its_window_is_gone() {
+  use lurq::core::element_ref::refs_alive_made_on_this_thread as alive;
+
+  let before = alive();
+  let other = Signal::new(0);
+  let mut stage = Stage::in_app(App::new(), {
+    let other = other.clone();
+    move |ctx| {
+      let _ = other.get();
+      CodeBlock::new(MAIN).id("block").mount(ctx)
+    }
+  });
+  for render in 1..=3 {
+    other.set(render);
+    stage.pass();
+  }
+  drop(stage);
+  assert_eq!(alive(), before);
+}

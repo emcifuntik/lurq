@@ -53,6 +53,11 @@ const KEPT_STARTS: usize = 8;
 /// How long a load nobody holds is kept before it is stopped: what holds it is built again by every render, and
 /// lets go of it for a moment each time.
 const IDLE_GRACE: Duration = Duration::from_millis(250);
+/// How many failed loads nobody holds are kept, so that what asks for one again is told it failed and the
+/// network is not asked again: past this many, the ones asked for least recently are forgotten, and loaded again
+/// if they are asked for. Far more than the broken pictures a window shows at once, and few enough that an app
+/// that meets a new bad address on every page keeps a few kilobytes of them.
+const KEPT_FAILURES: usize = 256;
 /// A load wakes who waits for it once it has come this much further.
 const PROGRESS_STEP_BYTES: u64 = 256 * 1024;
 
@@ -1045,10 +1050,13 @@ impl Loader {
 
   /// Lets go of what nobody has held for a moment: the bytes of a load that ended, and a load still on its way,
   /// which is told to stop. A load that failed is kept, so that what asks for it again is told so and not sent
-  /// to the network again. The app's windows call this as they are drawn.
+  /// to the network again: a few hundred of them, those asked for least recently forgotten past that. The app's
+  /// windows call this as they are drawn.
   pub fn sweep(&self) {
     let now = Instant::now();
-    self.shared.entries.lock().retain(|_, entry| {
+    let mut entries = self.shared.entries.lock();
+    let mut failures = 0usize;
+    entries.retain(|_, entry| {
       if entry.holders.load(Ordering::Acquire) > 0 {
         return true;
       }
@@ -1057,7 +1065,10 @@ impl Loader {
         .lock()
         .is_some_and(|since| now.duration_since(since) >= IDLE_GRACE);
       match &*entry.state.lock() {
-        LoadState::Failed(_) => true,
+        LoadState::Failed(_) => {
+          failures += 1;
+          true
+        }
         LoadState::Ready(_) => !idle,
         LoadState::Loading { .. } => {
           if idle {
@@ -1067,6 +1078,20 @@ impl Loader {
         }
       }
     });
+    if failures > KEPT_FAILURES {
+      // The failures nobody holds, those asked for least recently first.
+      let mut idle: Vec<(u64, u64)> = entries
+        .iter()
+        .filter(|(_, entry)| {
+          entry.holders.load(Ordering::Acquire) == 0 && matches!(&*entry.state.lock(), LoadState::Failed(_))
+        })
+        .map(|(key, entry)| (entry.asked.load(Ordering::Relaxed), *key))
+        .collect();
+      idle.sort_unstable();
+      for (_, key) in idle.into_iter().take(failures - KEPT_FAILURES) {
+        entries.remove(&key);
+      }
+    }
   }
 
   /// How many loads are on their way.
@@ -1328,6 +1353,28 @@ mod tests {
     let entries = loader.shared.entries.lock();
     assert_eq!(entries.len(), 1, "the bytes are let go");
     assert!(entries.contains_key(&missing.cache_key()), "the failure is kept");
+  }
+
+  #[test]
+  fn failures_nobody_holds_are_kept_a_few_hundred_and_the_newest_stay() {
+    let folder = folder_of(&file("failures.bin", &[1]));
+    let loader = loader();
+    let source = |index: usize| Source::file(folder.join(format!("missing-{index}.bin")));
+    for index in 0..KEPT_FAILURES + 40 {
+      let load = loader.load(&source(index));
+      ended(&load);
+    }
+    loader.sweep();
+    let entries = loader.shared.entries.lock();
+    assert_eq!(entries.len(), KEPT_FAILURES);
+    assert!(
+      !entries.contains_key(&source(0).cache_key()),
+      "the oldest failure is forgotten"
+    );
+    assert!(
+      entries.contains_key(&source(KEPT_FAILURES + 39).cache_key()),
+      "the newest is kept"
+    );
   }
 
   #[test]

@@ -578,7 +578,7 @@ fn kept(binding: usize) -> Arc<Kept> {
     if let Some(kept) = all.get(&binding).and_then(Weak::upgrade) {
       return kept;
     }
-    all.retain(|_, kept| kept.strong_count() > 0);
+    super::instances::prune_as_it_grows(&mut all, |kept| kept.strong_count() > 0);
     let kept = Arc::new(Kept {
       open: Signal::new(false),
       anchor: ElementRef::new(),

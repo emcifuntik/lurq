@@ -2,7 +2,6 @@
 
 use std::{
   any::Any,
-  collections::HashMap,
   hash::{DefaultHasher, Hash, Hasher},
   panic::Location,
   sync::{Arc, LazyLock, Mutex, Weak},
@@ -756,11 +755,11 @@ struct Typed {
   alive: Weak<()>,
 }
 
-static TYPED: LazyLock<Mutex<HashMap<usize, Typed>>> = LazyLock::new(Default::default);
+static TYPED: LazyLock<Mutex<super::instances::Registry<usize, Typed>>> = LazyLock::new(Default::default);
 
 /// What is typed in the search row of the list of each select that has one, as [`TYPED`] is for a combobox: a
 /// select and a combobox bound to the one signal each keep their own.
-static SEARCHED: LazyLock<Mutex<HashMap<usize, Typed>>> = LazyLock::new(Default::default);
+static SEARCHED: LazyLock<Mutex<super::instances::Registry<usize, Typed>>> = LazyLock::new(Default::default);
 
 /// What is typed in the combobox bound to the signal `binding`, and what keeps it while the combobox is in the tree.
 /// `shown` is what the box shows of the value: when it is another than the last build's, the app or a choice changed
@@ -775,9 +774,13 @@ pub(crate) fn searched(binding: usize) -> (Signal<String>, Arc<()>) {
   typed_in(&SEARCHED, binding, None)
 }
 
-fn typed_in(all: &Mutex<HashMap<usize, Typed>>, binding: usize, shown: Option<&str>) -> (Signal<String>, Arc<()>) {
+fn typed_in(
+  all: &Mutex<super::instances::Registry<usize, Typed>>,
+  binding: usize,
+  shown: Option<&str>,
+) -> (Signal<String>, Arc<()>) {
   let mut all = all.lock().unwrap();
-  all.retain(|_, typed| typed.alive.strong_count() > 0);
+  all.prune(|typed| typed.alive.strong_count() > 0);
   if let Some(typed) = all.get_mut(&binding)
     && let Some(alive) = typed.alive.upgrade()
   {

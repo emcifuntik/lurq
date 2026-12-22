@@ -522,7 +522,7 @@ fn cursor(value: &Signal<String>) -> Cursor {
     if let Some(cursor) = cursors.get(&value.id()).and_then(Weak::upgrade) {
       return cursor;
     }
-    cursors.retain(|_, cursor| cursor.strong_count() > 0);
+    super::instances::prune_as_it_grows(&mut cursors, |cursor| cursor.strong_count() > 0);
     let cursor = Arc::new(CursorState {
       focused: Signal::new(false),
       at: Signal::new(0),

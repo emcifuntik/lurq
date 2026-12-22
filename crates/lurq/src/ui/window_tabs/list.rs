@@ -34,11 +34,16 @@ impl WindowTabsView {
   /// list has no room for it, the last first. The layout says it left through the tab's ref, which renders the
   /// tabs again with it in the More button's menu before the frame is painted.
   pub(super) fn leaving(&self, index: usize, separator: Option<Element>, element: Element) -> Element {
-    let kept = self.kept.clone();
+    // Not all the tabs keep: that holds the tab's ref, which holds this observer, and would keep them all for good.
+    let (dropped, open, revision) = (
+      self.kept.dropped.clone(),
+      self.kept.open.clone(),
+      self.kept.revision.clone(),
+    );
     self.kept.tab_ref(index).observe_rect_before_paint(move |rect| {
       let gone = rect.width <= 0.0 && rect.height <= 0.0;
       let none = {
-        let mut dropped = kept.dropped.lock();
+        let mut dropped = dropped.lock();
         if dropped.len() <= index {
           dropped.resize(index + 1, false);
         }
@@ -49,10 +54,12 @@ impl WindowTabsView {
         !dropped.contains(&true)
       };
       // With every tab back in the strip the More button is gone, and its menu with it.
-      if none && kept.open.get_untracked() {
-        kept.open.set(false);
+      if none && open.get_untracked() {
+        open.set(false);
       }
-      kept.moved();
+      if let Some(revision) = &revision {
+        revision.update(|revision| *revision += 1);
+      }
     });
     // Where the tabs shrink first, it gives way down to the tab's least width, with the separator and the gap
     // before it, and leaves once every tab is at its least.

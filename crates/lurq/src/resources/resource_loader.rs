@@ -1,4 +1,9 @@
-use std::{collections::HashMap, io::ErrorKind, path::PathBuf, sync::Arc};
+use std::{
+  collections::{HashMap, VecDeque},
+  io::ErrorKind,
+  path::PathBuf,
+  sync::Arc,
+};
 
 use parking_lot::RwLock;
 use ureq::{RequestBuilder, typestate::WithoutBody};
@@ -8,8 +13,81 @@ use crate::resources::{
 };
 
 type PendingMap = Arc<RwLock<HashMap<Arc<str>, ResourceConfig>>>;
-type ResolvedMap = Arc<RwLock<HashMap<Arc<str>, Arc<Vec<u8>>>>>;
-type ErrorMap = Arc<RwLock<HashMap<Arc<str>, ResourceError>>>;
+type ResolvedMap = Arc<RwLock<ArrivedBytes>>;
+type ErrorMap = Arc<RwLock<KeptErrors>>;
+
+/// How many failed resources the loader keeps the error of, so that a node that asks for one again is told so
+/// and not loaded again: the oldest failures past this many are forgotten, and loaded again if they are asked for.
+/// More than an app shows broken at once, and few enough that an app that meets a new bad address on every page
+/// keeps a few kilobytes of them.
+const KEPT_RESOURCE_ERRORS: usize = 256;
+
+/// The errors of the failed resources, the oldest let go of past [`KEPT_RESOURCE_ERRORS`].
+#[derive(Default)]
+struct KeptErrors {
+  errors: HashMap<Arc<str>, (ResourceError, u64)>,
+  clock: u64,
+}
+
+impl KeptErrors {
+  fn get(&self, path: &str) -> Option<&ResourceError> {
+    self.errors.get(path).map(|(error, _)| error)
+  }
+
+  fn insert(&mut self, path: Arc<str>, error: ResourceError) {
+    self.clock += 1;
+    if self.errors.len() >= KEPT_RESOURCE_ERRORS
+      && !self.errors.contains_key(&path)
+      && let Some(oldest) = self
+        .errors
+        .iter()
+        .min_by_key(|(_, (_, at))| *at)
+        .map(|(path, _)| path.clone())
+    {
+      self.errors.remove(&oldest);
+    }
+    self.errors.insert(path, (error, self.clock));
+  }
+}
+
+/// How many resources with no time to live the loader keeps the bytes of until they are asked for, and how many
+/// bytes of them: the oldest past either are let go of, and loaded again if they are asked for after all. What a node
+/// waits for is taken at the next pass; what stays is of nodes that went before it arrived.
+const KEPT_ARRIVED: usize = 256;
+const KEPT_ARRIVED_BYTES: usize = 64 * 1024 * 1024;
+
+/// The bytes that arrived with no time to live, each until it is asked for, in the order they arrived.
+#[derive(Default)]
+struct ArrivedBytes {
+  arrived: VecDeque<(Arc<str>, Arc<Vec<u8>>)>,
+  bytes: usize,
+}
+
+impl ArrivedBytes {
+  fn take(&mut self, path: &str) -> Option<Arc<Vec<u8>>> {
+    let at = self.arrived.iter().position(|(arrived, _)| &**arrived == path)?;
+    let (_, data) = self.arrived.remove(at)?;
+    self.bytes -= data.len();
+    Some(data)
+  }
+
+  /// Keeps `data` until it is asked for. The latest is kept however large it is: what waits for it would never have
+  /// it otherwise.
+  fn insert(&mut self, path: Arc<str>, data: Arc<Vec<u8>>) {
+    self.take(&path);
+    self.bytes += data.len();
+    self.arrived.push_back((path, data));
+    while self.arrived.len() > 1 && (self.arrived.len() > KEPT_ARRIVED || self.bytes > KEPT_ARRIVED_BYTES) {
+      if let Some((_, oldest)) = self.arrived.pop_front() {
+        self.bytes -= oldest.len();
+      }
+    }
+  }
+
+  fn clear(&mut self) {
+    *self = Self::default();
+  }
+}
 
 #[derive(Default)]
 pub struct LoaderConfig {
@@ -39,8 +117,8 @@ impl ResourceLoader {
       cache: ResourceCache::default(),
       pool: ThreadPool::new(4),
       pending: Arc::new(RwLock::new(HashMap::default())),
-      resolved: Arc::new(RwLock::new(HashMap::default())),
-      errors: Arc::new(RwLock::new(HashMap::default())),
+      resolved: Arc::default(),
+      errors: Arc::default(),
       config: Arc::new(LoaderConfig::default()),
     }
   }
@@ -62,6 +140,8 @@ impl ResourceLoader {
     self.resolved.write().clear();
   }
 
+  /// What `path` is, or [`LoadResourceResult::Pending`] while it is loaded: asked for again then, it is not loaded a
+  /// second time.
   pub fn load_resource(&self, path: &Arc<str>, config: Option<ResourceConfig>) -> LoadResourceResult {
     if let Some(c) = self.get(path) {
       return c;
@@ -71,7 +151,15 @@ impl ResourceLoader {
 
     {
       let mut w = self.pending.write();
-      w.insert(path.clone(), config);
+      // It may have arrived since it was asked for above: a load puts its result down before it stops being pending.
+      if !w.contains_key(path)
+        && let Some(c) = self.get(path)
+      {
+        return c;
+      }
+      if w.insert(path.clone(), config).is_some() {
+        return LoadResourceResult::Pending;
+      }
     }
 
     if path.starts_with("http://") || path.starts_with("https://") {
@@ -95,8 +183,14 @@ impl ResourceLoader {
       return Some(LoadResourceResult::Loaded(c.data.clone()));
     }
 
-    let mut w = self.resolved.write();
-    w.remove(path).map(LoadResourceResult::Loaded)
+    self.resolved.write().take(path).map(LoadResourceResult::Loaded)
+  }
+
+  /// Keeps `path` as failed though its bytes arrived, where they are not what was asked for: asked for again, it is
+  /// told so and not loaded again.
+  #[cfg(feature = "image")]
+  pub(crate) fn fail(&self, path: &Arc<str>, error: ResourceError) {
+    self.errors.write().insert(path.clone(), error);
   }
 
   pub fn set_config(&mut self, config: LoaderConfig) {
@@ -111,12 +205,10 @@ impl ResourceLoader {
     path: Arc<str>,
     result: LoadResourceResult,
   ) {
-    let config = {
-      let mut w = pending.write();
-      let Some(c) = w.remove(&path) else {
-        return;
-      };
-      c
+    // Held until the result is where it is asked for, so that `load_resource` finds one or the other.
+    let mut pending = pending.write();
+    let Some(config) = pending.remove(&path) else {
+      return;
     };
 
     match result {
@@ -129,8 +221,7 @@ impl ResourceLoader {
         }
       }
       LoadResourceResult::Error(err) => {
-        let mut w = errors.write();
-        w.insert(path, err);
+        errors.write().insert(path, err);
       }
       _ => {}
     }
@@ -227,5 +318,81 @@ impl ResourceLoader {
     root.push(path.to_string());
 
     root
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn bytes_nothing_asks_for_are_bounded() {
+    let mut kept = ArrivedBytes::default();
+    let path = |index: usize| -> Arc<str> { Arc::from(format!("arrived-{index}")) };
+    for index in 0..KEPT_ARRIVED + 50 {
+      kept.insert(path(index), Arc::new(vec![0; 16]));
+    }
+    assert_eq!((kept.arrived.len(), kept.bytes), (KEPT_ARRIVED, KEPT_ARRIVED * 16));
+    // The oldest are the ones let go of, and one that is taken is not kept.
+    assert!(kept.take(&path(0)).is_none());
+    assert!(kept.take(&path(KEPT_ARRIVED + 49)).is_some());
+    assert_eq!(kept.bytes, (KEPT_ARRIVED - 1) * 16);
+
+    // By their bytes too, but for the latest, which something may wait for.
+    let large = KEPT_ARRIVED_BYTES + 1;
+    kept.insert(path(0), Arc::new(vec![0; large]));
+    assert_eq!((kept.arrived.len(), kept.bytes), (1, large));
+    kept.insert(path(1), Arc::new(vec![0; 16]));
+    assert_eq!((kept.arrived.len(), kept.bytes), (1, 16));
+  }
+
+  #[test]
+  fn files_loaded_and_not_asked_for_again_leave_a_bounded_number_of_them() {
+    let dir = std::env::temp_dir().join(format!("lurq-arrived-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut loader = ResourceLoader::new();
+    loader.set_root(dir.clone());
+    for index in 0..KEPT_ARRIVED + 20 {
+      std::fs::write(dir.join(index.to_string()), b"data").unwrap();
+      loader.load_resource(&Arc::from(index.to_string()), None);
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !loader.pending.read().is_empty() {
+      assert!(std::time::Instant::now() < deadline, "the files are not loaded");
+      std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(loader.resolved.read().arrived.len(), KEPT_ARRIVED);
+    drop(loader);
+    std::fs::remove_dir_all(&dir).ok();
+  }
+
+  #[test]
+  fn failed_resources_kept_are_bounded() {
+    let loader = ResourceLoader::new();
+    let first: Arc<str> = Arc::from("lurq-missing-resource-first");
+    assert!(matches!(
+      loader.load_resource(&first, None),
+      LoadResourceResult::Pending
+    ));
+    let failed = |path: &Arc<str>| {
+      let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+      while !matches!(loader.get(path), Some(LoadResourceResult::Error(_))) {
+        assert!(std::time::Instant::now() < deadline, "{path} does not fail");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+      }
+    };
+    failed(&first);
+    // A failure is kept: asked again, it is told so, and nothing reads it again.
+    assert!(matches!(
+      loader.load_resource(&first, None),
+      LoadResourceResult::Error(_)
+    ));
+    assert!(loader.pending.read().is_empty());
+    for index in 0..KEPT_RESOURCE_ERRORS + 50 {
+      let path: Arc<str> = Arc::from(format!("lurq-missing-resource-{index}"));
+      loader.load_resource(&path, None);
+      failed(&path);
+    }
+    assert_eq!(loader.errors.read().errors.len(), KEPT_RESOURCE_ERRORS);
   }
 }

@@ -610,3 +610,21 @@ fn right_to_left_a_mounted_bar_follows_its_room_as_it_does_left_to_right() {
   stage.frame();
   assert!(stage.paints("Duplicate"), "its labels are back with the room");
 }
+
+/// A mounted bar keeps none of its refs once its window is gone: the observers of its last button and of the bar
+/// held what the bar measures, which holds those refs.
+#[cfg(debug_assertions)]
+#[test]
+fn a_mounted_bar_keeps_no_ref_once_its_window_is_gone() {
+  use lurq::core::element_ref::refs_alive_made_on_this_thread as alive;
+
+  let before = alive();
+  let (width, moved) = (lurq::core::Signal::new(700.0), Arc::new(AtomicUsize::new(0)));
+  let mut stage = roomed(&width, &moved, false);
+  stage.pass();
+  width.set(200.0);
+  stage.pass();
+  stage.pass();
+  drop(stage);
+  assert_eq!(alive(), before);
+}

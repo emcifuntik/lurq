@@ -593,7 +593,7 @@ fn kept(binding: usize, value: Color, format: ColorFormat) -> Arc<Kept> {
       drop(given);
       return kept;
     }
-    all.retain(|_, kept| kept.strong_count() > 0);
+    super::instances::prune_as_it_grows(&mut all, |kept| kept.strong_count() > 0);
     let kept = Arc::new(Kept {
       hsv: Mutex::new(value.to_hsv()),
       current: Mutex::new(value),

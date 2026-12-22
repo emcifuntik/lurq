@@ -1121,10 +1121,14 @@ impl FieldView {
       if let Some(height) = label_height {
         // Where each was laid out last, as it says itself: the label's top, and the body's.
         let tops = Arc::new(Mutex::new((None::<f32>, None::<f32>)));
+        // The label's ref is held weakly: the label's own observer holds this, and a strong ref would keep the
+        // label's state, and the observer, for good.
         let settle = {
-          let label_at = label_at.clone();
+          let label_at = label_at.downgrade();
           move |tops: &(Option<f32>, Option<f32>)| {
-            if let (Some(label), Some(body)) = *tops {
+            if let (Some(label), Some(body)) = *tops
+              && let Some(label_at) = label_at.upgrade()
+            {
               label_at.set_size(None, Some(if body > label + 0.5 { Dimension::Auto } else { height }));
             }
           }

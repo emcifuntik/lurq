@@ -1145,12 +1145,14 @@ thread_local! {
   static TREES: std::cell::RefCell<HashMap<Arc<str>, Arc<TreeKept>>> = std::cell::RefCell::default();
 }
 
-/// What the tree named `name` keeps: what it kept at its last build, or a new one.
+/// What the tree named `name` keeps: what it kept at its last build, or a new one. What the other trees kept goes
+/// once nothing built of them holds any of it: they left the window.
 fn tree_kept(name: Option<&Arc<str>>) -> Arc<TreeKept> {
   let name = name.cloned().unwrap_or_else(|| Arc::from(""));
   TREES.with(|all| {
+    let mut all = all.borrow_mut();
+    all.retain(|kept_name, kept| *kept_name == name || kept.held());
     all
-      .borrow_mut()
       .entry(name)
       .or_insert_with(|| {
         Arc::new(TreeKept {
@@ -1163,6 +1165,16 @@ fn tree_kept(name: Option<&Arc<str>>) -> Arc<TreeKept> {
 }
 
 impl TreeKept {
+  /// Whether anything built of the tree still holds what it keeps: a drag under way, a row's menu or its ref, which
+  /// the elements of its rows hold while they are in a window.
+  fn held(self: &Arc<Self>) -> bool {
+    if Arc::strong_count(self) > 1 {
+      return true;
+    }
+    let rows = self.rows.lock().unwrap();
+    rows.drag.is_some() || rows.menus.values().any(Signal::is_shared) || rows.refs.values().any(ElementRef::is_shared)
+  }
+
   /// The signal of the menu of the row `path`, the same from one build to the next.
   fn menu(&self, path: &Arc<str>) -> Signal<bool> {
     let mut rows = self.rows.lock().unwrap();

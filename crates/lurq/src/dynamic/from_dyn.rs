@@ -875,17 +875,19 @@ mod mirrors {
     let target = Signal::new(to(&source.get_untracked())?);
     let weak = target.downgrade();
     let back_to = to.clone();
-    // Held as long as each signal is: the source's tells a target that may be gone, the target's keeps the source.
-    std::mem::forget(source.subscribe(move |value| {
+    // The source's subscription is kept by the target's, which is held as long as the target is: once the target
+    // is gone, nothing of it is left on the source. The target's keeps the source.
+    let forward = source.subscribe(move |value| {
       if let Some(target) = weak.upgrade()
         && let Some(mirrored) = to(value)
         && target.get_untracked() != mirrored
       {
         target.set(mirrored);
       }
-    }));
+    });
     let back = source.clone();
     std::mem::forget(target.subscribe(move |value| {
+      let _forward = &forward;
       if back_to(&back.get_untracked()).as_ref() != Some(value)
         && let Some(value) = from(value)
       {

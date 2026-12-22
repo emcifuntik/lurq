@@ -27,7 +27,7 @@ use crate::{
     theme::{PaletteColor, RadiusSize, Theme},
   },
   components::{Column, Row, Stack},
-  core::{ElementRect, ElementRefMut, Signal, element_ref::WeakElementRef},
+  core::{ElementRect, ElementRefMut, Signal, element_ref::WeakElementRef, signal::SubscriptionSlot},
   layout::{Alignment, stack_alignment::StackAlignment},
   node::{
     BackgroundColor, CursorIcon, Element, HitTestBehavior, color::Color, dimension::Dimension, transform::Transform2D,
@@ -1477,25 +1477,22 @@ struct SplitterHost {
   /// The sizes where the app gives no signal for them.
   own: Signal<Vec<f32>>,
   link: Arc<HostLink>,
-  /// The signal of the sizes the host listens to, by its id.
-  watched: Mutex<Option<usize>>,
+  /// The host's subscription to the signal of the sizes, made again only when it is given another signal.
+  watched: SubscriptionSlot<Vec<f32>>,
 }
 
 impl SplitterHost {
   /// Listens to `sizes`, where it is another signal than before: a write that is not the splitter's renders the
-  /// host again.
-  fn watch(&self, ctx: &mut Ctx, sizes: &Signal<Vec<f32>>) {
-    let mut watched = self.watched.lock();
-    if *watched == Some(sizes.id()) {
-      return;
-    }
-    *watched = Some(sizes.id());
-    let link = self.link.clone();
-    ctx.watch(sizes, move |value: &Vec<f32>| {
-      let ours = link.written.lock().as_ref() == Some(value);
-      if !ours {
-        link.settled();
-      }
+  /// host again. The subscription to the signal before goes.
+  fn watch(&self, sizes: &Signal<Vec<f32>>) {
+    self.watched.subscribe(sizes, || {
+      let link = self.link.clone();
+      Box::new(move |value: &Vec<f32>| {
+        let ours = link.written.lock().as_ref() == Some(value);
+        if !ours {
+          link.settled();
+        }
+      })
     });
   }
 }
@@ -1513,14 +1510,14 @@ impl Component for SplitterHost {
         drag: Arc::new(Mutex::new(None)),
         current: Mutex::new(std::sync::Weak::new()),
       }),
-      watched: Mutex::new(None),
+      watched: SubscriptionSlot::default(),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let mut splitter = ctx.props::<SplitterProps>().splitter.lock().clone();
     let sizes = splitter.sizes.clone().unwrap_or_else(|| self.own.clone());
-    self.watch(ctx, &sizes);
+    self.watch(&sizes);
     splitter.sizes = Some(sizes);
     splitter.host = Some(self.link.clone());
     splitter.build(&current_theme())

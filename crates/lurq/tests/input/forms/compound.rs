@@ -438,3 +438,48 @@ fn text_quad_style(tree: &Tree, expected: &str) -> Option<TextStyle> {
       _ => None,
     })
 }
+
+thread_local! {
+  static TEXT_INPUT_FORM: std::cell::RefCell<Option<FormHandle>> = const { std::cell::RefCell::new(None) };
+}
+
+struct RerenderedTextInputHost {
+  form: FormHandle,
+}
+
+impl Component for RerenderedTextInputHost {
+  type Props = ();
+
+  fn create(ctx: &mut Ctx) -> Self {
+    let form = ctx.form(FormOptions::new().field("email", "").field("tick", 0.0));
+    TEXT_INPUT_FORM.with(|held| *held.borrow_mut() = Some(form.clone()));
+    Self { form }
+  }
+
+  fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
+    // A label of its own each time, so that the input renders again with its host.
+    let label = format!("Email {}", self.form.number("tick").get());
+    ctx.form_view(self.form.clone(), |ctx| {
+      Column::new()
+        .width(200.0)
+        .child(ctx.mount::<FormTextInput>(FormTextInputProps::new(self.form.string_control("email")).label(label)))
+    })
+  }
+}
+
+#[test]
+fn a_form_text_input_subscribes_to_its_value_once_however_often_it_renders() {
+  let mut tree = Tree::new();
+  tree.mount_root::<RerenderedTextInputHost>(&mut App::new(), ());
+  run_pass(&mut tree);
+  let form = TEXT_INPUT_FORM
+    .with(|held| held.borrow().clone())
+    .expect("the host made its form");
+  let email = form.string("email");
+  let first = email.observers_now();
+  for tick in 1..=5 {
+    form.number("tick").set(f64::from(tick));
+    run_pass(&mut tree);
+  }
+  assert_eq!(email.observers_now(), first, "a render adds no subscriber to the field");
+}

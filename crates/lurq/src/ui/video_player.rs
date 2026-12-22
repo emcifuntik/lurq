@@ -1761,7 +1761,8 @@ impl Component for VideoPlayerHost {
     // Before the frame is painted: the form that fits the width it was laid out at, so that no frame shows another.
     // Its height follows a width the app gave it at its aspect, in the same frame.
     let (bucket_of, last) = (live.bucket.clone(), Arc::new(AtomicU8::new(0)));
-    let (root, follows, aspect) = (live.root.mutable(), live.follows.clone(), live.aspect.clone());
+    // The root held weakly: the observer is the root's own, and a strong ref would keep both for good.
+    let (root, follows, aspect) = (live.root.downgrade(), live.follows.clone(), live.aspect.clone());
     let (filling, rested) = (live.filling.clone(), live.rested.clone());
     live.root.observe_rect_before_paint(move |rect| {
       let now = bucket(rect.width);
@@ -1776,7 +1777,9 @@ impl Component for VideoPlayerHost {
       if follows.load(Ordering::Relaxed) {
         let aspect = f32::from_bits(aspect.load(Ordering::Relaxed));
         height = shaped(rect.width, aspect);
-        root.set_size(None, Some(Dimension::Px(height)));
+        if let Some(root) = root.upgrade() {
+          root.set_size(None, Some(Dimension::Px(height)));
+        }
       }
       *rested.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = (rect.width, height);
     });

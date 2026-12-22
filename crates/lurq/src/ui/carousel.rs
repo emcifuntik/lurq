@@ -689,14 +689,15 @@ impl Component for CarouselHost {
 }
 
 impl CarouselHost {
-  /// Starts the timer that turns the carousel by itself, once it is asked to, and stops it once it is not.
+  /// Starts the timer that turns the carousel by itself, once it is asked to, and stops it once it is not. The
+  /// timer is made once and kept by the component's ctx, so it is started again rather than made anew.
   fn autoplay(&self, ctx: &mut Ctx, carousel: &Carousel, places: usize) {
     let mut timer = self.timer.lock();
     match carousel.autoplay {
       Some(every) if places > 1 && !carousel.disabled => {
-        if timer.is_none() {
+        let interval = timer.get_or_insert_with(|| {
           let (stopped, root, advance) = (self.stopped.clone(), self.root.clone(), self.advance.clone());
-          let interval = ctx.create_interval(every, move || {
+          ctx.create_interval(every, move || {
             if stopped.load(Ordering::Relaxed) || root.hovered() || root.focus_visible_within() {
               return;
             }
@@ -704,13 +705,15 @@ impl CarouselHost {
             if let Some(advance) = advance {
               advance();
             }
-          });
+          })
+        });
+        if !interval.is_active() {
+          interval.set_duration(every);
           interval.start();
-          *timer = Some(interval);
         }
       }
       _ => {
-        if let Some(interval) = timer.take() {
+        if let Some(interval) = timer.as_ref() {
           interval.stop();
         }
       }

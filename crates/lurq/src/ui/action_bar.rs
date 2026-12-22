@@ -637,9 +637,13 @@ impl Fits {
     }
     if !held.compact && !held.whole {
       // A ref that was laid out before tells of a box only where it is another: a new one tells of its first.
+      // Their observers hold what is measured weakly: it holds the refs, and the host holds it while mounted.
       let last = ElementRef::new();
-      let (state, turn) = (self.held.clone(), self.turn.clone());
+      let (state, turn) = (Arc::downgrade(&self.held), self.turn.clone());
       last.observe_rect_before_paint(move |rect| {
+        let Some(state) = state.upgrade() else {
+          return;
+        };
         let changed = {
           let mut held = state.lock();
           if !held.whole {
@@ -655,8 +659,11 @@ impl Fits {
       });
       held.last = last;
       let bar = ElementRef::new();
-      let (state, turn) = (self.held.clone(), self.turn.clone());
+      let (state, turn) = (Arc::downgrade(&self.held), self.turn.clone());
       bar.observe_rect_before_paint(move |rect| {
+        let Some(state) = state.upgrade() else {
+          return;
+        };
         let changed = {
           let mut held = state.lock();
           if !held.whole {
@@ -706,7 +713,7 @@ impl More {
     // is painted.
     slot.observe_rect_before_paint(move |rect| {
       let now = rect.width <= 0.0 && rect.height <= 0.0;
-      if told.get_untracked().get(index).copied().unwrap_or(false) == now {
+      if told.with_untracked(|dropped| dropped.get(index).copied().unwrap_or(false)) == now {
         return;
       }
       told.update(|told| {
@@ -716,7 +723,7 @@ impl More {
         told[index] = now;
       });
       // With every action back in the bar the More button is gone, and its menu with it.
-      if open.get_untracked() && !told.get_untracked().contains(&true) {
+      if open.get_untracked() && !told.with_untracked(|dropped| dropped.contains(&true)) {
         open.set(false);
       }
     });

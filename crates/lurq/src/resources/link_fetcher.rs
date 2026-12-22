@@ -35,6 +35,11 @@ use super::{Load, LoadError, LoadState, LoadWaker, Loader, Source, link_meta::Li
 /// puts a deal of script before its tags.
 pub const DEFAULT_LINK_HEAD_BYTES: u64 = 512 * 1024;
 
+/// How many pages [`PageFetcher`] keeps what they say of, the least recently asked for let go of first: far more
+/// than the previews a window shows at once, so that a feed scrolled back shows its previews at once, and few
+/// enough that an app that shows a preview of every link it meets keeps a few hundred kilobytes of them.
+const KEPT_LINK_PAGES: usize = 512;
+
 /// Why what a page says about itself could not be had.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LinkPreviewError {
@@ -170,11 +175,49 @@ enum Kept {
   Ended(LinkFetch),
 }
 
+/// What [`PageFetcher`] keeps of the pages, by their address, and when each was last asked for.
+#[derive(Default)]
+struct KeptPages {
+  pages: HashMap<Arc<str>, (Kept, u64)>,
+  clock: u64,
+}
+
+impl KeptPages {
+  fn get(&mut self, url: &str) -> Option<&Kept> {
+    self.clock += 1;
+    let clock = self.clock;
+    let (kept, used) = self.pages.get_mut(url)?;
+    *used = clock;
+    Some(kept)
+  }
+
+  /// Keeps `kept` for `url`, and lets go of the page least recently asked for where there are more than
+  /// [`KEPT_LINK_PAGES`].
+  fn insert(&mut self, url: &str, kept: Kept) {
+    self.clock += 1;
+    if let Some(page) = self.pages.get_mut(url) {
+      *page = (kept, self.clock);
+      return;
+    }
+    if self.pages.len() >= KEPT_LINK_PAGES
+      && let Some(oldest) = self
+        .pages
+        .iter()
+        .min_by_key(|(_, (_, used))| *used)
+        .map(|(url, _)| url.clone())
+    {
+      self.pages.remove(&oldest);
+    }
+    self.pages.insert(Arc::from(url), (kept, self.clock));
+  }
+}
+
 /// lurq's own fetcher: it reads the start of a page through the app's loader and keeps what the page says in
-/// memory, by its address. A page that failed stays failed until it is [forgotten](Self::forget).
+/// memory, by its address: 512 pages, the least recently asked for let go of first. A page that
+/// failed stays failed until it is [forgotten](Self::forget) or let go of.
 pub struct PageFetcher {
   head_bytes: RwLock<u64>,
-  kept: Mutex<HashMap<Arc<str>, Kept>>,
+  kept: Mutex<KeptPages>,
 }
 
 impl Default for PageFetcher {
@@ -187,7 +230,7 @@ impl PageFetcher {
   pub fn new() -> Self {
     Self {
       head_bytes: RwLock::new(DEFAULT_LINK_HEAD_BYTES),
-      kept: Mutex::new(HashMap::new()),
+      kept: Mutex::default(),
     }
   }
 
@@ -200,12 +243,12 @@ impl PageFetcher {
   /// Forgets what is kept of `url`, so that its page is read again when it is next asked for: the way to try
   /// again one that failed, or to see one that changed. `true` where something was kept.
   pub fn forget(&self, url: &str) -> bool {
-    self.kept.lock().remove(url).is_some()
+    self.kept.lock().pages.remove(url).is_some()
   }
 
   /// Forgets every page.
   pub fn clear(&self) {
-    self.kept.lock().clear();
+    self.kept.lock().pages.clear();
   }
 
   /// The request lurq makes of a page: what tells the server a page is wanted, and who asks. A text that is no
@@ -238,7 +281,7 @@ impl LinkFetcher for PageFetcher {
           )));
         };
         let load = loader.load_start(&Self::source(url), *self.head_bytes.read());
-        kept.insert(Arc::from(url), Kept::Loading(load.clone()));
+        kept.insert(url, Kept::Loading(load.clone()));
         load
       }
     };
@@ -249,7 +292,7 @@ impl LinkFetcher for PageFetcher {
       LoadState::Ready(bytes) => LinkFetch::ready(LinkMeta::from_html(url, &bytes)),
       LoadState::Failed(error) => LinkFetch::Failed(LinkPreviewError::of_load(&error)),
     };
-    kept.insert(Arc::from(url), Kept::Ended(ended.clone()));
+    kept.insert(url, Kept::Ended(ended.clone()));
     ended
   }
 }
@@ -426,6 +469,44 @@ mod tests {
     assert!(fetcher.forget("page.html"));
     assert_eq!(fetcher.held("page.html"), None);
     assert!(!fetcher.forget("page.html"));
+  }
+
+  #[test]
+  fn pages_kept_are_bounded_the_least_recently_asked_for_going_first() {
+    let folder = std::env::temp_dir().join(format!("lurq-link-fetcher-kept-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let loader = Loader::new();
+    loader.root(&folder);
+    let fetcher = PageFetcher::new();
+    let wake = waker();
+    let ended = |url: &str| {
+      let request = LinkRequest::new(url, Some(&loader), &wake);
+      let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+      loop {
+        match fetcher.fetch(&request) {
+          LinkFetch::Loading => {
+            assert!(std::time::Instant::now() < deadline, "{url} does not end");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+          }
+          ended => return ended,
+        }
+      }
+    };
+    // Pages that are not there: each fails, and is kept failed.
+    assert!(matches!(ended("first.html"), LinkFetch::Failed(_)));
+    for index in 0..KEPT_LINK_PAGES + 50 {
+      ended(&format!("missing-{index}.html"));
+      // Asked for again and again, the first is never the least recently asked for.
+      assert!(fetcher.held("first.html").is_some());
+    }
+    assert_eq!(fetcher.kept.lock().pages.len(), KEPT_LINK_PAGES);
+    assert!(fetcher.held("first.html").is_some());
+    assert!(fetcher.held("missing-0.html").is_none());
+    assert!(
+      fetcher
+        .held(&format!("missing-{}.html", KEPT_LINK_PAGES + 49))
+        .is_some()
+    );
   }
 
   #[test]

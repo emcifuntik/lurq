@@ -1306,13 +1306,13 @@ impl ToolbarView {
       // painted, so the first frame at a width has its menu, its lines and its More button as they settle.
       reference.observe_rect_before_paint(move |rect| {
         let now = rect.width <= 0.0 && rect.height <= 0.0;
-        if dropped.get_untracked().get(index).copied() != Some(now) {
+        if dropped.with_untracked(|dropped| dropped.get(index).copied()) != Some(now) {
           dropped.update(|dropped| {
             dropped.resize(count.max(dropped.len()), false);
             dropped[index] = now;
           });
           // With everything back in the bar the More button is gone, and its menu with it.
-          if !always && !dropped.get_untracked().contains(&true) {
+          if !always && !dropped.with_untracked(|dropped| dropped.contains(&true)) {
             put(&open, false);
           }
         }

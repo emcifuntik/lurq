@@ -797,3 +797,28 @@ fn a_render_of_what_holds_a_mounted_splitter_does_not_end_a_drag() {
   stage.pass();
   assert_eq!(width(&mut stage, "a"), 180.0);
 }
+
+#[test]
+fn a_mounted_splitter_given_another_signal_of_its_sizes_lets_go_of_the_one_before() {
+  let all: Vec<Signal<Vec<f32>>> = (0..4).map(|_| Signal::new(Vec::new())).collect();
+  let which = Signal::new(0_usize);
+  let mut stage = Stage::new({
+    let (all, which) = (all.clone(), which.clone());
+    move |ctx| three().sizes(all[which.get()].clone()).mount(ctx)
+  });
+  stage.pass();
+  for next in 1..all.len() {
+    which.set(next);
+    stage.pass();
+  }
+  let left: Vec<usize> = all[..all.len() - 1].iter().map(Signal::observers_now).collect();
+  assert_eq!(
+    left,
+    vec![0; all.len() - 1],
+    "the signals given before have no subscriber left"
+  );
+  assert!(
+    all[all.len() - 1].observers_now() > 0,
+    "the signal given now is listened to"
+  );
+}

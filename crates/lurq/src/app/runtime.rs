@@ -132,7 +132,11 @@ pub use touch::TouchMomentum;
 pub use touch_pointer::TouchRoute;
 pub(crate) mod mouse_fingers;
 #[cfg(test)]
+mod overlay_copies_tests;
+#[cfg(test)]
 mod refresh_layout_tests;
+#[cfg(all(test, feature = "screenshot"))]
+mod rich_text_paint_tests;
 #[cfg(all(test, feature = "devtools"))]
 mod screenshot_blur_tests;
 mod scroll_into_view;
@@ -3316,6 +3320,9 @@ impl Tree {
       crate::app::profile_support::frame_section!("pass");
       self.pass_inner(app, surface)
     };
+    // The registries of the design system's components let go of what their unmounted instances kept at the
+    // first build after this.
+    crate::ui::instances::pass_ended();
     // A tree with nothing to draw with is driven headless: no dialog of the system opens over it.
     self.window.note_drawn(self.render_engine.is_some());
     #[cfg(feature = "mcp")]
@@ -3805,7 +3812,7 @@ impl Tree {
       clear_color
     };
 
-    for (order, quad) in quads.iter().enumerate() {
+    for (order, quad) in quads.iter_mut().enumerate() {
       let scaled_clip = if quad.clip.active {
         quad.clip.scaled(scale)
       } else {
@@ -3843,6 +3850,14 @@ impl Tree {
       {
         continue;
       }
+
+      // A rich text's runs are taken out of its quad, which nothing reads after this, and scaled where they are:
+      // a copy of them would be a copy of their words.
+      let mut scaled_spans = match &mut quad.content {
+        QuadContent::RichText { spans, .. } => std::mem::take(spans),
+        _ => Vec::new(),
+      };
+      let quad = &*quad;
 
       match &quad.content {
         QuadContent::Rect { color, gradient } => {
@@ -4081,13 +4096,12 @@ impl Tree {
           }
         }
         QuadContent::RichText {
-          spans,
+          spans: _,
           wrap,
           vertical_align,
           transform_mode,
         } => {
           let glyph_start = glyphs.len();
-          let mut scaled_spans = spans.clone();
           for span in &mut scaled_spans {
             span.style.scale_pixels(scale);
           }
@@ -4172,7 +4186,7 @@ impl Tree {
             }
           }
           settle_text_glyph_clip(scaled_clip, text_box, &mut glyphs[glyph_start..]);
-          if let Some(shadow) = spans.first().and_then(|span| span.style.shadow) {
+          if let Some(shadow) = scaled_spans.first().and_then(|span| span.style.shadow) {
             append_text_shadow_glyphs(&mut glyphs, glyph_start, &shadow, scale);
           }
           if quad.opacity < 1.0 {
@@ -9044,8 +9058,9 @@ impl Tree {
     layers.modals_before = std::mem::take(&mut self.modals_built);
     self.modals_met.clear();
     self.stack_modals_in_open_order(&mut base_overlay_index.overlays);
+    let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let mut overlays = build_overlays_from_layout_index(
-      &base_overlay_index,
+      base_overlay_index,
       viewport,
       title_bar,
       glyph_engine,
@@ -9059,7 +9074,6 @@ impl Tree {
     );
 
     let old_origins = std::mem::take(&mut self.overlay_layer_origins);
-    let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let leaving_origins = self.leaving_origins();
     let kept = old_parts.keep_modals(
       &mut overlays,
@@ -9105,7 +9119,7 @@ impl Tree {
         self.stack_modals_in_open_order(&mut overlay_layout_index.overlays);
         let nested_entries_start = layers.dismiss_entries.len();
         let nested = build_overlays_from_layout_index(
-          &overlay_layout_index,
+          overlay_layout_index,
           viewport,
           if overlay.has_synthetic_role(SyntheticNodeRole::WindowChromeLayer) {
             0.0
@@ -9286,11 +9300,11 @@ impl Tree {
   #[cfg(all(feature = "image", feature = "http"))]
   fn resolve_resource_images(&mut self, app: &mut App) -> bool {
     if let Some(root) = &mut self.root {
-      let changed = Self::resolve_resource_images_recursive(
-        root,
-        &app.shared.resource_loader.lock(),
-        &mut app.shared.image_resource_cache.lock(),
-      );
+      let mut image_cache = app.shared.image_resource_cache.lock();
+      let changed = Self::resolve_resource_images_recursive(root, &app.shared.resource_loader.lock(), &mut image_cache);
+      // The nodes hold what they show now: what none holds may go.
+      image_cache.settle();
+      drop(image_cache);
       if changed {
         self.needs_redraw = true;
       }
@@ -9304,7 +9318,7 @@ impl Tree {
   fn resolve_resource_images_recursive(
     node: &mut Node,
     loader: &crate::resources::ResourceLoader,
-    image_cache: &mut std::collections::HashMap<Arc<str>, crate::images::ImageData>,
+    image_cache: &mut super::resource_decodes::ResourceDecodes<crate::images::ImageData>,
   ) -> bool {
     #[cfg(test)]
     crate::core::layout_dirty::visit();
@@ -9365,29 +9379,37 @@ impl Tree {
   fn resolve_image_resource(
     key: &Arc<str>,
     loader: &crate::resources::ResourceLoader,
-    image_cache: &mut std::collections::HashMap<Arc<str>, crate::images::ImageData>,
+    image_cache: &mut super::resource_decodes::ResourceDecodes<crate::images::ImageData>,
   ) -> Option<crate::images::ImageData> {
     if let Some(img) = image_cache.get(key) {
-      return Some(img.clone());
+      return Some(img);
     }
 
     let crate::resources::LoadResourceResult::Loaded(bytes) = loader.load_resource(key, None) else {
       return None;
     };
 
-    let img = crate::images::ImageData::from_bytes(&bytes).ok()?;
-    image_cache.insert(key.clone(), img.clone());
-    Some(img)
+    match crate::images::ImageData::from_bytes(&bytes) {
+      Ok(img) => {
+        image_cache.insert(key.clone(), img.clone());
+        Some(img)
+      }
+      // Kept as failed: its bytes are gone once taken, and it would be loaded again at every pass.
+      Err(error) => {
+        loader.fail(key, crate::resources::ResourceError::Unknown(error.to_string()));
+        None
+      }
+    }
   }
 
   #[cfg(all(feature = "canvas", feature = "http"))]
   fn resolve_resource_svgs(&mut self, app: &mut App) -> bool {
     if let Some(root) = &mut self.root {
-      let changed = Self::resolve_resource_svgs_recursive(
-        root,
-        &app.shared.resource_loader.lock(),
-        &mut app.shared.svg_resource_cache.lock(),
-      );
+      let mut svg_cache = app.shared.svg_resource_cache.lock();
+      let changed = Self::resolve_resource_svgs_recursive(root, &app.shared.resource_loader.lock(), &mut svg_cache);
+      // The nodes hold what they show now: what none holds may go.
+      svg_cache.settle();
+      drop(svg_cache);
       if changed {
         self.needs_redraw = true;
       }
@@ -9401,7 +9423,7 @@ impl Tree {
   fn resolve_resource_svgs_recursive(
     node: &mut Node,
     loader: &crate::resources::ResourceLoader,
-    svg_cache: &mut std::collections::HashMap<Arc<str>, crate::svg::SvgData>,
+    svg_cache: &mut super::resource_decodes::ResourceDecodes<crate::svg::SvgData>,
   ) -> bool {
     #[cfg(test)]
     crate::core::layout_dirty::visit();
@@ -9436,10 +9458,10 @@ impl Tree {
   fn resolve_svg_resource(
     key: &Arc<str>,
     loader: &crate::resources::ResourceLoader,
-    svg_cache: &mut std::collections::HashMap<Arc<str>, crate::svg::SvgData>,
+    svg_cache: &mut super::resource_decodes::ResourceDecodes<crate::svg::SvgData>,
   ) -> Option<crate::svg::SvgData> {
     if let Some(svg) = svg_cache.get(key) {
-      return Some(svg.clone());
+      return Some(svg);
     }
 
     let crate::resources::LoadResourceResult::Loaded(bytes) = loader.load_resource(key, None) else {
@@ -10031,9 +10053,11 @@ fn preserve_overlay_reuse_at(overlay: &mut Node, old_parts: &mut OverlayHostReus
   }
 }
 
+/// The layers of what `index` found. It is taken whole: each overlay's layer is built of the copy of its
+/// declaration the index holds, and not of a copy of that.
 #[allow(clippy::too_many_arguments)]
 fn build_overlays_from_layout_index(
-  index: &OverlayLayoutIndex,
+  index: OverlayLayoutIndex,
   viewport: Size,
   title_bar: f32,
   glyph_engine: &mut crate::app::glyph_engine::GlyphEngine,
@@ -10045,10 +10069,15 @@ fn build_overlays_from_layout_index(
   layers: &mut OverlayLayers,
   #[cfg(feature = "perf_profile")] profiling: &mut crate::app::profiler::producer::WindowProfiler,
 ) -> Vec<Node> {
-  let mut overlays = Vec::new();
+  let OverlayLayoutIndex {
+    elements,
+    overlays: records,
+    ..
+  } = index;
+  let mut overlays = Vec::with_capacity(records.len());
 
-  for record in &index.overlays {
-    match record.clone() {
+  for record in records {
+    match record {
       OverlayLayoutRecord::SelectMenu {
         reuse_key,
         origin,
@@ -10136,7 +10165,7 @@ fn build_overlays_from_layout_index(
         // Under the title bar the app draws, as the window's content is: an overlay with no room above its anchor
         // below the bar flips below it, as it does at the window's edge.
         spec.clear[0] = spec.clear[0].max(title_bar);
-        let Some(anchor) = find_element_record(index, &spec.anchor) else {
+        let Some(anchor) = find_element_record(&elements, &spec.anchor) else {
           continue;
         };
         // Hidden or drawn, it is open: it moves the focus when it opens, not when its anchor comes back. One
@@ -10173,7 +10202,7 @@ fn build_overlays_from_layout_index(
           Some(frame) => {
             let element = frame.element();
             // An element of another layer is not in the index: its box as it was last laid out.
-            let laid_out = find_element_record(index, element)
+            let laid_out = find_element_record(&elements, element)
               .map(|record| record.rect)
               .or_else(|| element.is_attached().then(|| element.bounds()));
             frame.rect(anchor, laid_out, spec.placement)
@@ -10230,7 +10259,7 @@ fn build_overlays_from_layout_index(
         // A modal over an element scrolled out of view is hidden like an
         // overlay whose anchor is.
         if let ModalTarget::Element(target) = &spec.target
-          && find_element_record(index, target).is_some_and(|record| !record.visible)
+          && find_element_record(&elements, target).is_some_and(|record| !record.visible)
         {
           let dismiss = HiddenDismiss {
             open: spec.open_signal.clone(),
@@ -10245,7 +10274,7 @@ fn build_overlays_from_layout_index(
           ModalTarget::Element(target) => Some(target.clone()),
           _ => None,
         };
-        let target = match modal_target_rect_from_index(&spec, parent, viewport, title_bar, index) {
+        let target = match modal_target_rect_from_index(&spec, parent, viewport, title_bar, &elements) {
           Some(target) if target.width > 0.0 && target.height > 0.0 => target,
           _ => continue,
         };
@@ -10305,11 +10334,11 @@ fn set_overlay_reuse_key(node: &mut Node, key: Option<&str>) {
   }
 }
 
-fn find_element_record<'a>(index: &'a OverlayLayoutIndex, target: &OwnedElementRef) -> Option<&'a ElementLayoutRecord> {
-  index
-    .elements
-    .iter()
-    .find(|record| record.element_ref.same_handle(target))
+fn find_element_record<'a>(
+  elements: &'a [ElementLayoutRecord],
+  target: &OwnedElementRef,
+) -> Option<&'a ElementLayoutRecord> {
+  elements.iter().find(|record| record.element_ref.same_handle(target))
 }
 
 fn modal_target_rect_from_index(
@@ -10317,7 +10346,7 @@ fn modal_target_rect_from_index(
   parent: ElementRect,
   viewport: Size,
   title_bar: f32,
-  index: &OverlayLayoutIndex,
+  elements: &[ElementLayoutRecord],
 ) -> Option<ElementRect> {
   match &spec.target {
     ModalTarget::Parent => Some(parent),
@@ -10331,7 +10360,7 @@ fn modal_target_rect_from_index(
       width: viewport.width,
       height: viewport.height - title_bar,
     }),
-    ModalTarget::Element(target) => find_element_record(index, target).map(|record| record.rect),
+    ModalTarget::Element(target) => find_element_record(elements, target).map(|record| record.rect),
   }
 }
 
@@ -14029,6 +14058,78 @@ mod layout_tracking_tests {
     let result = tree.bench_layout_only_shared(&mut app, false).unwrap();
     assert_eq!(result.children[1].result.children[0].result.size, Size::new(2.0, 3.0));
     assert_eq!(result.children[1].result.children[1].result.size, Size::new(4.0, 5.0));
+  }
+
+  #[cfg(all(feature = "image", feature = "http"))]
+  #[test]
+  fn a_resource_that_is_no_image_is_kept_as_failed() {
+    use crate::resources::{LoadResourceResult, ResourceLoader};
+    let dir = std::env::temp_dir().join(format!("lurq-no-image-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("broken.png"), b"not an image").unwrap();
+    let mut loader = ResourceLoader::new();
+    loader.set_root(dir.clone());
+    let key: Arc<str> = Arc::from("broken.png");
+    let mut cache = super::super::resource_decodes::ResourceDecodes::new(1, usize::MAX);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // Asked for at each pass, until its bytes arrive and do not decode.
+    loop {
+      assert!(Tree::resolve_image_resource(&key, &loader, &mut cache).is_none());
+      if matches!(loader.get(&key), Some(LoadResourceResult::Error(_))) {
+        break;
+      }
+      assert!(std::time::Instant::now() < deadline, "it is never kept as failed");
+      std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    std::fs::remove_dir_all(&dir).ok();
+  }
+
+  #[cfg(all(feature = "image", feature = "canvas", feature = "http"))]
+  #[test]
+  fn resource_decodes_no_node_shows_are_let_go_of() {
+    use super::super::resource_decodes::{UNUSED_RESOURCE_IMAGES, UNUSED_RESOURCE_SVGS};
+    let mut app = App::new();
+    let mut tree = Tree::new();
+    tree.resize(400, 400);
+    let shown = 3;
+    // Each page shows its own images and SVGs, as a gallery paged through does.
+    for page in 0..200 {
+      let mut nodes = Vec::new();
+      for index in 0..shown {
+        let (image, svg) = (format!("image-{page}-{index}"), format!("svg-{page}-{index}"));
+        app.shared.image_resource_cache.lock().insert(
+          Arc::from(image.as_str()),
+          crate::images::ImageData::from_rgba(vec![255; 24], 2, 3),
+        );
+        app.shared.svg_resource_cache.lock().insert(
+          Arc::from(svg.as_str()),
+          crate::svg::SvgData::from_str(&format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}"/>"#,
+            page + 1,
+            index + 1
+          )),
+        );
+        nodes.push(Node::resource_image(&image));
+        nodes.push(Node::resource_svg(&svg));
+      }
+      tree.set_root(crate::node::Element::from_node(Node::column(
+        0.0,
+        crate::layout::Alignment::Start,
+        nodes,
+      )));
+      assert!(tree.resolve_resource_images(&mut app));
+      assert!(tree.resolve_resource_svgs(&mut app));
+    }
+    assert!(app.shared.image_resource_cache.lock().len() <= shown + UNUSED_RESOURCE_IMAGES);
+    assert!(app.shared.svg_resource_cache.lock().len() <= shown + UNUSED_RESOURCE_SVGS);
+    // What the page shows is kept: built again, it is not decoded again.
+    let root = tree.root.as_ref().unwrap();
+    assert!(matches!(root.children[0].node_kind(), NodeKind::Image { .. }));
+    assert!(
+      app.shared.image_resource_cache.lock().get("image-199-0").is_some(),
+      "a shown image was let go of"
+    );
+    assert!(app.shared.svg_resource_cache.lock().get("svg-199-0").is_some());
   }
 
   #[cfg(feature = "image")]

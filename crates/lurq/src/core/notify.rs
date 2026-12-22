@@ -212,7 +212,7 @@ impl<K: Copy, F: ?Sized> ObserverList<K, F> {
     self.entries.lock().as_ref().is_some_and(|entries| !entries.is_empty())
   }
 
-  #[cfg(feature = "devtools")]
+  #[cfg(any(feature = "devtools", debug_assertions))]
   pub(crate) fn count(&self, matches: impl Fn(K) -> bool) -> usize {
     self.entries.lock().as_ref().map_or(0, |entries| {
       entries.iter().filter(|observer| matches(observer.kind)).count()
