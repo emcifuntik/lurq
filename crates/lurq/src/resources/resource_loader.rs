@@ -9,7 +9,41 @@ use crate::resources::{
 
 type PendingMap = Arc<RwLock<HashMap<Arc<str>, ResourceConfig>>>;
 type ResolvedMap = Arc<RwLock<HashMap<Arc<str>, Arc<Vec<u8>>>>>;
-type ErrorMap = Arc<RwLock<HashMap<Arc<str>, ResourceError>>>;
+type ErrorMap = Arc<RwLock<KeptErrors>>;
+
+/// How many failed resources the loader keeps the error of, so that a node that asks for one again is told so
+/// and not loaded again: the oldest failures past this many are forgotten, and loaded again if they are asked for.
+/// More than an app shows broken at once, and few enough that an app that meets a new bad address on every page
+/// keeps a few kilobytes of them.
+const KEPT_RESOURCE_ERRORS: usize = 256;
+
+/// The errors of the failed resources, the oldest let go of past [`KEPT_RESOURCE_ERRORS`].
+#[derive(Default)]
+struct KeptErrors {
+  errors: HashMap<Arc<str>, (ResourceError, u64)>,
+  clock: u64,
+}
+
+impl KeptErrors {
+  fn get(&self, path: &str) -> Option<&ResourceError> {
+    self.errors.get(path).map(|(error, _)| error)
+  }
+
+  fn insert(&mut self, path: Arc<str>, error: ResourceError) {
+    self.clock += 1;
+    if self.errors.len() >= KEPT_RESOURCE_ERRORS
+      && !self.errors.contains_key(&path)
+      && let Some(oldest) = self
+        .errors
+        .iter()
+        .min_by_key(|(_, (_, at))| *at)
+        .map(|(path, _)| path.clone())
+    {
+      self.errors.remove(&oldest);
+    }
+    self.errors.insert(path, (error, self.clock));
+  }
+}
 
 #[derive(Default)]
 pub struct LoaderConfig {
@@ -40,7 +74,7 @@ impl ResourceLoader {
       pool: ThreadPool::new(4),
       pending: Arc::new(RwLock::new(HashMap::default())),
       resolved: Arc::new(RwLock::new(HashMap::default())),
-      errors: Arc::new(RwLock::new(HashMap::default())),
+      errors: Arc::default(),
       config: Arc::new(LoaderConfig::default()),
     }
   }
@@ -129,8 +163,7 @@ impl ResourceLoader {
         }
       }
       LoadResourceResult::Error(err) => {
-        let mut w = errors.write();
-        w.insert(path, err);
+        errors.write().insert(path, err);
       }
       _ => {}
     }
@@ -227,5 +260,40 @@ impl ResourceLoader {
     root.push(path.to_string());
 
     root
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn failed_resources_kept_are_bounded() {
+    let loader = ResourceLoader::new();
+    let first: Arc<str> = Arc::from("lurq-missing-resource-first");
+    assert!(matches!(
+      loader.load_resource(&first, None),
+      LoadResourceResult::Pending
+    ));
+    let failed = |path: &Arc<str>| {
+      let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+      while !matches!(loader.get(path), Some(LoadResourceResult::Error(_))) {
+        assert!(std::time::Instant::now() < deadline, "{path} does not fail");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+      }
+    };
+    failed(&first);
+    // A failure is kept: asked again, it is told so, and nothing reads it again.
+    assert!(matches!(
+      loader.load_resource(&first, None),
+      LoadResourceResult::Error(_)
+    ));
+    assert!(loader.pending.read().is_empty());
+    for index in 0..KEPT_RESOURCE_ERRORS + 50 {
+      let path: Arc<str> = Arc::from(format!("lurq-missing-resource-{index}"));
+      loader.load_resource(&path, None);
+      failed(&path);
+    }
+    assert_eq!(loader.errors.read().errors.len(), KEPT_RESOURCE_ERRORS);
   }
 }

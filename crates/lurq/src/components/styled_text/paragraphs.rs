@@ -132,23 +132,23 @@ impl Nest {
     self.0.kind
   }
 
-  fn of(inside: Vec<Container>, kind: ParagraphKind) -> Self {
-    use std::{
-      collections::HashSet,
-      sync::{LazyLock, Mutex},
-    };
-    static NESTS: LazyLock<Mutex<HashSet<&'static NestHeld>>> = LazyLock::new(Mutex::default);
+  /// The one copy of `inside` and `kind`, for the app's life: `None` once [`KEPT_NESTS_BYTES`] are kept and
+  /// this is not among them.
+  fn of(inside: Vec<Container>, kind: ParagraphKind) -> Option<Self> {
+    use std::sync::{LazyLock, Mutex};
+    static NESTS: LazyLock<Mutex<Interned<NestHeld>>> = LazyLock::new(Mutex::default);
     let held = NestHeld {
       inside: inside.into(),
       kind,
     };
     let mut nests = NESTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(kept) = nests.get(&held) {
-      return Self(kept);
+    if let Some(kept) = nests.find(&held) {
+      return Some(Self(kept));
     }
-    let kept: &'static NestHeld = Box::leak(Box::new(held));
-    nests.insert(kept);
-    Self(kept)
+    let weight = std::mem::size_of::<NestHeld>() + std::mem::size_of_val(&*held.inside);
+    nests
+      .keep(weight, KEPT_NESTS_BYTES, || Box::leak(Box::new(held)))
+      .map(Self)
   }
 }
 
@@ -285,7 +285,8 @@ impl ParagraphKind {
     if path.is_empty() {
       return kind;
     }
-    Self::Within(Nest::of(path, kind))
+    // Past what is kept for the app's life, a new nest is its paragraph alone: see `KEPT_NESTS_BYTES`.
+    Nest::of(path, kind).map_or(kind, Self::Within)
   }
 
   /// The block a kind says by itself: a paragraph of a quote stands in a quote.
@@ -441,7 +442,8 @@ impl ParagraphKind {
   /// A line of a block of code whose fence says `language`: the name of a language, and what a fence says after
   /// it (`rust` and `ignore` of `rust ignore`), kept once for the app's life: what the fences of the documents an
   /// app reads say. A name that is empty or longer than 64 bytes is none, and what follows a name is dropped
-  /// where the whole is longer than 256 bytes.
+  /// where the whole is longer than 256 bytes. What is kept is bounded: once 4 MiB of fences and footnote labels
+  /// are kept, a fence that says what none said before keeps only its language's name, where that is kept.
   pub fn code(language: Option<&str>) -> Self {
     Self::Code {
       language: language.and_then(intern_fence),
@@ -645,8 +647,62 @@ impl Placed {
   }
 }
 
+/// The most bytes of what fences say and of footnote labels that are kept for the app's life, so that a kind
+/// stays `Copy`. What a document says is kept once however often it is read, so only text that keeps changing
+/// adds to it: a fence's line typed in an editor whose Markdown is read again at each key. 4 MiB is thousands of
+/// fences typed out in full; past it, a fence that says what none said before is read as its language's name
+/// where that is kept already and with none where not, and a new footnote label as body text.
+const KEPT_NAMES_BYTES: usize = 4 * 1024 * 1024;
+
+/// The most bytes of the blocks paragraphs stand in ([`Nest`]) that are kept for the app's life, as
+/// [`KEPT_NAMES_BYTES`] are for names: a nest is kept once for each other path of blocks and kind in them, and
+/// a document has few; a numbered list in a quote typed in an editor adds one for each number it starts from.
+/// Past it, a paragraph in a new nest is read as what it is, in no block.
+const KEPT_NESTS_BYTES: usize = 4 * 1024 * 1024;
+
+/// What is kept once for the app's life, and how much of it, so that no more than a budget of it is ever kept.
+pub(crate) struct Interned<T: ?Sized + 'static> {
+  kept: std::collections::HashSet<&'static T>,
+  bytes: usize,
+}
+
+impl<T: ?Sized + 'static> Default for Interned<T> {
+  fn default() -> Self {
+    Self {
+      kept: std::collections::HashSet::new(),
+      bytes: 0,
+    }
+  }
+}
+
+impl<T: ?Sized + Eq + std::hash::Hash + 'static> Interned<T> {
+  /// The copy of `value` kept, where there is one.
+  pub(crate) fn find(&self, value: &T) -> Option<&'static T> {
+    self.kept.get(value).copied()
+  }
+
+  /// Keeps what `make` leaks, of `bytes`, where that keeps no more than `budget` in all: `None` (and nothing
+  /// made) where it would.
+  pub(crate) fn keep(&mut self, bytes: usize, budget: usize, make: impl FnOnce() -> &'static T) -> Option<&'static T> {
+    if self.bytes.saturating_add(bytes) > budget {
+      return None;
+    }
+    let kept = make();
+    self.kept.insert(kept);
+    self.bytes += bytes;
+    Some(kept)
+  }
+
+  /// How many bytes are kept.
+  #[cfg(test)]
+  pub(crate) fn bytes(&self) -> usize {
+    self.bytes
+  }
+}
+
 /// The one copy of what a fence says, for the app's life: its language's name and, where the whole is not too
-/// long, what it says after it, on one line.
+/// long, what it says after it, on one line. Past [`KEPT_NAMES_BYTES`], a fence that says what none said before is
+/// its name alone, where that is kept.
 fn intern_fence(said: &str) -> Option<&'static str> {
   let said = said.trim();
   let name = said.split_whitespace().next()?;
@@ -656,7 +712,7 @@ fn intern_fence(said: &str) -> Option<&'static str> {
   if said.len() > 256 || said.contains(['\n', '\r']) {
     return intern(name);
   }
-  intern(said)
+  intern(said).or_else(|| intern(name))
 }
 
 /// The one copy of a language's name, for the app's life.
@@ -668,20 +724,16 @@ fn intern_language(name: &str) -> Option<&'static str> {
   intern(name)
 }
 
-/// The one copy of `name`, for the app's life.
+/// The one copy of `name`, for the app's life: `None` once [`KEPT_NAMES_BYTES`] are kept and `name` is not among
+/// them.
 fn intern(name: &str) -> Option<&'static str> {
-  use std::{
-    collections::HashSet,
-    sync::{LazyLock, Mutex},
-  };
-  static NAMES: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
+  use std::sync::{LazyLock, Mutex};
+  static NAMES: LazyLock<Mutex<Interned<str>>> = LazyLock::new(Mutex::default);
   let mut names = NAMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-  if let Some(kept) = names.get(name) {
+  if let Some(kept) = names.find(name) {
     return Some(kept);
   }
-  let kept: &'static str = Box::leak(name.into());
-  names.insert(kept);
-  Some(kept)
+  names.keep(name.len(), KEPT_NAMES_BYTES, || Box::leak(name.into()))
 }
 
 impl DevtoolsInspectable for ParagraphKind {

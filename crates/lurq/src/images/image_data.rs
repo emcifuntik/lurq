@@ -701,6 +701,13 @@ impl ImageData {
       && self.height > 0
   }
 
+  /// Whether a clone of this image is held by anything besides `self`: a node that shows it, for one. A cache of
+  /// decoded images lets go of one that nothing else holds.
+  #[cfg(feature = "http")]
+  pub(crate) fn held_elsewhere(&self) -> bool {
+    Arc::strong_count(&self.frames) > 1
+  }
+
   pub fn id(&self) -> u64 {
     self.id
   }

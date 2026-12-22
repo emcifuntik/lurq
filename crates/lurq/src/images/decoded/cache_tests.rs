@@ -203,3 +203,31 @@ fn one_waker_per_window_is_kept_for_a_loading_entry() {
 
   assert_eq!(*wake_calls.lock().unwrap(), 1, "woken once, not once per pass");
 }
+
+#[test]
+fn failed_decodes_kept_are_bounded_and_the_newest_stay() {
+  let cache = DecodedImages::new();
+  let count = super::cache::KEPT_FAILURES as u64 + 40;
+  for index in 0..count {
+    cache.load_with(ImageKey::new(index), None, None, || {
+      || {
+        Err(ImageDecodeError::new(
+          "broken",
+          crate::core::PictureError::Other(Arc::from("broken")),
+        ))
+      }
+    });
+    assert!(cache.wait_idle(WAIT));
+  }
+  assert_eq!(super::cache::failures(&cache), super::cache::KEPT_FAILURES);
+  assert!(
+    cache.state(ImageKey::new(0), None).is_none(),
+    "the oldest failure is forgotten"
+  );
+  assert!(
+    cache
+      .state(ImageKey::new(count - 1), None)
+      .is_some_and(|state| state.error().is_some()),
+    "the newest failure is kept: it is not decoded again"
+  );
+}

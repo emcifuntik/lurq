@@ -600,48 +600,55 @@ impl ElementRef {
   /// each observer whose share crossed one of its thresholds is told. `None` for an element that is not laid
   /// out, of which nothing shows.
   pub(crate) fn tell_visibility(&self, placed: Option<(Area, Area)>) {
-    // What each observer measures against is read before the ref is locked: its root may be this element.
-    let watched: Vec<(u64, VisibilityOptions)> = {
-      let inner = self.inner.read().unwrap();
-      inner
-        .visibility
-        .iter()
-        .map(|watch| (watch.id, watch.options.clone()))
-        .collect()
+    // What an observer measures against when it names a root is read before the ref is locked for writing: its
+    // root may be this element. Most name none, and nothing is gathered for them: no allocation in a pass.
+    let roots: Vec<(u64, Area)> = match placed {
+      Some(_) => {
+        let named: Vec<(u64, ElementRef)> = {
+          let inner = self.inner.read().unwrap();
+          inner
+            .visibility
+            .iter()
+            .filter_map(|watch| Some((watch.id, watch.options.explicit_root()?.clone())))
+            .collect()
+        };
+        named
+          .into_iter()
+          .map(|(id, root)| {
+            let (x, y, width, height) = root.rect();
+            (id, Area::new(x, y, width, height))
+          })
+          .collect()
+      }
+      None => Vec::new(),
     };
-    let seen: Vec<(u64, Visibility, usize)> = watched
-      .into_iter()
-      .map(|(id, options)| {
+    let mut told: Vec<(VisibilityCallback, Visibility)> = Vec::new();
+    {
+      let mut inner = self.inner.write().unwrap();
+      for watch in &mut inner.visibility {
         let seen = match placed {
           Some((element, root)) => {
-            let root = match options.explicit_root() {
-              Some(root) => {
-                let (x, y, width, height) = root.rect();
-                Area::new(x, y, width, height)
-              }
-              None => root,
+            let root = if watch.options.explicit_root().is_some() {
+              // One added since its root was read is measured in the next pass.
+              let Some((_, root)) = roots.iter().find(|(id, _)| *id == watch.id) else {
+                continue;
+              };
+              *root
+            } else {
+              root
             };
-            visibility::measure(element, options.grown(root))
+            visibility::measure(element, watch.options.grown(root))
           }
           None => visibility::hidden(),
         };
-        (id, seen, options.level(&seen))
-      })
-      .collect();
-    let told: Vec<(VisibilityCallback, Visibility)> = {
-      let mut inner = self.inner.write().unwrap();
-      seen
-        .into_iter()
-        .filter_map(|(id, seen, level)| {
-          let watch = inner.visibility.iter_mut().find(|watch| watch.id == id)?;
-          if watch.level == Some(level) {
-            return None;
-          }
-          watch.level = Some(level);
-          Some((watch.observer.clone(), seen))
-        })
-        .collect()
-    };
+        let level = watch.options.level(&seen);
+        if watch.level == Some(level) {
+          continue;
+        }
+        watch.level = Some(level);
+        told.push((watch.observer.clone(), seen));
+      }
+    }
     // Outside the lock: an observer may read this ref, write signals, or add and remove observers.
     for (observer, seen) in told {
       observer(seen);

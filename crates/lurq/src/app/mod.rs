@@ -73,6 +73,8 @@ mod readback_window;
 pub mod render_engine;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod render_thread;
+#[cfg(all(feature = "http", any(feature = "image", feature = "canvas")))]
+pub(crate) mod resource_decodes;
 pub mod runtime;
 #[cfg(all(test, windows, feature = "screenshot", any(feature = "wgpu", feature = "dx12")))]
 mod stroke_readback_tests;

@@ -243,9 +243,9 @@ pub(crate) struct AppShared {
   #[cfg(feature = "persistent_storage")]
   pub(crate) persistent_storage: Mutex<crate::persistent_storage::PersistentStorage>,
   #[cfg(all(feature = "image", feature = "http"))]
-  pub(crate) image_resource_cache: Mutex<std::collections::HashMap<std::sync::Arc<str>, crate::images::ImageData>>,
+  pub(crate) image_resource_cache: Mutex<super::resource_decodes::ResourceDecodes<crate::images::ImageData>>,
   #[cfg(all(feature = "canvas", feature = "http"))]
-  pub(crate) svg_resource_cache: Mutex<std::collections::HashMap<std::sync::Arc<str>, crate::svg::SvgData>>,
+  pub(crate) svg_resource_cache: Mutex<super::resource_decodes::ResourceDecodes<crate::svg::SvgData>>,
 }
 
 impl Default for App {
@@ -280,9 +280,15 @@ impl App {
         #[cfg(feature = "persistent_storage")]
         persistent_storage: Mutex::new(crate::persistent_storage::PersistentStorage::memory()),
         #[cfg(all(feature = "image", feature = "http"))]
-        image_resource_cache: Mutex::new(std::collections::HashMap::new()),
+        image_resource_cache: Mutex::new(super::resource_decodes::ResourceDecodes::new(
+          super::resource_decodes::UNUSED_RESOURCE_IMAGES,
+          super::resource_decodes::UNUSED_RESOURCE_IMAGE_BYTES,
+        )),
         #[cfg(all(feature = "canvas", feature = "http"))]
-        svg_resource_cache: Mutex::new(std::collections::HashMap::new()),
+        svg_resource_cache: Mutex::new(super::resource_decodes::ResourceDecodes::new(
+          super::resource_decodes::UNUSED_RESOURCE_SVGS,
+          usize::MAX,
+        )),
       }),
     }
   }

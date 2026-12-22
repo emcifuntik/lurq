@@ -3316,6 +3316,9 @@ impl Tree {
       crate::app::profile_support::frame_section!("pass");
       self.pass_inner(app, surface)
     };
+    // The registries of the design system's components let go of what their unmounted instances kept at the
+    // first build after this.
+    crate::ui::instances::pass_ended();
     // A tree with nothing to draw with is driven headless: no dialog of the system opens over it.
     self.window.note_drawn(self.render_engine.is_some());
     #[cfg(feature = "mcp")]
@@ -9286,11 +9289,11 @@ impl Tree {
   #[cfg(all(feature = "image", feature = "http"))]
   fn resolve_resource_images(&mut self, app: &mut App) -> bool {
     if let Some(root) = &mut self.root {
-      let changed = Self::resolve_resource_images_recursive(
-        root,
-        &app.shared.resource_loader.lock(),
-        &mut app.shared.image_resource_cache.lock(),
-      );
+      let mut image_cache = app.shared.image_resource_cache.lock();
+      let changed = Self::resolve_resource_images_recursive(root, &app.shared.resource_loader.lock(), &mut image_cache);
+      // The nodes hold what they show now: what none holds may go.
+      image_cache.settle();
+      drop(image_cache);
       if changed {
         self.needs_redraw = true;
       }
@@ -9304,7 +9307,7 @@ impl Tree {
   fn resolve_resource_images_recursive(
     node: &mut Node,
     loader: &crate::resources::ResourceLoader,
-    image_cache: &mut std::collections::HashMap<Arc<str>, crate::images::ImageData>,
+    image_cache: &mut super::resource_decodes::ResourceDecodes<crate::images::ImageData>,
   ) -> bool {
     #[cfg(test)]
     crate::core::layout_dirty::visit();
@@ -9365,10 +9368,10 @@ impl Tree {
   fn resolve_image_resource(
     key: &Arc<str>,
     loader: &crate::resources::ResourceLoader,
-    image_cache: &mut std::collections::HashMap<Arc<str>, crate::images::ImageData>,
+    image_cache: &mut super::resource_decodes::ResourceDecodes<crate::images::ImageData>,
   ) -> Option<crate::images::ImageData> {
     if let Some(img) = image_cache.get(key) {
-      return Some(img.clone());
+      return Some(img);
     }
 
     let crate::resources::LoadResourceResult::Loaded(bytes) = loader.load_resource(key, None) else {
@@ -9383,11 +9386,11 @@ impl Tree {
   #[cfg(all(feature = "canvas", feature = "http"))]
   fn resolve_resource_svgs(&mut self, app: &mut App) -> bool {
     if let Some(root) = &mut self.root {
-      let changed = Self::resolve_resource_svgs_recursive(
-        root,
-        &app.shared.resource_loader.lock(),
-        &mut app.shared.svg_resource_cache.lock(),
-      );
+      let mut svg_cache = app.shared.svg_resource_cache.lock();
+      let changed = Self::resolve_resource_svgs_recursive(root, &app.shared.resource_loader.lock(), &mut svg_cache);
+      // The nodes hold what they show now: what none holds may go.
+      svg_cache.settle();
+      drop(svg_cache);
       if changed {
         self.needs_redraw = true;
       }
@@ -9401,7 +9404,7 @@ impl Tree {
   fn resolve_resource_svgs_recursive(
     node: &mut Node,
     loader: &crate::resources::ResourceLoader,
-    svg_cache: &mut std::collections::HashMap<Arc<str>, crate::svg::SvgData>,
+    svg_cache: &mut super::resource_decodes::ResourceDecodes<crate::svg::SvgData>,
   ) -> bool {
     #[cfg(test)]
     crate::core::layout_dirty::visit();
@@ -9436,10 +9439,10 @@ impl Tree {
   fn resolve_svg_resource(
     key: &Arc<str>,
     loader: &crate::resources::ResourceLoader,
-    svg_cache: &mut std::collections::HashMap<Arc<str>, crate::svg::SvgData>,
+    svg_cache: &mut super::resource_decodes::ResourceDecodes<crate::svg::SvgData>,
   ) -> Option<crate::svg::SvgData> {
     if let Some(svg) = svg_cache.get(key) {
-      return Some(svg.clone());
+      return Some(svg);
     }
 
     let crate::resources::LoadResourceResult::Loaded(bytes) = loader.load_resource(key, None) else {
@@ -14029,6 +14032,54 @@ mod layout_tracking_tests {
     let result = tree.bench_layout_only_shared(&mut app, false).unwrap();
     assert_eq!(result.children[1].result.children[0].result.size, Size::new(2.0, 3.0));
     assert_eq!(result.children[1].result.children[1].result.size, Size::new(4.0, 5.0));
+  }
+
+  #[cfg(all(feature = "image", feature = "canvas", feature = "http"))]
+  #[test]
+  fn resource_decodes_no_node_shows_are_let_go_of() {
+    use super::super::resource_decodes::{UNUSED_RESOURCE_IMAGES, UNUSED_RESOURCE_SVGS};
+    let mut app = App::new();
+    let mut tree = Tree::new();
+    tree.resize(400, 400);
+    let shown = 3;
+    // Each page shows its own images and SVGs, as a gallery paged through does.
+    for page in 0..200 {
+      let mut nodes = Vec::new();
+      for index in 0..shown {
+        let (image, svg) = (format!("image-{page}-{index}"), format!("svg-{page}-{index}"));
+        app.shared.image_resource_cache.lock().insert(
+          Arc::from(image.as_str()),
+          crate::images::ImageData::from_rgba(vec![255; 24], 2, 3),
+        );
+        app.shared.svg_resource_cache.lock().insert(
+          Arc::from(svg.as_str()),
+          crate::svg::SvgData::from_str(&format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}"/>"#,
+            page + 1,
+            index + 1
+          )),
+        );
+        nodes.push(Node::resource_image(&image));
+        nodes.push(Node::resource_svg(&svg));
+      }
+      tree.set_root(crate::node::Element::from_node(Node::column(
+        0.0,
+        crate::layout::Alignment::Start,
+        nodes,
+      )));
+      assert!(tree.resolve_resource_images(&mut app));
+      assert!(tree.resolve_resource_svgs(&mut app));
+    }
+    assert!(app.shared.image_resource_cache.lock().len() <= shown + UNUSED_RESOURCE_IMAGES);
+    assert!(app.shared.svg_resource_cache.lock().len() <= shown + UNUSED_RESOURCE_SVGS);
+    // What the page shows is kept: built again, it is not decoded again.
+    let root = tree.root.as_ref().unwrap();
+    assert!(matches!(root.children[0].node_kind(), NodeKind::Image { .. }));
+    assert!(
+      app.shared.image_resource_cache.lock().get("image-199-0").is_some(),
+      "a shown image was let go of"
+    );
+    assert!(app.shared.svg_resource_cache.lock().get("svg-199-0").is_some());
   }
 
   #[cfg(feature = "image")]

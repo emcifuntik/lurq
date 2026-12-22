@@ -1,9 +1,6 @@
 //! A command palette: a search over the window that finds a command or a place by what is typed.
 
-use std::{
-  collections::HashMap,
-  sync::{Arc, LazyLock, Mutex, Weak},
-};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use super::{
   input::{Input, InputPart},
@@ -250,7 +247,7 @@ struct Kept {
   alive: Weak<()>,
 }
 
-static KEPT: LazyLock<Mutex<HashMap<usize, Kept>>> = LazyLock::new(Default::default);
+static KEPT: LazyLock<Mutex<super::instances::Registry<usize, Kept>>> = LazyLock::new(Default::default);
 
 /// What the palette opened by `open` keeps, and what keeps it while the palette is in the tree. `rows` is how many
 /// rows it shows now: each has a reference the list is scrolled to it by.
@@ -266,7 +263,7 @@ fn kept(
   Arc<()>,
 ) {
   let mut all = KEPT.lock().unwrap();
-  all.retain(|_, kept| kept.alive.strong_count() > 0);
+  all.prune(|kept| kept.alive.strong_count() > 0);
   let mut alive = None;
   if let Some(kept) = all.get(&open) {
     alive = kept.alive.upgrade();

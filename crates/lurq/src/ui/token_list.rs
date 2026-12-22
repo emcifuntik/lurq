@@ -6,7 +6,6 @@
 //! it would give is the one the list is kept as.
 
 use std::{
-  collections::HashMap,
   ops::Range,
   sync::{Arc, LazyLock, Mutex, Weak},
 };
@@ -210,12 +209,12 @@ struct Kept {
   alive: Weak<()>,
 }
 
-static KEPT: LazyLock<Mutex<HashMap<usize, Kept>>> = LazyLock::new(Default::default);
+static KEPT: LazyLock<Mutex<super::instances::Registry<usize, Kept>>> = LazyLock::new(Default::default);
 
 /// The text and the controller of the token input bound to the signal `binding`, and what keeps them.
 pub(crate) fn kept(binding: usize) -> (Signal<String>, TextInputController, Arc<()>) {
   let mut all = KEPT.lock().unwrap();
-  all.retain(|_, kept| kept.alive.strong_count() > 0);
+  all.prune(|kept| kept.alive.strong_count() > 0);
   if let Some(kept) = all.get(&binding)
     && let Some(alive) = kept.alive.upgrade()
   {

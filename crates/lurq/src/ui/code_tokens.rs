@@ -84,7 +84,7 @@ impl CodeBuffer {
   /// The buffer of `value`: the one a field of it has, or a new one that follows its changes.
   pub(crate) fn of(value: &Signal<String>) -> Arc<CodeBuffer> {
     let mut buffers = BUFFERS.lock().unwrap();
-    buffers.retain(|_, buffer| buffer.strong_count() > 0);
+    super::instances::prune_as_it_grows(&mut buffers, |buffer| buffer.strong_count() > 0);
     if let Some(buffer) = buffers.get(&value.id()).and_then(Weak::upgrade) {
       return buffer;
     }

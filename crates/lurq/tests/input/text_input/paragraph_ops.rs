@@ -150,3 +150,27 @@ fn text_pasted_with_kinds_of_its_own_brings_them_where_it_does_not_go_on_from_a_
   // A heading's level is kept within 1 to 6.
   assert_eq!(paste(&[Body], "", 0, "x", &[Heading(9)]), [Heading(6)]);
 }
+
+#[test]
+fn what_is_kept_for_the_apps_life_is_bounded_and_what_is_kept_stays_found() {
+  // A fence's line typed key by key: each prefix is another text to keep.
+  let mut names = Interned::<str>::default();
+  let typed = "rust title=\"main.rs\" ignore should_panic no_run edition2024".repeat(4);
+  let mut kept = Vec::new();
+  for end in 1..=typed.len() {
+    let said = &typed[..end];
+    if names.find(said).is_none()
+      && let Some(said) = names.keep(said.len(), 1024, || Box::leak(said.into()))
+    {
+      kept.push(said);
+    }
+  }
+  assert!(names.bytes() <= 1024, "{} bytes kept", names.bytes());
+  assert!(kept.len() < typed.len(), "everything typed was kept");
+  // What was kept before the budget ran out is still the one copy.
+  assert!(
+    kept
+      .iter()
+      .all(|said| names.find(said).is_some_and(|found| std::ptr::eq(found, *said)))
+  );
+}

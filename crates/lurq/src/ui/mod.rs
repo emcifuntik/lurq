@@ -92,6 +92,7 @@ mod info_label;
 mod input;
 mod input_group;
 mod input_otp;
+pub(crate) mod instances;
 mod kbd;
 mod lightbox;
 #[cfg(feature = "canvas")]
