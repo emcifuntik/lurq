@@ -9389,9 +9389,17 @@ impl Tree {
       return None;
     };
 
-    let img = crate::images::ImageData::from_bytes(&bytes).ok()?;
-    image_cache.insert(key.clone(), img.clone());
-    Some(img)
+    match crate::images::ImageData::from_bytes(&bytes) {
+      Ok(img) => {
+        image_cache.insert(key.clone(), img.clone());
+        Some(img)
+      }
+      // Kept as failed: its bytes are gone once taken, and it would be loaded again at every pass.
+      Err(error) => {
+        loader.fail(key, crate::resources::ResourceError::Unknown(error.to_string()));
+        None
+      }
+    }
   }
 
   #[cfg(all(feature = "canvas", feature = "http"))]
@@ -14050,6 +14058,30 @@ mod layout_tracking_tests {
     let result = tree.bench_layout_only_shared(&mut app, false).unwrap();
     assert_eq!(result.children[1].result.children[0].result.size, Size::new(2.0, 3.0));
     assert_eq!(result.children[1].result.children[1].result.size, Size::new(4.0, 5.0));
+  }
+
+  #[cfg(all(feature = "image", feature = "http"))]
+  #[test]
+  fn a_resource_that_is_no_image_is_kept_as_failed() {
+    use crate::resources::{LoadResourceResult, ResourceLoader};
+    let dir = std::env::temp_dir().join(format!("lurq-no-image-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("broken.png"), b"not an image").unwrap();
+    let mut loader = ResourceLoader::new();
+    loader.set_root(dir.clone());
+    let key: Arc<str> = Arc::from("broken.png");
+    let mut cache = super::super::resource_decodes::ResourceDecodes::new(1, usize::MAX);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // Asked for at each pass, until its bytes arrive and do not decode.
+    loop {
+      assert!(Tree::resolve_image_resource(&key, &loader, &mut cache).is_none());
+      if matches!(loader.get(&key), Some(LoadResourceResult::Error(_))) {
+        break;
+      }
+      assert!(std::time::Instant::now() < deadline, "it is never kept as failed");
+      std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    std::fs::remove_dir_all(&dir).ok();
   }
 
   #[cfg(all(feature = "image", feature = "canvas", feature = "http"))]

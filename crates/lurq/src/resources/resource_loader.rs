@@ -186,6 +186,13 @@ impl ResourceLoader {
     self.resolved.write().take(path).map(LoadResourceResult::Loaded)
   }
 
+  /// Keeps `path` as failed though its bytes arrived, where they are not what was asked for: asked for again, it is
+  /// told so and not loaded again.
+  #[cfg(feature = "image")]
+  pub(crate) fn fail(&self, path: &Arc<str>, error: ResourceError) {
+    self.errors.write().insert(path.clone(), error);
+  }
+
   pub fn set_config(&mut self, config: LoaderConfig) {
     self.config = Arc::new(config);
   }
