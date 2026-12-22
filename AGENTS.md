@@ -47,6 +47,15 @@ not done until the gallery shows it: its page in `crates/gallery/src/pages/<name
 the playbook's steps say. Run `cargo test -p gallery narrow` for the page
 (`NARROW_PAGES=/<path>`). A branch that adds a component with no page is not merged.
 
+## A component renders only for what it shows
+
+Code built with lurq's components (a gallery page, DevTools, an app on lurq, the examples in the docs) keeps each piece
+of state in the lowest component that renders with it and reads in `render` only what it draws: a `ctx.signal` renders
+the component that made it on every write, whoever reads it. The skill `.claude/skills/lurq-app-code` has the rules,
+what the runtime does that makes them so, and a checklist for a component written or changed. Read it before writing
+such code, and go through its checklist before calling the work done. An app on lurq can copy the skill's folder into
+its own `.claude/skills/`.
+
 ## Decisions are written down
 
 What Ivan decides about lurq is written in `design/decisions.md` (and what is about phones and tablets in `design/mobile-decisions.md`) the day it is decided, before the work on it
