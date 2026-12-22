@@ -10,10 +10,11 @@ docs/.astro
 
 # Graphify's knowledge graph of the repository, built locally (`graphify update .`)
 graphify-out/
-# Python caches and Claude Code local state (the shared settings stay tracked)
+# Python caches and Claude Code local state (the shared settings and skills stay tracked)
 __pycache__/
 .claude/*
 !.claude/settings.json
+!.claude/skills/
 
 # macOS Finder metadata
 .DS_Store

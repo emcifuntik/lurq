@@ -9,6 +9,27 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-20
+
+### A skill teaches agents to write lurq code that renders only what changed
+
+- **Question.** Agents writing code with lurq's components (the gallery, DevTools, apps on lurq) kept state one
+  component too high, read in `render` what they did not draw and wrote signals while rendering: a page built twice
+  on every opening (193 of the gallery's 198 pages), a root rendered by every navigation, a board rendered by every
+  move of a dragged card. Nothing fails; it only shows as time.
+- **Decision (Ivan, 2026-12-20: "наша мета це зробити скіл який дозволить агентам писати чистий код без таких
+  пройобів шо сігнал в перенті живе коли цього не треба", and "це скіл не тільки для мене").** A skill in the
+  repository, `.claude/skills/lurq-app-code`, tracked by git (`.gitignore` keeps `.claude/skills/`), for every
+  agent that works here and for apps on lurq to copy: the six things that render a component, where a piece of
+  state lives, what a render reads, props, lists, memos, effects and context, each with the runtime's reason, a
+  reference of what the runtime does with where in the source, the mistakes found in the gallery's history with
+  what their fixes measured, and a checklist. `AGENTS.md` points to it.
+- **Why.** The rules follow from a few facts of the runtime that no one page of the docs puts together (a
+  `ctx.signal` renders its creator on every write, whoever reads it; a read in a render subscribes the reader; `set`
+  compares nothing; a memo's dependencies are its first run's), and an agent that knows them can judge a case the
+  rules do not name.
+- **State.** Built on `feat/lurq-app-skill`.
+
 ## 2026-12-18
 
 ### A pull request is checked only where it changes a version
