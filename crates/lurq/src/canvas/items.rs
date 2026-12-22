@@ -125,6 +125,12 @@ impl CanvasHandle {
   /// one is kept, in its own place, as the one drawn on top (the one
   /// [`Self::item_at`] would find), and a warning is logged.
   pub fn set_items(&self, items: impl IntoIterator<Item = CanvasItem>) {
+    self.set_items_warned(items);
+  }
+
+  /// [`Self::set_items`], and whether it warned of ids the items share: once for a set of duplicated ids, not again
+  /// while the next items repeat it.
+  fn set_items_warned(&self, items: impl IntoIterator<Item = CanvasItem>) -> bool {
     let (items, duplicates) = last_per_id(items.into_iter().collect());
     let mut s = self.inner.lock();
     let fingerprint = (!duplicates.is_empty()).then(|| {
@@ -133,7 +139,8 @@ impl CanvasHandle {
       duplicates.hash(&mut hasher);
       hasher.finish()
     });
-    if fingerprint.is_some() && fingerprint != s.warned_duplicates {
+    let warn = fingerprint.is_some() && fingerprint != s.warned_duplicates;
+    if warn {
       tracing::warn!(
         ?duplicates,
         "canvas items share ids; the last item with each id is kept"
@@ -141,6 +148,7 @@ impl CanvasHandle {
     }
     s.warned_duplicates = fingerprint;
     s.items = items.into();
+    warn
   }
 
   /// The current items, in registration order. The returned slice is shared, not copied.
@@ -246,4 +254,41 @@ fn clip(bounds: [f32; 4], to: [f32; 4]) -> Option<[f32; 4]> {
   let right = (bounds[0] + bounds[2]).min(to[0] + to[2]);
   let bottom = (bounds[1] + bounds[3]).min(to[1] + to[3]);
   (right >= left && bottom >= top).then_some([left, top, right - left, bottom - top])
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{CanvasHandle, CanvasItem};
+
+  // Told by what `set_items` returns, not by a subscriber of `tracing`: its callsite's interest is global, and a
+  // test on another thread that registers the callsite first can leave it off for this one (#422).
+  #[test]
+  fn duplicate_ids_are_reported_once_per_set_not_every_redraw() {
+    let canvas = CanvasHandle::offscreen(64.0, 64.0, 1.0).unwrap();
+    let items = |second: &str| {
+      vec![
+        CanvasItem::rect("a", "bar", 0.0, 0.0, 4.0, 4.0),
+        CanvasItem::rect(second, "bar", 8.0, 0.0, 4.0, 4.0),
+        CanvasItem::rect("a", "bar", 16.0, 0.0, 4.0, 4.0),
+      ]
+    };
+    let warned: Vec<bool> = (0..5).map(|_| canvas.set_items_warned(items("b"))).collect();
+    assert_eq!(warned, [true, false, false, false, false], "once, not every redraw");
+    assert!(
+      !canvas.set_items_warned(items("a")),
+      "the same duplicated ids in another layout"
+    );
+    assert!(
+      canvas.set_items_warned(vec![
+        CanvasItem::rect("b", "bar", 0.0, 0.0, 4.0, 4.0),
+        CanvasItem::rect("b", "bar", 8.0, 0.0, 4.0, 4.0),
+      ]),
+      "a different duplicate set is reported"
+    );
+    assert!(!canvas.set_items_warned(vec![CanvasItem::rect("a", "bar", 0.0, 0.0, 4.0, 4.0)]));
+    assert!(
+      canvas.set_items_warned(items("b")),
+      "duplicates that come back are reported again"
+    );
+  }
 }
