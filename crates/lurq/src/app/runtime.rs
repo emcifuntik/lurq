@@ -132,7 +132,11 @@ pub use touch::TouchMomentum;
 pub use touch_pointer::TouchRoute;
 pub(crate) mod mouse_fingers;
 #[cfg(test)]
+mod overlay_copies_tests;
+#[cfg(test)]
 mod refresh_layout_tests;
+#[cfg(all(test, feature = "screenshot"))]
+mod rich_text_paint_tests;
 #[cfg(all(test, feature = "devtools"))]
 mod screenshot_blur_tests;
 mod scroll_into_view;
@@ -3808,7 +3812,7 @@ impl Tree {
       clear_color
     };
 
-    for (order, quad) in quads.iter().enumerate() {
+    for (order, quad) in quads.iter_mut().enumerate() {
       let scaled_clip = if quad.clip.active {
         quad.clip.scaled(scale)
       } else {
@@ -3846,6 +3850,14 @@ impl Tree {
       {
         continue;
       }
+
+      // A rich text's runs are taken out of its quad, which nothing reads after this, and scaled where they are:
+      // a copy of them would be a copy of their words.
+      let mut scaled_spans = match &mut quad.content {
+        QuadContent::RichText { spans, .. } => std::mem::take(spans),
+        _ => Vec::new(),
+      };
+      let quad = &*quad;
 
       match &quad.content {
         QuadContent::Rect { color, gradient } => {
@@ -4084,13 +4096,12 @@ impl Tree {
           }
         }
         QuadContent::RichText {
-          spans,
+          spans: _,
           wrap,
           vertical_align,
           transform_mode,
         } => {
           let glyph_start = glyphs.len();
-          let mut scaled_spans = spans.clone();
           for span in &mut scaled_spans {
             span.style.scale_pixels(scale);
           }
@@ -4175,7 +4186,7 @@ impl Tree {
             }
           }
           settle_text_glyph_clip(scaled_clip, text_box, &mut glyphs[glyph_start..]);
-          if let Some(shadow) = spans.first().and_then(|span| span.style.shadow) {
+          if let Some(shadow) = scaled_spans.first().and_then(|span| span.style.shadow) {
             append_text_shadow_glyphs(&mut glyphs, glyph_start, &shadow, scale);
           }
           if quad.opacity < 1.0 {
@@ -9047,8 +9058,9 @@ impl Tree {
     layers.modals_before = std::mem::take(&mut self.modals_built);
     self.modals_met.clear();
     self.stack_modals_in_open_order(&mut base_overlay_index.overlays);
+    let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let mut overlays = build_overlays_from_layout_index(
-      &base_overlay_index,
+      base_overlay_index,
       viewport,
       title_bar,
       glyph_engine,
@@ -9062,7 +9074,6 @@ impl Tree {
     );
 
     let old_origins = std::mem::take(&mut self.overlay_layer_origins);
-    let mut dropdown_anchors = std::mem::take(&mut base_overlay_index.dropdown_anchors);
     let leaving_origins = self.leaving_origins();
     let kept = old_parts.keep_modals(
       &mut overlays,
@@ -9108,7 +9119,7 @@ impl Tree {
         self.stack_modals_in_open_order(&mut overlay_layout_index.overlays);
         let nested_entries_start = layers.dismiss_entries.len();
         let nested = build_overlays_from_layout_index(
-          &overlay_layout_index,
+          overlay_layout_index,
           viewport,
           if overlay.has_synthetic_role(SyntheticNodeRole::WindowChromeLayer) {
             0.0
@@ -10034,9 +10045,11 @@ fn preserve_overlay_reuse_at(overlay: &mut Node, old_parts: &mut OverlayHostReus
   }
 }
 
+/// The layers of what `index` found. It is taken whole: each overlay's layer is built of the copy of its
+/// declaration the index holds, and not of a copy of that.
 #[allow(clippy::too_many_arguments)]
 fn build_overlays_from_layout_index(
-  index: &OverlayLayoutIndex,
+  index: OverlayLayoutIndex,
   viewport: Size,
   title_bar: f32,
   glyph_engine: &mut crate::app::glyph_engine::GlyphEngine,
@@ -10048,10 +10061,15 @@ fn build_overlays_from_layout_index(
   layers: &mut OverlayLayers,
   #[cfg(feature = "perf_profile")] profiling: &mut crate::app::profiler::producer::WindowProfiler,
 ) -> Vec<Node> {
-  let mut overlays = Vec::new();
+  let OverlayLayoutIndex {
+    elements,
+    overlays: records,
+    ..
+  } = index;
+  let mut overlays = Vec::with_capacity(records.len());
 
-  for record in &index.overlays {
-    match record.clone() {
+  for record in records {
+    match record {
       OverlayLayoutRecord::SelectMenu {
         reuse_key,
         origin,
@@ -10139,7 +10157,7 @@ fn build_overlays_from_layout_index(
         // Under the title bar the app draws, as the window's content is: an overlay with no room above its anchor
         // below the bar flips below it, as it does at the window's edge.
         spec.clear[0] = spec.clear[0].max(title_bar);
-        let Some(anchor) = find_element_record(index, &spec.anchor) else {
+        let Some(anchor) = find_element_record(&elements, &spec.anchor) else {
           continue;
         };
         // Hidden or drawn, it is open: it moves the focus when it opens, not when its anchor comes back. One
@@ -10176,7 +10194,7 @@ fn build_overlays_from_layout_index(
           Some(frame) => {
             let element = frame.element();
             // An element of another layer is not in the index: its box as it was last laid out.
-            let laid_out = find_element_record(index, element)
+            let laid_out = find_element_record(&elements, element)
               .map(|record| record.rect)
               .or_else(|| element.is_attached().then(|| element.bounds()));
             frame.rect(anchor, laid_out, spec.placement)
@@ -10233,7 +10251,7 @@ fn build_overlays_from_layout_index(
         // A modal over an element scrolled out of view is hidden like an
         // overlay whose anchor is.
         if let ModalTarget::Element(target) = &spec.target
-          && find_element_record(index, target).is_some_and(|record| !record.visible)
+          && find_element_record(&elements, target).is_some_and(|record| !record.visible)
         {
           let dismiss = HiddenDismiss {
             open: spec.open_signal.clone(),
@@ -10248,7 +10266,7 @@ fn build_overlays_from_layout_index(
           ModalTarget::Element(target) => Some(target.clone()),
           _ => None,
         };
-        let target = match modal_target_rect_from_index(&spec, parent, viewport, title_bar, index) {
+        let target = match modal_target_rect_from_index(&spec, parent, viewport, title_bar, &elements) {
           Some(target) if target.width > 0.0 && target.height > 0.0 => target,
           _ => continue,
         };
@@ -10308,11 +10326,11 @@ fn set_overlay_reuse_key(node: &mut Node, key: Option<&str>) {
   }
 }
 
-fn find_element_record<'a>(index: &'a OverlayLayoutIndex, target: &OwnedElementRef) -> Option<&'a ElementLayoutRecord> {
-  index
-    .elements
-    .iter()
-    .find(|record| record.element_ref.same_handle(target))
+fn find_element_record<'a>(
+  elements: &'a [ElementLayoutRecord],
+  target: &OwnedElementRef,
+) -> Option<&'a ElementLayoutRecord> {
+  elements.iter().find(|record| record.element_ref.same_handle(target))
 }
 
 fn modal_target_rect_from_index(
@@ -10320,7 +10338,7 @@ fn modal_target_rect_from_index(
   parent: ElementRect,
   viewport: Size,
   title_bar: f32,
-  index: &OverlayLayoutIndex,
+  elements: &[ElementLayoutRecord],
 ) -> Option<ElementRect> {
   match &spec.target {
     ModalTarget::Parent => Some(parent),
@@ -10334,7 +10352,7 @@ fn modal_target_rect_from_index(
       width: viewport.width,
       height: viewport.height - title_bar,
     }),
-    ModalTarget::Element(target) => find_element_record(index, target).map(|record| record.rect),
+    ModalTarget::Element(target) => find_element_record(elements, target).map(|record| record.rect),
   }
 }
 

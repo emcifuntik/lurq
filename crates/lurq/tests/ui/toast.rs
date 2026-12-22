@@ -793,9 +793,5 @@ fn a_toaster_keeps_no_ref_once_its_window_is_gone_with_toasts_showing() {
   stage.pass();
   stage.pass();
   drop(stage);
-  // The layout of the thread keeps the copy of the last modal it laid out until it lays out another.
-  let mut next = Stage::new(|_| Column::new().into());
-  next.pass();
-  drop(next);
   assert_eq!(alive(), before);
 }

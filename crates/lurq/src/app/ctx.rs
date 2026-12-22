@@ -437,8 +437,16 @@ impl ModalSpec {
   }
 }
 
+#[cfg(test)]
+thread_local! {
+  /// How many times an overlay's declaration was copied with all it holds, on this thread.
+  pub(crate) static OVERLAY_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl OverlaySpec {
   pub(crate) fn clone_for_reuse(&self) -> Self {
+    #[cfg(test)]
+    OVERLAY_COPIES.with(|copies| copies.set(copies.get() + 1));
     self.clone_with_node(self.node.clone_for_reuse())
   }
 
