@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.86.0 — 2026-12-23
 
 Added:
 
@@ -9,9 +9,6 @@ Added:
 Fixed:
 
 - **An emoji of a font that keeps its glyphs as graphs of shapes (`COLR` version 1) is drawn.** Newer builds of Noto Color Emoji are such fonts, and Android's own is. The text had the emoji's room and nothing in it, for swash reads layers and bitmaps only. skrifa walks the graph now and tiny-skia paints it, both of which lurq has already; it takes the `canvas` feature, which is on by default. A sweep gradient is painted in the mean of its colours.
-
-Fixed:
-
 - **A window the app opened is let go of once it is closed.** Its render engine and its components stayed for as long as the app ran: about 8 MB for each window opened and closed, a `WgpuFrameExtension` in it was never told `shutdown` and `on_unmounted` was not called. The engine goes with the window now, and its components are unmounted right after: what is to outlive a window is kept outside it. DevTools keeps its state from one opening to the next, and is given another engine.
 
 ## 0.85.2 — 2026-12-23
