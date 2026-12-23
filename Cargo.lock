@@ -2215,6 +2215,7 @@ dependencies = [
  "pollster",
  "pulldown-cmark",
  "raw-window-handle",
+ "raw-window-metal",
  "redb",
  "regex",
  "rfd",

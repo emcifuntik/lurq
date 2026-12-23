@@ -1459,7 +1459,7 @@ fn devtools_save_node_screenshot_callback(
 }
 
 /// Asks where to save a node screenshot. `None` when the dialog is cancelled.
-#[cfg(all(feature = "devtools", not(target_os = "ios")))]
+#[cfg(all(feature = "devtools", not(any(target_os = "ios", target_os = "android"))))]
 fn devtools_pick_screenshot_path() -> Option<std::path::PathBuf> {
   rfd::FileDialog::new()
     .add_filter("PNG image", &["png"])
@@ -1467,8 +1467,8 @@ fn devtools_pick_screenshot_path() -> Option<std::path::PathBuf> {
     .save_file()
 }
 
-/// iOS has no save dialog (`rfd` has no backend for it), so a node screenshot is not saved there.
-#[cfg(all(feature = "devtools", target_os = "ios"))]
+/// iOS and Android have no save dialog (`rfd` has no backend for them), so a node screenshot is not saved there.
+#[cfg(all(feature = "devtools", any(target_os = "ios", target_os = "android")))]
 fn devtools_pick_screenshot_path() -> Option<std::path::PathBuf> {
   None
 }
@@ -2489,8 +2489,8 @@ impl Tree {
   /// input. The engines of every window are on one render thread, where they share their device. An engine that
   /// cannot be moved there ([`RenderEngine::take_send`]) draws on this thread as before.
   ///
-  /// Off for a tree; the winit shell turns it on for its windows on Windows (`LURQ_RENDER_THREAD=0` keeps them on
-  /// the UI thread). Told before the tree's engine is made, or the engine made with the tree's factory is made
+  /// Off for a tree; the winit shell turns it on for its windows on Windows and macOS (`LURQ_RENDER_THREAD=0` keeps
+  /// them on the UI thread). Told before the tree's engine is made, or the engine made with the tree's factory is made
   /// again for it.
   pub fn set_render_thread(&mut self, on: bool) {
     if self.render_thread == on {
@@ -2516,7 +2516,8 @@ impl Tree {
 
   #[cfg_attr(not(feature = "devtools"), allow(dead_code))]
   fn apply_render_engine_factory_to_secondary(&self, window: &mut SecondaryWindow) {
-    window.tree.render_thread = self.render_thread;
+    // An engine the window's `build` gave it was made before the window heard where it draws: it is made again there.
+    window.tree.set_render_thread(self.render_thread);
     if window.open
       && window.tree.render_engine.is_none()
       && let Some(factory) = &self.render_engine_factory

@@ -437,7 +437,7 @@ The viewport takes input through the element's own handlers, as any element does
   ([Every Gesture](../styling-events/#every-gesture)).
 
 Handlers run on the UI thread. To have the extension react, they change state it reads: a `Signal`, an atomic
-or a lock shared with it, as the example's angle is. On Windows the extension runs on another thread
+or a lock shared with it, as the example's angle is. On Windows and macOS the extension runs on another thread
 ([Threads](#threads)).
 
 ## When lurq Draws
@@ -458,7 +458,7 @@ To have a new picture shown:
 ## Threads
 
 lurq calls the extension on the thread that draws the window, inside the frame: what `prepare` does adds to the
-frame's time. On Windows that is lurq's render thread, not the UI thread ([The Render Thread](../render-thread/#your-own-gpu-code)),
+frame's time. On Windows and macOS that is lurq's render thread, not the UI thread ([The Render Thread](../render-thread/#your-own-gpu-code)),
 so an extension is `Send`, and what it shares with the UI goes through what can cross threads: a `Signal`, as the
 example's angle is, an `Arc` of a `Mutex` or of atomics, a channel. Elsewhere it is the UI thread.
 
