@@ -78,6 +78,19 @@ pub(super) fn has_pictures(font: &Font) -> bool {
   font.as_swash().table(swash::tag_from_bytes(b"sbix")).is_some()
 }
 
+/// Whether swash drew nothing: no pixels, or pixels that are all clear, which is what it makes of a picture it
+/// cannot read.
+pub(super) fn is_blank(image: &SwashImage) -> bool {
+  let pixel = match image.content {
+    SwashContent::Color => 4,
+    SwashContent::SubpixelMask => 3,
+    SwashContent::Mask => 1,
+  };
+  image.placement.width == 0
+    || image.placement.height == 0
+    || image.data.chunks_exact(pixel).all(|pixel| pixel[pixel.len() - 1] == 0)
+}
+
 /// The glyph of Apple Color Emoji at `size` pixels, drawn by Core Text: straight RGBA, placed as swash places
 /// a colour bitmap. `None` when the system has no such font or the glyph has no picture.
 pub(super) fn draw(glyph: u16, size: f32) -> Option<SwashImage> {

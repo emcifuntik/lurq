@@ -4,18 +4,19 @@
 //! of the emoji and no emoji in it. Noto Color Emoji is made so in its newer builds, Android's own among them. Here
 //! skrifa walks the graph and tiny-skia paints it, into an image of the shape swash gives.
 //!
-//! Two things are painted simpler than the format says, for tiny-skia has no shader for them: a sweep gradient is its
-//! first colour, and of a gradient between two circles that share no centre the smaller is taken for a point.
+//! Two things are painted simpler than the format says, for tiny-skia has no shader for them: a sweep gradient is the
+//! mean of its colours, and of a gradient between two circles that share no centre the smaller is taken for a point.
 
-use cosmic_text::{CacheKey, Font, SwashContent, SwashImage};
+use cosmic_text::{CacheKey, CacheKeyFlags, Font, SwashContent, SwashImage};
 use skrifa::{
   FontRef, GlyphId, MetadataProvider,
   color::{Brush, ColorGlyphFormat, ColorPainter, ColorStop, CompositeMode, Extend, Transform as FontTransform},
-  instance::{LocationRef, Size},
+  instance::{Location, LocationRef, Size},
   metrics::BoundingBox,
   outline::{DrawSettings, OutlinePen},
+  raw::types::Tag,
 };
-use swash::zeno::Placement;
+use swash::zeno::{Angle, Placement, Transform as SwashTransform};
 use tiny_skia::{
   BlendMode, Color, FillRule, GradientStop, LinearGradient, Mask, Paint, Path, PathBuilder, Pixmap, PixmapPaint, Point,
   RadialGradient, Rect, Shader, SpreadMode, Transform,
@@ -26,27 +27,49 @@ const LARGEST: f32 = 2048.0;
 /// How many layers may be open at once. A layer is a bitmap of the glyph's size.
 const MOST_LAYERS: usize = 16;
 
-/// The glyph `key` names; `None` for one with no graph, and for a font that is one of a collection.
-pub(super) fn draw(font: &Font, key: CacheKey) -> Option<SwashImage> {
+/// What the palette index 0xFFFF, the text's own colour, is painted with. The picture is kept for texts of every
+/// colour, so it is one that is seen on a light and on a dark ground.
+const TEXT_COLOR: (u8, u8, u8) = (128, 128, 128);
+const WGHT: Tag = Tag::new(b"wght");
+
+/// The glyph `key` names, at its place between the pixels, slanted when the key says so and then transformed as an
+/// outline of swash is. `None` for one with no graph, and for a font that is one of a collection.
+pub(crate) fn draw(font: &Font, key: CacheKey, transform: Option<SwashTransform>) -> Option<SwashImage> {
+  let transform = transform.unwrap_or(SwashTransform::IDENTITY);
+  let placed = if key.flags.contains(CacheKeyFlags::FAKE_ITALIC) {
+    SwashTransform::skew(Angle::from_degrees(14.0), Angle::from_degrees(0.0)).then(&transform)
+  } else {
+    transform
+  };
+  let placed = Transform::from_row(placed.xx, placed.xy, placed.yx, placed.yy, placed.x, placed.y)
+    .post_translate(key.x_bin.as_float(), key.y_bin.as_float());
+  let font = FontRef::new(font.data()).ok()?;
+  // Only the weight is set, as in `scaler::unhinted_scaler`.
+  let location = font.axes().location([(WGHT, f32::from(key.font_weight.0))]);
   draw_at(
-    &FontRef::new(font.data()).ok()?,
+    &font,
     key.glyph_id,
     f32::from_bits(key.font_size_bits),
+    &location,
+    placed,
   )
 }
 
-/// The glyph at `size` pixels, straight RGBA; `None` when the font has no graph for it.
-fn draw_at(font: &FontRef<'_>, glyph: u16, size: f32) -> Option<SwashImage> {
+/// The glyph at `size` pixels, straight RGBA; `None` when the font has no graph for it. `placed` moves it in pixels,
+/// up from the baseline.
+fn draw_at(font: &FontRef<'_>, glyph: u16, size: f32, location: &Location, placed: Transform) -> Option<SwashImage> {
   let glyph = GlyphId::from(glyph);
   let graph = font.color_glyphs().get_with_format(glyph, ColorGlyphFormat::ColrV1)?;
-  let units = f32::from(font.metrics(Size::unscaled(), LocationRef::default()).units_per_em);
-  let scale = size / units;
-  let bounds = graph
-    .bounding_box(LocationRef::default(), Size::unscaled())
-    .or_else(|| font.metrics(Size::unscaled(), LocationRef::default()).bounds)?;
-  let (left, top) = ((bounds.x_min * scale).floor(), (bounds.y_max * scale).ceil());
-  let width = (bounds.x_max * scale).ceil() - left;
-  let height = top - (bounds.y_min * scale).floor();
+  let location = LocationRef::from(location);
+  let metrics = font.metrics(Size::unscaled(), location);
+  let scale = size / f32::from(metrics.units_per_em);
+  let placed = placed.pre_scale(scale, scale);
+  let bounds = graph.bounding_box(location, Size::unscaled()).or(metrics.bounds)?;
+  let bounds = Rect::from_ltrb(bounds.x_min, bounds.y_min, bounds.x_max, bounds.y_max)?.transform(placed)?;
+  // The axis goes up here: the bottom of this rectangle is the picture's top.
+  let (left, top) = (bounds.left().floor(), bounds.bottom().ceil());
+  let width = bounds.right().ceil() - left;
+  let height = top - bounds.top().floor();
   if !(1.0..=LARGEST).contains(&width) || !(1.0..=LARGEST).contains(&height) {
     return None;
   }
@@ -55,13 +78,14 @@ fn draw_at(font: &FontRef<'_>, glyph: u16, size: f32) -> Option<SwashImage> {
   let palette = palettes.get(0)?;
   let mut painter = Painter {
     font,
+    location,
     colors: palette.colors(),
-    transforms: vec![Transform::from_row(scale, 0.0, 0.0, -scale, -left, top)],
+    transforms: vec![placed.post_concat(Transform::from_row(1.0, 0.0, 0.0, -1.0, -left, top))],
     clips: Vec::new(),
     layers: vec![(Pixmap::new(width, height)?, BlendMode::SourceOver)],
     refused: 0,
   };
-  graph.paint(LocationRef::default(), &mut painter).ok()?;
+  graph.paint(location, &mut painter).ok()?;
   let picture = painter.layers.into_iter().next()?.0;
   let data = picture
     .pixels()
@@ -86,8 +110,10 @@ fn draw_at(font: &FontRef<'_>, glyph: u16, size: f32) -> Option<SwashImage> {
 
 struct Painter<'a> {
   font: &'a FontRef<'a>,
+  location: LocationRef<'a>,
   colors: &'a [skrifa::color::Color],
   transforms: Vec<Transform>,
+  /// `None` is no clip: outside every shape, and at the start of a layer, which is clipped as it is laid down.
   clips: Vec<Option<Mask>>,
   layers: Vec<(Pixmap, BlendMode)>,
   /// Layers asked for past [`MOST_LAYERS`]: painted into the one below.
@@ -103,10 +129,7 @@ impl Painter<'_> {
     let mut pen = Pen(PathBuilder::new());
     let outline = self.font.outline_glyphs().get(glyph)?;
     outline
-      .draw(
-        DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
-        &mut pen,
-      )
+      .draw(DrawSettings::unhinted(Size::unscaled(), self.location), &mut pen)
       .ok()?;
     pen.0.finish()?.transform(self.transform())
   }
@@ -133,11 +156,10 @@ impl Painter<'_> {
   }
 
   fn color(&self, index: u16, alpha: f32) -> Color {
-    let Some(color) = self.colors.get(usize::from(index)) else {
-      // The index 0xFFFF is the text's colour, which an emoji has no use for.
-      return Color::from_rgba(0.0, 0.0, 0.0, alpha.clamp(0.0, 1.0)).unwrap_or(Color::BLACK);
+    let mut color = match self.colors.get(usize::from(index)) {
+      Some(color) => Color::from_rgba8(color.red, color.green, color.blue, color.alpha),
+      None => Color::from_rgba8(TEXT_COLOR.0, TEXT_COLOR.1, TEXT_COLOR.2, u8::MAX),
     };
-    let mut color = Color::from_rgba8(color.red, color.green, color.blue, color.alpha);
     color.apply_opacity(alpha.clamp(0.0, 1.0));
     color
   }
@@ -149,12 +171,63 @@ impl Painter<'_> {
       .collect()
   }
 
+  /// The mean of the stops' colours. It is the same whichever way round the stops are.
+  fn mean(&self, stops: &[ColorStop]) -> Option<Color> {
+    let share = 1.0 / stops.len() as f32;
+    let sum = stops.iter().fold([0.0; 4], |sum, stop| {
+      let color = self.color(stop.palette_index, stop.alpha);
+      let parts = [color.red(), color.green(), color.blue(), color.alpha()];
+      std::array::from_fn(|part| sum[part] + parts[part] * share)
+    });
+    let [red, green, blue, alpha] = sum.map(|part: f32| part.clamp(0.0, 1.0));
+    if stops.is_empty() {
+      return None;
+    }
+    Color::from_rgba(red, green, blue, alpha)
+  }
+
+  /// The gradient between two circles of one centre that goes on past them: the radius after which its colours come
+  /// again, and the colours from the centre to there.
+  fn rings(&self, stops: &[ColorStop], inner: f32, outer: f32, extend: Extend) -> (Vec<GradientStop>, f32) {
+    let mut colors: Vec<_> = stops
+      .iter()
+      .map(|stop| (stop.offset.clamp(0.0, 1.0), self.color(stop.palette_index, stop.alpha)))
+      .collect();
+    if inner > outer {
+      colors.reverse();
+      colors.iter_mut().for_each(|(at, _)| *at = 1.0 - *at);
+    }
+    if let (Some(&(_, first)), Some(&(_, last))) = (colors.first(), colors.last()) {
+      colors.insert(0, (0.0, first));
+      colors.push((1.0, last));
+    }
+    let mut period = (outer - inner).abs();
+    if extend == Extend::Reflect {
+      let back: Vec<_> = colors.iter().rev().map(|&(at, color)| (2.0 - at, color)).collect();
+      colors.extend(back);
+      colors.iter_mut().for_each(|(at, _)| *at /= 2.0);
+      period *= 2.0;
+    }
+    // The pattern starts at the smaller circle, so the centre is somewhere inside of it.
+    let shift = (inner.min(outer) / period).fract();
+    let laid: Vec<_> = [shift - 1.0, shift]
+      .into_iter()
+      .flat_map(|start| colors.iter().map(move |&(at, color)| (start + at, color)))
+      .collect();
+    let holds = |place: f32| move |pair: &&[(f32, Color)]| pair[0].0 <= place && place <= pair[1].0;
+    let first = laid.windows(2).rfind(holds(0.0)).map(|pair| between(pair, 0.0));
+    let last = laid.windows(2).find(holds(1.0)).map(|pair| between(pair, 1.0));
+    let inside = laid.iter().copied().filter(|(at, _)| (0.0..=1.0).contains(at));
+    let stops = (first.map(|color| (0.0, color)).into_iter())
+      .chain(inside)
+      .chain(last.map(|color| (1.0, color)))
+      .map(|(at, color)| GradientStop::new(at, color))
+      .collect();
+    (stops, period)
+  }
+
   fn shader(&self, brush: &Brush<'_>, transform: Transform) -> Option<Shader<'static>> {
     let point = |point: skrifa::raw::types::Point<f32>| Point::from_xy(point.x, point.y);
-    let first = |stops: &[ColorStop]| {
-      let stop = stops.first()?;
-      Some(Shader::SolidColor(self.color(stop.palette_index, stop.alpha)))
-    };
     match brush {
       Brush::Solid { palette_index, alpha } => Some(Shader::SolidColor(self.color(*palette_index, *alpha))),
       Brush::LinearGradient {
@@ -177,8 +250,12 @@ impl Painter<'_> {
         color_stops,
         extend,
       } => {
-        // The colours run from the larger circle's centre: those between the circles start at the smaller's edge.
         let (inner, outer) = (r0.max(0.0), r1.max(0.0));
+        if c0 == c1 && *extend != Extend::Pad && (outer - inner).abs() > f32::EPSILON {
+          let (stops, period) = self.rings(color_stops, inner, outer, *extend);
+          return RadialGradient::new(point(*c0), point(*c0), period, stops, SpreadMode::Repeat, transform);
+        }
+        // The colours run from the larger circle's centre: those between the circles start at the smaller's edge.
         if inner <= outer {
           let place = |at: f32| (inner + at * (outer - inner)) / outer.max(f32::EPSILON);
           let stops = self.stops(color_stops, place);
@@ -190,7 +267,7 @@ impl Painter<'_> {
           RadialGradient::new(point(*c1), point(*c0), inner, stops, spread(*extend), transform)
         }
       }
-      Brush::SweepGradient { color_stops, .. } => first(color_stops),
+      Brush::SweepGradient { color_stops, .. } => self.mean(color_stops).map(Shader::SolidColor),
     }
   }
 
@@ -255,7 +332,10 @@ impl ColorPainter for Painter<'_> {
       .last()
       .map(|(picture, _)| (picture.width(), picture.height()));
     match below.and_then(|(width, height)| Pixmap::new(width, height)) {
-      Some(picture) if self.layers.len() < MOST_LAYERS => self.layers.push((picture, blend(mode))),
+      Some(picture) if self.layers.len() < MOST_LAYERS => {
+        self.layers.push((picture, blend(mode)));
+        self.clips.push(None);
+      }
       _ => self.refused += 1,
     }
   }
@@ -268,6 +348,7 @@ impl ColorPainter for Painter<'_> {
     if self.layers.len() < 2 {
       return;
     }
+    self.clips.pop();
     let clip = self.clips.last().and_then(Option::as_ref);
     if let Some((picture, blend_mode)) = self.layers.pop()
       && let Some((below, _)) = self.layers.last_mut()
@@ -303,6 +384,23 @@ impl OutlinePen for Pen {
   fn close(&mut self) {
     self.0.close();
   }
+}
+
+/// The colour at `place` between two stops.
+fn between(pair: &[(f32, Color)], place: f32) -> Color {
+  let [(from, start), (to, end)] = [pair[0], pair[1]];
+  if to <= from {
+    return end;
+  }
+  let part = (place - from) / (to - from);
+  let mix = |start: f32, end: f32| (start + (end - start) * part).clamp(0.0, 1.0);
+  Color::from_rgba(
+    mix(start.red(), end.red()),
+    mix(start.green(), end.green()),
+    mix(start.blue(), end.blue()),
+    mix(start.alpha(), end.alpha()),
+  )
+  .unwrap_or(end)
 }
 
 fn row(transform: FontTransform) -> Transform {
@@ -358,97 +456,4 @@ fn blend(mode: CompositeMode) -> BlendMode {
 }
 
 #[cfg(test)]
-mod tests {
-  use cosmic_text::Shaping;
-  use swash::scale::ScaleContext;
-
-  use super::*;
-  use crate::{
-    app::glyph_engine::{GlyphEngine, direction::ShapeMarked, render_glyph_image},
-    layout::text_style::TextStyle,
-  };
-
-  /// Letters of a square em: `A` is a red square with a blue one over its top right quarter, `B` runs from red on the
-  /// left to blue on the right, `C` from red in the middle to blue at the edge, `D` is green where that quarter is, and
-  /// `E` is an outline with no graph. Made by `generate.py` beside it.
-  const COLOR_PROBE: &[u8] = include_bytes!("../../../tests/assets/color_probe/LurqColorProbe-Regular.ttf");
-  const SIDE: usize = 40;
-
-  fn letter(letter: char) -> Option<SwashImage> {
-    let font = FontRef::new(COLOR_PROBE).unwrap();
-    let glyph = font.charmap().map(letter).unwrap();
-    draw_at(&font, glyph.to_u32() as u16, SIDE as f32)
-  }
-
-  /// The pixel `x` from the left and `y` from the top.
-  fn pixel(image: &SwashImage, x: usize, y: usize) -> [u8; 4] {
-    let at = (y * SIDE + x) * 4;
-    image.data[at..at + 4].try_into().unwrap()
-  }
-
-  #[test]
-  fn layers_lie_over_each_other_upright_in_the_fonts_colours() {
-    let image = letter('A').unwrap();
-    let placement = image.placement;
-    assert_eq!((placement.left, placement.top), (0, SIDE as i32));
-    assert_eq!((placement.width, placement.height), (SIDE as u32, SIDE as u32));
-    assert_eq!(pixel(&image, 30, 10), [0, 0, 255, 255], "the top right quarter");
-    for (x, y) in [(10, 10), (10, 30), (30, 30)] {
-      assert_eq!(pixel(&image, x, y), [255, 0, 0, 255], "at {x}, {y}");
-    }
-  }
-
-  #[test]
-  fn gradients_run_the_way_the_font_says() {
-    let along = letter('B').unwrap();
-    let [left, right] = [pixel(&along, 2, 20), pixel(&along, 37, 20)];
-    assert!(left[0] > 220 && left[2] < 35, "red on the left: {left:?}");
-    assert!(right[2] > 220 && right[0] < 35, "blue on the right: {right:?}");
-    let around = letter('C').unwrap();
-    let [middle, edge] = [pixel(&around, 20, 20), pixel(&around, 1, 20)];
-    assert!(middle[0] > 220 && middle[2] < 35, "red in the middle: {middle:?}");
-    assert!(edge[2] > 220 && edge[0] < 35, "blue at the edge: {edge:?}");
-  }
-
-  #[test]
-  fn a_layer_is_composited_with_what_is_below_it() {
-    let image = letter('D').unwrap();
-    assert_eq!(pixel(&image, 30, 10), [0, 255, 0, 255], "inside the shape below");
-    assert_eq!(pixel(&image, 10, 30), [0, 0, 0, 0], "outside it");
-  }
-
-  #[test]
-  fn a_text_of_the_font_is_drawn_in_colour() {
-    let mut engine = GlyphEngine::new();
-    engine.load_font(COLOR_PROBE.to_vec());
-    let style = TextStyle {
-      font_family: "Lurq Color Probe".into(),
-      font_size: SIDE as f32,
-      ..TextStyle::default()
-    };
-    let mut buffer = engine.acquire_buffer(&style, 100.0, true);
-    let resolved = engine.resolve_family(&style);
-    let attrs = engine.style_attrs(&style, &resolved);
-    buffer.set_text("AE", &attrs, Shaping::Advanced, None);
-    buffer.shape_marked(&mut engine.font_system);
-    let keys: Vec<_> = buffer
-      .layout_runs()
-      .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.physical((0.0, 0.0), 1.0).cache_key))
-      .collect();
-    let mut context = ScaleContext::new();
-    let contents: Vec<_> = keys
-      .iter()
-      .map(|key| {
-        let font = engine.font_system.get_font(key.font_id, key.font_weight).unwrap();
-        render_glyph_image(&mut context, &font, *key).unwrap().content
-      })
-      .collect();
-    assert_eq!(contents, [SwashContent::Color, SwashContent::Mask]);
-    engine.buffer_pool.push(buffer);
-  }
-
-  #[test]
-  fn an_outline_has_no_graph() {
-    assert!(letter('E').is_none());
-  }
-}
+mod tests;
