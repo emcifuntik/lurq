@@ -8,6 +8,7 @@ Changed:
 
 Fixed:
 
+- **A window held by its edge or its title bar on Windows goes on with what it shows.** The system runs a loop of its own while a window is moved or resized, in which winit's loop has no turns: the window's animations stood still, its timers did not fire and what other threads wrote was not shown, for as long as the mouse was held without moving. The shell takes its turns there now.
 - **lurq builds on macOS and iOS with the `wgpu` renderer again.** The renderer has to be `Send` since 0.84.0, and what it keeps of a video's frame there (a `CVMetalTexture`) was not: error E0277 in `wgpu_render/mod.rs`.
 - **A window whose `build` gives it a render engine factory of its own draws on the render thread as the others do.** It was left on the UI thread, on Windows too, and held the app's other windows up while it waited for its display.
 - **A window resized by the mouse is not seen stretched on macOS.** Its new size and the frame drawn for it reached the display apart, and the last frame was stretched to a size it was not drawn for, for a refresh or two at each step. The first frame of a size is presented in the Core Animation transaction that gives the window that size, whichever thread draws (`RenderEngine::leave_present`, `take_present` for an app's own engine on the render thread). In a resize of four seconds on a 120 Hz display 12 to 41% of the frames of a new size were stretched, and none is now.
