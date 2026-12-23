@@ -333,6 +333,13 @@ struct CvMetalTexture {
   ptr: CVMetalTextureRef,
 }
 
+// SAFETY: a `CVMetalTexture` is a CoreFoundation object, whose retain count is atomic, so it may be released on
+// another thread than the one that made it. It is only held here, to be released once: its Metal texture is read
+// where it is made, and wgpu retains that texture apart. The engine that holds it is moved whole
+// (`RenderEngine::take_send`), never shared.
+#[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
+unsafe impl Send for CvMetalTexture {}
+
 #[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
 impl Drop for CvMetalTexture {
   fn drop(&mut self) {
@@ -509,6 +516,9 @@ pub struct WgpuRenderEngine {
   /// surface is.
   #[cfg(windows)]
   composition: Option<crate::app::composition::WindowComposition>,
+  /// The window's layer, where this draws on a thread that may not ask the window for one: its surface is made of it.
+  #[cfg(target_os = "macos")]
+  window_layer: Option<crate::app::window_layer::WindowLayer>,
   /// The errors of the app's own calls on the device that no extension was told of yet.
   untold: app_errors::Untold,
   /// Whether the device is lost: the card was reset or taken away.
@@ -1134,6 +1144,8 @@ impl WgpuRenderEngine {
       transparent: false,
       #[cfg(windows)]
       composition: None,
+      #[cfg(target_os = "macos")]
+      window_layer: None,
       untold: app_errors::Untold::default(),
       lost: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
       device_wait: 0,
@@ -1549,6 +1561,12 @@ impl WgpuRenderEngine {
     }
     #[cfg(not(windows))]
     let _ = drawing;
+    #[cfg(target_os = "macos")]
+    if let Some(layer) = &self.window_layer {
+      let target = wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer.as_ptr());
+      // SAFETY: a live `CAMetalLayer`, which the surface holds.
+      return unsafe { self.instance.as_ref().unwrap().create_surface_unsafe(target) }.unwrap();
+    }
     let handles = WindowDisplayPair { window, display };
     let surface_target = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(&handles, &handles) }.unwrap();
     unsafe { self.instance.as_ref().unwrap().create_surface_unsafe(surface_target) }.unwrap()
@@ -1602,8 +1620,11 @@ impl WgpuRenderEngine {
     }
   }
 
-  /// Tells the compositor of the swap chain wgpu set on the visual as it configured the surface.
+  /// Tells the compositor what wgpu changed as it configured the surface: the swap chain it set on the visual, and on
+  /// macOS the layer's settings.
   fn surface_configured(&self) {
+    #[cfg(target_os = "macos")]
+    crate::app::window_layer::commit_layer_changes();
     #[cfg(windows)]
     if let Some(composition) = &self.composition
       && let Err(error) = composition.commit()
@@ -2585,6 +2606,11 @@ mod extension_tests {
 }
 
 impl RenderEngine for WgpuRenderEngine {
+  #[cfg(target_os = "macos")]
+  fn set_window_layer(&mut self, layer: &crate::app::window_layer::WindowLayer) {
+    self.window_layer = Some(layer.clone());
+  }
+
   // In a browser the engine holds the page canvas's surface in an `Rc` and is not `Send`: it draws where it is made,
   // as the trait's default says, and a browser has no render thread of lurq's.
   #[cfg(not(target_arch = "wasm32"))]
@@ -4251,6 +4277,10 @@ impl RenderEngine for WgpuRenderEngine {
     #[cfg(windows)]
     {
       self.composition = None;
+    }
+    #[cfg(target_os = "macos")]
+    {
+      self.window_layer = None;
     }
     self.frame_slot_waited = false;
   }

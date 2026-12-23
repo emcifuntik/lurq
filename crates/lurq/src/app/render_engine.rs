@@ -97,6 +97,12 @@ pub trait RenderEngine {
   /// The engine draws a window of lurq's own tooling (DevTools), not one of the app's: it runs none of the app's
   /// additions to its frames (a `WgpuFrameExtension`). Told once, as the tree is given the engine.
   fn draws_tooling(&mut self) {}
+  /// The window's Metal layer, told before each frame by lurq's render thread on macOS: an engine that was moved
+  /// there makes its surface of it, for the window's view may be asked for a layer on the main thread alone. It is
+  /// the same one until the window's surface is released ([`release_window_surface`](Self::release_window_surface)).
+  /// An engine that draws on the UI thread is told none, and makes its surface of the window's handle.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  fn set_window_layer(&mut self, _layer: &crate::app::window_layer::WindowLayer) {}
   /// Includes culled canvases, which still need queued drawing and readbacks.
   #[cfg(feature = "canvas")]
   fn prepare_canvases(&mut self, canvases: &[crate::canvas::CanvasHandle]) {

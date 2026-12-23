@@ -110,16 +110,16 @@ pub struct WinitWindow {
   on_size_changed: Option<SizeChangedFn>,
 }
 
-/// The windows draw on lurq's render thread on Windows (`Tree::set_render_thread`), unless the app said otherwise
-/// ([`WinitWindow::with_render_thread`]) or `LURQ_RENDER_THREAD` is `0`. Elsewhere they draw on the UI thread: macOS
-/// and iOS ask for their views on the main thread when a surface is made of them, which the render thread does not
-/// do yet.
+/// The windows draw on lurq's render thread on Windows and macOS (`Tree::set_render_thread`), unless the app said
+/// otherwise ([`WinitWindow::with_render_thread`]) or `LURQ_RENDER_THREAD` is `0`. Elsewhere they draw on the UI
+/// thread: iOS asks for its views on the main thread when a surface is made of them, which the render thread does
+/// for macOS alone.
 fn draw_on_render_thread(tree: &mut Tree, wanted: bool) {
-  #[cfg(target_os = "windows")]
+  #[cfg(any(target_os = "windows", target_os = "macos"))]
   if wanted && std::env::var_os("LURQ_RENDER_THREAD").is_none_or(|value| value != "0") {
     tree.set_render_thread(true);
   }
-  #[cfg(not(target_os = "windows"))]
+  #[cfg(not(any(target_os = "windows", target_os = "macos")))]
   let _ = (tree, wanted);
 }
 
@@ -140,10 +140,10 @@ impl WinitWindow {
     }
   }
 
-  /// Whether the windows draw on lurq's render thread, on by default where there is one (Windows): the UI thread
-  /// lays a frame out and hands it over, and the render thread encodes, submits and presents it while the UI thread
-  /// goes on to the next input. `false` keeps them on the UI thread, for an app whose own render engine or frame
-  /// extension must stay there. `LURQ_RENDER_THREAD=0` turns it off as well, for a build that did not.
+  /// Whether the windows draw on lurq's render thread, on by default where there is one (Windows and macOS): the
+  /// UI thread lays a frame out and hands it over, and the render thread encodes, submits and presents it while the
+  /// UI thread goes on to the next input. `false` keeps them on the UI thread, for an app whose own render engine or
+  /// frame extension must stay there. `LURQ_RENDER_THREAD=0` turns it off as well, for a build that did not.
   pub fn with_render_thread(mut self, on: bool) -> Self {
     self.render_thread = on;
     self

@@ -1,12 +1,12 @@
 ---
 title: The Render Thread
-description: On Windows lurq draws the app's windows on a thread of its own, lurq-render, while the UI thread goes on to the next input. What runs where, when a frame starts, and what an app's own GPU code and render engine need.
+description: On Windows and macOS lurq draws the app's windows on a thread of its own, lurq-render, while the UI thread goes on to the next input. What runs where, when a frame starts, and what an app's own GPU code and render engine need.
 ---
 
 # The Render Thread
 
-On Windows lurq draws the app's windows on a thread of its own, `lurq-render`. A window's tree lays its frame out
-on the UI thread, as before, and hands what it is to draw over; the render thread encodes it, submits it to the GPU
+On Windows and macOS lurq draws the app's windows on a thread of its own, `lurq-render`. A window's tree lays its
+frame out on the UI thread, as before, and hands what it is to draw over; the render thread encodes it, submits it to the GPU
 and presents it, while the UI thread goes on to the next input. An app does nothing to have it: `WinitWindow`
 turns it on.
 
@@ -23,12 +23,13 @@ turns it on.
 | | Draws on |
 | --- | --- |
 | Windows, `WinitWindow` | The render thread, with `wgpu` (Direct3D 12 or Vulkan) and with lurq's `dx12` renderer. |
-| Windows, `WinitWindow::with_render_thread(false)` or `LURQ_RENDER_THREAD=0` | The UI thread, as before. |
-| macOS and iOS | The UI thread. A surface of a view is made on the main thread there, which the render thread does not do yet. |
+| macOS, `WinitWindow` | The render thread, with `wgpu` (Metal). |
+| Windows and macOS, `WinitWindow::with_render_thread(false)` or `LURQ_RENDER_THREAD=0` | The UI thread. |
+| iOS | The UI thread. |
 | A browser | The UI thread: a page has one thread ([Web](../web/)). |
 | A tree driven by the app or its tests (`Tree::pass`, `pass_headless`) | The UI thread, unless the tree is told otherwise. |
 
-`WinitWindow` turns it on for its windows on Windows when it starts. An app keeps them on the UI thread with
+`WinitWindow` turns it on for its windows on Windows and macOS when it starts. An app keeps them on the UI thread with
 `WinitWindow::with_render_thread(false)`, for a render engine or a frame extension of its own that must stay there.
 The environment variable `LURQ_RENDER_THREAD=0` does the same for a build that did not: it is the switch to compare
 the two, or to go back if something draws wrong.
@@ -56,19 +57,26 @@ textures are of that device. Flutter's raster thread and Chromium's compositor t
 3. The tree hands the engine a copy of the render list and returns: the pass is over, and the UI thread takes the
    next input. The glyph atlas in the copy is a snapshot that shares its pixels.
 4. The render thread encodes the frame, submits it and presents it.
-5. Once the frame is presented, the render thread waits until the window's swapchain can take the next one: the
-   display took the frame before. Then the window is ready, and the shell is woken if it put a frame off.
+5. Once the frame is presented, the window waits until its display can take the next one: it took the frame
+   before. Then the window is ready, and the shell is woken if it put a frame off.
 
 **A frame starts when it can be shown at once.** A frame built while the one before still waits for the display
 would wait for it too, and show inputs a refresh old. So while the render thread draws a window's frame, or waits
 for its display, the shell starts no pass for that window and asks for no redraw. The inputs that come meanwhile
 are dispatched as usual, and go into the next frame, which starts the moment the window is ready. Several inputs
-that come within one refresh are drawn in one frame. The wait is on the swapchain's frame latency object, the one
-a frame waited on in its acquire on the UI thread; the acquire of the next frame does not wait again.
+that come within one refresh are drawn in one frame.
+
+What says that the display can take a frame:
+
+- **On Windows**, the swapchain's frame latency object, the one a frame waited on in its acquire on the UI thread.
+  The render thread waits on it, and the acquire of the next frame does not wait again.
+- **On macOS**, the refreshes of the display the window is on, which a `CADisplayLink` of its view tells the main
+  thread of: the first one after the present. Before macOS 14 a view has no such link, and a window is ready as
+  soon as its frame is presented.
 
 What is not put off:
 
-- **The first frame of a new size.** During a live resize Windows stretches the last frame until one of the new
+- **The first frame of a new size.** During a live resize the system stretches the last frame until one of the new
   size is presented, so the pass after a resize hands its frame over and waits until it is drawn, for at most
   250 ms. A window's first frame waits up to 2 s before the window is shown: it makes the device, the swapchain and
   the pipelines.
@@ -79,12 +87,13 @@ What is not put off:
 waits for it, for at most 250 ms. The shell's pacing keeps that from happening in a running app; a tree driven by
 its tests may meet it.
 
-**Several windows.** The render thread draws the windows' frames in the order they come, and waits for the
-windows' displays only when it has nothing else to do: for all of them at once, so a window is ready when its own
-display takes its frame, a window on a 144 Hz display beside one on 60 Hz too. Work that comes meanwhile (another
-window's frame, a resize) cuts the wait short: it is done at once, and the windows wait for their displays again
-after it. The wait sleeps in the system and takes no CPU, and it holds up only the render thread: the UI thread
-goes on with input and layout. A window that cannot be seen is waited on for at most 50 ms.
+**Several windows.** The render thread draws the windows' frames in the order they come, and each window is ready
+when its own display takes its frame, a window on a 144 Hz display beside one on 60 Hz too. On Windows the render
+thread waits for the displays, only when it has nothing else to do and for all of them at once. Work that comes
+meanwhile (another window's frame, a resize) cuts the wait short: it is done at once, and the windows wait for
+their displays again after it. The wait sleeps in the system and takes no CPU, and it holds up only the render
+thread: the UI thread goes on with input and layout. A window that cannot be seen is waited on for at most 50 ms,
+on macOS too.
 
 ## Canvases
 
@@ -123,8 +132,14 @@ impl RenderEngine for MyEngine {
 }
 ```
 
+On macOS an engine on the render thread cannot make its surface of the window's view: AppKit lets a view be asked
+for its layer on the main thread alone. lurq makes the view's `CAMetalLayer` there and gives it to the engine before
+each frame, with `set_window_layer(&WindowLayer)` (with the `wgpu` feature); `WindowLayer::as_ptr()` is the layer, for
+`wgpu::SurfaceTargetUnsafe::CoreAnimationLayer`. An engine that keeps the layer keeps a clone of the `WindowLayer`,
+and lets it go in `release_window_surface`.
+
 Three methods let a moved engine start frames when its display can take them, as lurq's engines do; all have
-defaults that do nothing:
+defaults that do nothing. On macOS lurq listens to the display itself, and an engine does nothing for it.
 
 - `frame_slot_waitable()` (Windows) gives the render thread the swapchain's frame latency waitable object, which
   it waits on with the other windows' after the frame is presented. `frame_slot_taken()` tells the engine the
@@ -137,7 +152,8 @@ defaults that do nothing:
 ## When Something Goes Wrong
 
 - **A frame the render thread could not draw** (the surface was out of date, the device was lost) is asked for
-  again: the tree's next pass draws it anew.
+  again: the tree's next pass draws it anew. On macOS that pass waits for the display as any other does, or for
+  50 ms, so a minimized window whose state keeps changing does not keep a core busy.
 - **A wait that takes too long gives up**: 250 ms for a frame, 2 s for taking the window's surface away or letting
   an engine go. A hung device, or a DXGI call that waits for the window's own thread, does not hang the window.
 - **A panic on the render thread** is a fault of lurq's. Every window's next call to its engine panics on the UI
@@ -177,3 +193,9 @@ Measured in Orchester, an app built with lurq, scrolling a long chat and typing 
 - **Input reaches the screen no later, and often sooner.** Measured to the display with PresentMon, on a 144 Hz
   display with an integrated GPU: scrolling 4 ms sooner at the median and 2.5 ms at p95; typing the same at the
   median and 3 ms sooner at p95. In a window large enough to keep the GPU busy, 10 to 12 ms sooner at the median.
+
+On a Mac (an M4, a 120 Hz display), measured to the time Metal says a frame was shown, with
+`crates/lurq/examples/input_to_display_probe.rs`: scrolling a long list reaches the screen 7 ms sooner at the median
+and at p95 (28.5 ms where it took 36, and 32.3 where it took 39.7), typing at the same time as before. The UI thread
+no longer waits about 7 ms in each frame for something to draw to, so two windows that draw all the time each keep
+the display's 120 frames a second, where the first had 35 to 53.

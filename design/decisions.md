@@ -9,6 +9,58 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-23
+
+### On macOS the windows draw on the render thread too
+
+- **Question.** The render thread of 2026-12-16 is on Windows only: on macOS a surface is made of a window's view,
+  which AppKit lets be asked for its layer on the main thread alone. And lurq has not built on a Mac since 0.84.0:
+  `take_send` asks the wgpu engine to be `Send`, and the video path's `CVMetalTexture`, compiled for macOS and iOS
+  alone, was not; no check runs on a Mac.
+- **Decision (Ivan, 2026-12-23: "давай попрацюємо над додачею підтримки рендер треда для макоса").** macOS gets the
+  render thread. iOS stays on the UI thread.
+- **Design (Claude, 2026-12-23, on `feat/render-thread-macos`).**
+  - **The layer is made on the main thread, the surface on the render thread.** As a window's first frame is handed
+    over, the `CAMetalLayer` of its view is made (`app::window_layer::WindowLayer`), and goes with the frame:
+    `RenderEngine::set_window_layer` gives it to the engine, which makes its surface of the layer and not of the
+    view. It is taken out of the view when the surface is released.
+  - **A frame starts at a refresh of the window's display.** macOS has no frame latency object to wait on. A
+    drawable's presented handler comes about three refreshes after the present, too late to start the next frame
+    by, and a wait in `nextDrawable` cannot be cut short for another window. So a `CADisplayLink` of the view
+    (macOS 14) says when: the first refresh after a present makes the window ready. It fires on the main thread and
+    stops after 30 refreshes with no frame. No refresh in 50 ms (a window that cannot be seen), and the window is
+    ready without one; before macOS 14 it is ready as soon as its frame is presented.
+  - **What a thread without a run loop does for itself.** An autorelease pool around each job, a flush of Core
+    Animation's changes once the surface is configured, and the main thread's class with the scheduler
+    (user interactive), for the UI thread and the display wait for it.
+  - **On by default, as on Windows**, with the same ways back: `WinitWindow::with_render_thread(false)` and
+    `LURQ_RENDER_THREAD=0`. So an app's `WgpuFrameExtension` runs on the render thread on macOS from here on.
+- **Found on the way, fixed on the branch.**
+  - A window whose own `build` gives it a render engine factory was left on the UI thread, on Windows as well, and
+    held up the others: with two such windows the first drew about 23 frames a second.
+  - A minimized window whose state keeps changing turned its loop as fast as it could (about 20 000 passes a second,
+    a whole core), on the UI thread as well: with nothing to draw to, each failed frame asked for the next at once.
+    On the render thread on macOS the next try waits for a refresh, or 50 ms: about 20 passes a second. The UI
+    thread's loop is as it was.
+- **Measured (2026-12-23, an M4 with a 120 Hz display, `examples/input_to_display_probe.rs`, release, one build,
+  `LURQ_RENDER_THREAD=0` against the render thread, to `MTLDrawable.presentedTime`).** The machine was busy with
+  other work in part of the runs; these are the quiet ones.
+
+  | | UI thread | Render thread |
+  | --- | --- | --- |
+  | Scrolling, input to display, p50 / p95 | 36 / 39.7 ms | 28.5 / 32.3 ms |
+  | Typing, input to display, p50 | 21–23 ms | 21–23 ms |
+  | Waiting for a drawable, while scrolling | about 7 ms | 0.03 ms |
+  | Two windows that draw all the time, the first one | 35–53 fps | about 120 fps |
+
+- **Compared by eye (2026-12-23).** The gallery's 198 pages, captured from the screen at 1200×800 on both threads:
+  194 are the same to the pixel, and the other four differ in a small area each (Animation, Spinner, Status Label,
+  Timeline). A canvas, a title bar of the app's own and a transparent window are the same as well.
+- **State.** Built on `feat/render-thread-macos`. Not decided: a check on a Mac in CI, which would have found the
+  build; the UI thread's loop of a minimized window; the last frame stretched to a new size while a window is
+  resized by the mouse, which a Mac shows on both threads (in 19 of 64 captures on the render thread, in 33 of 70 on
+  the UI thread, on a busy machine).
+
 ## 2026-12-20
 
 ### A skill teaches agents to write lurq code that renders only what changed

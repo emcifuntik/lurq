@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Changed:
+
+- **On macOS the windows draw on a render thread of lurq's own, as on Windows** (decided 2026-12-23, `design/decisions.md`). The UI thread lays a frame out and hands it over, and `lurq-render` encodes, submits and presents it while the UI thread goes on to the next input; a frame starts at the refresh in which the window's display took the one before (a `CADisplayLink`; before macOS 14 as soon as that one is presented). On an M4 with a 120 Hz display, scrolling reaches the screen 7 ms sooner at the median (28.5 ms where it took 36), typing as before, and two windows that draw all the time each keep the display's rate. **An app's `WgpuFrameExtension` is initialized, prepared and told on that thread on macOS too.** `WinitWindow::with_render_thread(false)` and `LURQ_RENDER_THREAD=0` keep the windows on the UI thread. An app's own `RenderEngine` that moves itself there (`take_send`) is given the window's layer to make its surface of: `RenderEngine::set_window_layer`, `app::window_layer::WindowLayer`. iOS draws on the UI thread as before.
+
+Fixed:
+
+- **lurq builds on macOS and iOS with the `wgpu` renderer again.** The renderer has to be `Send` since 0.84.0, and what it keeps of a video's frame there (a `CVMetalTexture`) was not: error E0277 in `wgpu_render/mod.rs`.
+- **A window whose `build` gives it a render engine factory of its own draws on the render thread as the others do.** It was left on the UI thread, on Windows too, and held the app's other windows up while it waited for its display.
+- **A minimized window whose state keeps changing no longer keeps a core busy on macOS.** It is given nothing to draw to, and each frame that failed asked for the next at once: about 20 000 passes a second. On the render thread the next try waits for the display, or for 50 ms.
+
 ## 0.85.1 — 2026-12-22
 
 Changed:

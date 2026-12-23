@@ -657,3 +657,166 @@ fn a_surface_with_alpha_is_told_to_the_tree_after_its_first_frame() {
   assert!(tree.clears_transparent());
   assert!(!tree.needs_redraw());
 }
+
+#[test]
+fn a_window_whose_build_gives_it_an_engine_draws_on_the_render_thread_too() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let own = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  app.window_opener().open("Its own engine", 200, 100, {
+    let own = own.clone();
+    move |_, tree| {
+      // Made before the window hears where it draws.
+      tree.set_render_engine_factory(move || {
+        Box::new(Engine {
+          shared: own.clone(),
+          size: (0, 0),
+          lost: false,
+          taken: false,
+        })
+      });
+      tree.set_root(Text::new("abc"));
+    }
+  });
+  assert!(tree.apply_secondary_window_requests(&mut app));
+  let window = tree.secondary_window_mut(0).unwrap().tree_mut();
+  window.resize(200, 100);
+  assert!(window.pass(&mut app, &Surface).rendered);
+  finish(window);
+  assert_eq!(
+    own.with(|told| told.drawn.clone()),
+    [("lurq-render".to_owned(), (200, 100))]
+  );
+}
+
+/// A window whose display's refreshes are listened to, which the tests tell themselves: `macos::DisplayLink` needs a
+/// view and the main thread.
+#[cfg(target_os = "macos")]
+fn paced_tree(shared: &Shared) -> (Tree, App, Arc<super::Window>) {
+  let mut tree = Tree::new();
+  let made: std::rc::Rc<std::cell::RefCell<Option<Arc<super::Window>>>> = Default::default();
+  let waker = tree.window().loop_waker();
+  tree.set_render_engine_factory({
+    let (shared, made) = (shared.clone(), made.clone());
+    move || {
+      let engine = super::ThreadedEngine::new(
+        Box::new(Engine {
+          shared: shared.clone(),
+          size: (0, 0),
+          lost: false,
+          taken: false,
+        }),
+        waker.clone(),
+      );
+      engine.window.lock().paced = true;
+      *made.borrow_mut() = Some(engine.window.clone());
+      Box::new(engine)
+    }
+  });
+  tree.resize(300, 120);
+  tree.set_root(Text::new("abc"));
+  let window = made.borrow_mut().take().unwrap();
+  (tree, App::new(), window)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_frame_is_put_off_until_the_display_refreshes() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app, window) = paced_tree(&shared);
+  let wakes = count_wakes(&tree);
+  let woken = || wakes.load(std::sync::atomic::Ordering::SeqCst);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+
+  // A refresh while a frame is drawn is not the one that takes it.
+  shared.with(|told| told.hold = true);
+  tree.request_redraw();
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  assert!(!tree.ready_for_frame());
+  window.slot_ready();
+  assert!(!tree.ready_for_frame());
+  shared.with(|told| told.hold = false);
+  finish(&mut tree);
+  assert!(!tree.ready_for_frame(), "presented, and not taken yet");
+  assert_eq!(woken(), 0);
+
+  window.slot_ready();
+  assert_eq!(woken(), 1, "the loop is woken for the frame it put off");
+  assert!(tree.ready_for_frame());
+
+  // A window that put no frame off is not woken at each refresh.
+  tree.request_redraw();
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  finish(&mut tree);
+  window.slot_ready();
+  window.slot_ready();
+  assert_eq!(woken(), 1);
+  assert_eq!(shared.drawn(), 3);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_window_that_cannot_be_drawn_to_is_tried_again_at_a_refresh() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app, window) = paced_tree(&shared);
+  let wakes = count_wakes(&tree);
+  let woken = || wakes.load(std::sync::atomic::Ordering::SeqCst);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  window.slot_ready();
+
+  // Hidden or minimized: the layer gives nothing to draw to. Woken at once, the loop would turn as fast as it can.
+  shared.with(|told| told.fail = 1);
+  tree.request_redraw();
+  assert!(tree.pass(&mut app, &Surface).rendered, "handed over");
+  finish(&mut tree);
+  assert!(tree.needs_redraw());
+  assert!(!tree.ready_for_frame());
+  assert_eq!(woken(), 0);
+
+  window.slot_ready();
+  assert_eq!(woken(), 1, "and it is woken with no one having asked");
+  assert!(tree.ready_for_frame());
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  finish(&mut tree);
+  assert_eq!(shared.drawn(), 2);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_window_no_refresh_comes_for_is_ready_in_time() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app, _window) = paced_tree(&shared);
+  let wakes = count_wakes(&tree);
+  SLOT_TIMEOUT_MS.store(50, std::sync::atomic::Ordering::SeqCst);
+  let presented = std::time::Instant::now();
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  SLOT_TIMEOUT_MS.store(60_000, std::sync::atomic::Ordering::SeqCst);
+  assert!(!tree.ready_for_frame());
+  while wakes.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+    assert!(presented.elapsed() < Duration::from_secs(5), "the loop was not woken");
+    std::thread::yield_now();
+  }
+  assert!(
+    presented.elapsed() >= Duration::from_millis(45),
+    "it waited for the display"
+  );
+  assert!(tree.ready_for_frame());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_render_thread_is_scheduled_as_the_main_thread_is() {
+  unsafe extern "C" {
+    fn qos_class_self() -> u32;
+  }
+  let class = std::thread::spawn(|| {
+    super::macos::work_as_the_ui_does();
+    // SAFETY: reads this thread's own class.
+    unsafe { qos_class_self() }
+  });
+  assert_eq!(class.join().unwrap(), 0x21, "user interactive");
+}
