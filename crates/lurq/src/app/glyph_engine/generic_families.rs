@@ -43,7 +43,14 @@ mod platform {
   pub(super) const SERIF: &[&str] = &["Times New Roman", "Georgia"];
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "ios")))]
+#[cfg(target_os = "android")]
+mod platform {
+  pub(super) const SANS_SERIF: &[&str] = &["Roboto", "Noto Sans"];
+  pub(super) const MONOSPACE: &[&str] = &["Droid Sans Mono", "Cutive Mono"];
+  pub(super) const SERIF: &[&str] = &["Noto Serif"];
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "ios", target_os = "android")))]
 mod platform {
   pub(super) const MONOSPACE: &[&str] = &["DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono"];
   pub(super) const SERIF: &[&str] = &["DejaVu Serif", "Noto Serif", "Liberation Serif"];
@@ -52,7 +59,7 @@ mod platform {
 /// Names the platform's installed fonts for the generic `monospace` and
 /// `serif` families in `db`. Call it after the system fonts are loaded.
 pub(super) fn set_generic_families(db: &mut Database) {
-  #[cfg(target_os = "ios")]
+  #[cfg(any(target_os = "ios", target_os = "android"))]
   if let Some(family) = first_installed(db, platform::SANS_SERIF) {
     db.set_sans_serif_family(family);
   }

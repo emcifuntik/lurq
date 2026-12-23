@@ -1,4 +1,7 @@
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
+/// The activity an app of Android runs in, which its `android_main` is given; see [`WinitWindow::run_in`].
+#[cfg(target_os = "android")]
+pub use winit::platform::android::activity::AndroidApp;
 #[cfg(target_os = "macos")]
 use winit::platform::macos::EventLoopBuilderExtMacOS;
 #[cfg(windows)]
@@ -31,6 +34,8 @@ use crate::{
   time::{Duration, Instant},
 };
 
+#[cfg(target_os = "android")]
+mod android;
 mod cursor;
 mod file_drag;
 mod frame_pacing;
@@ -329,6 +334,22 @@ impl WinitWindow {
     self
   }
 
+  /// Runs the window in an activity of Android, the one `android_main` is given. It returns when the loop ends.
+  ///
+  /// ```ignore
+  /// #[unsafe(no_mangle)]
+  /// fn android_main(activity: lurq::app::winit_shell::AndroidApp) {
+  ///   window().run_in(activity);
+  /// }
+  /// ```
+  #[cfg(target_os = "android")]
+  pub fn run_in(self, activity: AndroidApp) {
+    android::set_app(activity);
+    self.run();
+  }
+
+  /// Runs the window until the app exits. On Android use [`run_in`](Self::run_in): there is no loop without the
+  /// activity.
   pub fn run(self) {
     // UIKit makes the scene's delegate when the loop starts the app.
     #[cfg(target_os = "ios")]
@@ -337,6 +358,11 @@ impl WinitWindow {
     #[cfg(target_os = "macos")]
     if self.start_without_focus {
       event_loop_builder.with_activate_ignoring_other_apps(false);
+    }
+    #[cfg(target_os = "android")]
+    if let Some(activity) = android::app() {
+      use winit::platform::android::EventLoopBuilderExtAndroid;
+      event_loop_builder.with_android_app(activity);
     }
     let event_loop = event_loop_builder.build().unwrap();
 
@@ -783,6 +809,11 @@ impl ManagedWindow {
     let Some(window) = &self.window else {
       return false;
     };
+    // winit tells no size of a window whose surface the system has taken.
+    #[cfg(target_os = "android")]
+    if !android::has_surface() {
+      return false;
+    }
 
     let size = surface_size(window);
     let minimized = window.is_minimized();
@@ -991,12 +1022,26 @@ impl ManagedWindow {
   /// Runs a pass and presents its frame. `may_put_off`: the pass waits until the window's render thread is ready
   /// for the frame (see below); an input of an MCP call has a pass of its own at once.
   fn present(&mut self, app: &mut App, request_followup_redraw: bool, may_put_off: bool) -> bool {
+    #[cfg(target_os = "android")]
+    if !android::has_surface() {
+      self.frames.settle();
+      return false;
+    }
     if let Some(w) = &self.window {
       let started_at = Instant::now();
       let setup_started_at = Instant::now();
       let size = surface_size(w);
       self.tree.set_scale_factor(w.scale_factor() as f32);
       self.tree.resize(size.width, size.height);
+      // An input the keyboard would cover comes into view as it rises.
+      #[cfg(target_os = "android")]
+      {
+        let safe_area = android::safe_area(w.scale_factor());
+        if safe_area.keyboard != self.tree.window().info().safe_area.keyboard {
+          self.tree.reveal_focused_input();
+        }
+        self.tree.window().set_safe_area(safe_area);
+      }
       #[cfg(target_os = "ios")]
       {
         self.presented_size = Some(size);
@@ -1158,6 +1203,15 @@ impl ManagedWindow {
     self.tree.tick_timers();
     self.tree.tick_futures();
     self.tree.finger_tick(now);
+    // The bars and the keyboard come and go with no event of winit's: a window that draws nothing would keep the
+    // padding it has.
+    #[cfg(target_os = "android")]
+    if android::has_surface()
+      && let Some(window) = &self.window
+      && self.tree.window().info().safe_area != android::safe_area(window.scale_factor())
+    {
+      self.tree.request_redraw();
+    }
     // The links of the app's own scheme go to the window's handler of app events; the one the app was started
     // with waits until there is one.
     #[cfg(target_os = "macos")]
@@ -2423,6 +2477,16 @@ impl WinitHandler {
       if self.secondaries.iter().any(|secondary| secondary.index() == index) {
         continue;
       }
+      // An activity has one window, and winit gives every window of it the same id and the same native window.
+      if cfg!(target_os = "android") {
+        if self.main.tree.secondary_window(index).is_some() {
+          tracing::warn!("lurq: an app of Android has one window; another one is closed as it opens");
+          if self.main.tree.close_secondary_window(index) {
+            self.main.request_redraw();
+          }
+        }
+        continue;
+      }
 
       let Some(secondary) = self.main.tree.secondary_window(index) else {
         continue;
@@ -2603,8 +2667,29 @@ impl ApplicationHandler for WinitHandler {
     crate::app::window::set_in_loop_turn(true);
   }
 
+  /// The system takes the window's surface: the engine lets go of it, and the next frame makes it again.
+  #[cfg(target_os = "android")]
+  fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
+    android::set_has_surface(false);
+    self.main.tree.release_window_surface();
+    // The app's handle of the window points at what the system takes back.
+    self.main.tree.window().set_parent(None);
+    self.main.frames.settle();
+    self.main.frames.set_shown(false, &mut self.main.tree);
+  }
+
   fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+    #[cfg(target_os = "android")]
+    android::set_has_surface(true);
     self.main.create_window(event_loop, &mut self.app);
+    #[cfg(target_os = "android")]
+    {
+      let parent = (self.main.window.as_ref()).and_then(crate::app::window::parent::ParentWindow::of);
+      self.main.tree.window().set_parent(parent);
+      self.main.frames.set_shown(true, &mut self.main.tree);
+      self.main.tree.request_redraw();
+      self.main.request_redraw();
+    }
     #[cfg(not(target_os = "ios"))]
     if let Some(theme) = self.main.window.as_ref().and_then(|window| window.theme()) {
       self.follow_appearance(theme);

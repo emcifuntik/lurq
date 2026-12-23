@@ -21,6 +21,7 @@ Use a current stable Rust toolchain; the workspace uses edition 2024. In a sourc
 | Windows | Yes |
 | macOS | Yes, the latest release |
 | iOS | Yes, the latest release ([iOS](../ios/)) |
+| Android | Experimental ([Android](../android/)) |
 | The browser | Yes: Chrome, Edge, Firefox and Safari, through WebGPU or WebGL2 ([In a browser](#in-a-browser), [Web](../web/)). One thread, no paths, the clipboard read through the browser, no video yet: [what a page cannot do](../web/#what-a-page-cannot-do) |
 | Linux | **No** |
 

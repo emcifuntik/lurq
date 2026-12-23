@@ -36,6 +36,7 @@ export default defineConfig({
                         'render-thread',
                         'window-lifecycle-menus',
                         'ios',
+                        'android',
                         'web',
                         'devtools',
                         'mcp',
