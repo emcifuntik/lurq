@@ -4,8 +4,8 @@ description: Run a lurq app in an Android activity, what the shell does there, a
 ---
 
 The `winit` shell with the `wgpu` renderer runs the same component tree in an activity of Android as in a desktop
-window. It is young: it was run in an emulator of Android 16 and on no phone, and the list of what is missing is
-below.
+window. **Support for Android is experimental**: it was run in an emulator of Android 16 and on no phone, and the
+list of what is missing is [below](#what-is-not-done).
 
 `crates/mobile_demo/android` is a complete example: the Gradle project around the demo's library, and the script that
 builds it.

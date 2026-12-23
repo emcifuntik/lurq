@@ -9,7 +9,7 @@ Edge, Firefox and Safari, through WebGPU, or WebGL2 with the `webgl` feature. In
 the platform's limit (one thread, no paths, the clipboard read only through the browser, another server's addresses
 only where it allows them, no video yet): see [Web](docs/src/content/docs/web.md).
 
-**Android** starts: the window, touch and the safe area work, and much does not yet. See
+**Android** is experimental: the window, touch and the safe area work, and much does not yet. See
 [Android](docs/src/content/docs/android.md).
 
 **Linux is not supported.** The crate builds there, so that it publishes and its documentation builds, but it is not
