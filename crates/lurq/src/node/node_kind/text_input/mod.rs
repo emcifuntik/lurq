@@ -520,6 +520,11 @@ impl TextInputState {
     (inner.keyboard, inner.return_key)
   }
 
+  #[cfg(target_os = "android")]
+  pub(crate) fn is_multiline(&self) -> bool {
+    self.inner.lock().overflow == TextInputOverflow::Multiline
+  }
+
   /// The configured display mask, if this is a masked input.
   pub fn mask(&self) -> Option<char> {
     self.inner.lock().mask

@@ -47,12 +47,23 @@ Two things in the manifest, both as the demo has them:
   `WindowHandle::raw_window_handle` is `None`: the native window is another one after the return.
 - **The safe area.** `ctx.safe_area()` has the system's bars, the camera's cutout and the keyboard, and an input the
   keyboard would cover is scrolled into view.
+- **Typing.** The keyboard comes up for a focused input, of the kind the input asks for, and again at a tap after Back
+  sent it away. What it types, corrects and deletes reaches the input as an edit (`on_input` runs and may refuse
+  it), and what the app does to the text or the caret reaches the keyboard. Backspace, Return and typing are to the
+  app what they are from a keyboard with keys. Of a long text the keyboard is given the part around the caret.
 - **Fonts.** The system's are loaded from `/system/fonts`; Roboto and the Noto families are the generic ones.
 - **Touch, momentum, the coarse pointer and Android's back** are the same code as on iOS and in the browser.
 
 ## What is not done
 
-- **Typing.** The keyboard comes up for a focused input, and its text does not arrive.
+- **What is typed gets into the log, passwords too.** winit warns, through `tracing`, of every text the keyboard sends,
+  with the text in it. An app that writes its log anywhere should leave out the target `winit`. `GameActivity` logs
+  the same from Java at debug level.
+- **The action key of the keyboard** ("Send", "Search", "Next", and Return in an input of one line) does nothing:
+  winit 0.30 drops it. In an input of several lines Return is a line break, and arrives; its key says so, whatever
+  `return_key` asks for.
+- **The underline of a word being composed.** The word is in the input at once, as ordinary text.
+- **The bar with "Copy" and "Paste"** over a selection, and the handles of one.
 - **Back with nothing left to go back to** does nothing; Android would put the app in the background.
 - **The end of the activity.** winit 0.30 ignores it, and the app hangs when the system ends the activity
   ([winit #4303](https://github.com/rust-windowing/winit/issues/4303)).

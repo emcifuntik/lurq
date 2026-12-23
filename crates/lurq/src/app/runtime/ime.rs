@@ -136,6 +136,13 @@ impl Tree {
     })
   }
 
+  /// Which text input has the focus, by the value it binds, and whether it has several lines.
+  #[cfg(target_os = "android")]
+  pub(crate) fn text_input_identity(&self) -> Option<(usize, bool)> {
+    let state = self.focused_text_input_state()?;
+    Some((state.value_signal_id(), state.is_multiline()))
+  }
+
   /// Replaces a range of the focused text input's value with text, as typing over a selection does: its
   /// `on_input` handlers run and may refuse the change. The caret ends after the text. An autocorrection is
   /// this: the word it corrects, replaced. Does nothing when no text input has focus or the range does not
