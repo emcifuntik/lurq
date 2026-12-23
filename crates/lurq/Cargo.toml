@@ -34,6 +34,7 @@ wgpu = [
     "dep:wgpu-hal",
     "dep:ash",
     "dep:core-video-sys",
+    "dep:raw-window-metal",
     "windows/Win32_Graphics_Direct3D11",
 ]
 # In a browser without WebGPU the `wgpu` renderer draws through WebGL2. It adds wgpu's own implementation and its
@@ -366,6 +367,9 @@ objc2 = "0.6"
 # `NSColorSampler` and `block2` for `lurq::eyedropper`: the system's sampler of a color from the screen.
 # The accessibility element a window's focused text input is to other processes (`winit_shell::macos_caret`).
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSMenu", "NSMenuItem", "NSEvent", "NSResponder", "objc2-core-foundation", "NSColor", "NSColorSampler", "NSColorSpace", "block2", "NSAccessibility", "NSAccessibilityConstants", "NSAccessibilityElement", "NSAccessibilityProtocols"] }
+# The layer of a window's view, made on the main thread for the `wgpu` renderer on the render thread
+# (`app::window_layer`): what wgpu itself makes it with.
+raw-window-metal = { version = "1.1", optional = true }
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSObject", "objc2-core-foundation", "NSData", "NSError", "NSURL", "NSArray", "NSEnumerator", "NSDictionary", "NSValue"] }
 
@@ -596,6 +600,11 @@ required-features = ["winit", "wgpu"]
 name = "native_macos_occluded_capture"
 harness = false
 required-features = ["winit", "wgpu", "screenshot"]
+
+[[test]]
+name = "native_macos_resize"
+harness = false
+required-features = ["winit", "wgpu"]
 
 [[test]]
 name = "native_macos_edit_menu"

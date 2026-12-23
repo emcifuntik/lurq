@@ -50,6 +50,9 @@ struct Told {
   transparent: Option<(bool, String)>,
   /// Whether the engine's surface takes alpha, once it has drawn a frame.
   alpha: bool,
+  /// The threads the frames were presented on whose present the engine left.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  presented: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -124,8 +127,22 @@ impl Shared {
   }
 }
 
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
+thread_local! {
+  static SHOWN: std::cell::Cell<Option<crate::app::window_layer::Shown>> = const { std::cell::Cell::new(None) };
+}
+
+/// How this test's frames are shown, where it says.
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
+pub(super) fn shown() -> Option<crate::app::window_layer::Shown> {
+  SHOWN.get()
+}
+
 struct Engine {
   shared: Shared,
+  /// The next frame's present is left, and the one that was.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  left: (bool, bool),
   size: (u32, u32),
   lost: bool,
   /// Left in the place of one taken to the render thread: never used.
@@ -151,6 +168,8 @@ impl RenderEngine for Engine {
     self.taken = true;
     Some(Box::new(Engine {
       shared: self.shared.clone(),
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      left: (false, false),
       size: self.size,
       lost: self.lost,
       taken: false,
@@ -171,6 +190,19 @@ impl RenderEngine for Engine {
     self.shared.with(|told| (!told.drawn.is_empty()).then_some(told.alpha))
   }
 
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  fn leave_present(&mut self) {
+    self.left.0 = true;
+  }
+
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  fn take_present(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
+    let shared = self.shared.clone();
+    std::mem::take(&mut self.left.1).then(|| -> Box<dyn FnOnce() + Send> {
+      Box::new(move || shared.with(|told| told.presented.push(current_thread())))
+    })
+  }
+
   fn render(&mut self, _list: &RenderList, _window: WindowHandle<'_>, _display: DisplayHandle<'_>) -> bool {
     let (lock, changed) = &*self.shared.0;
     let mut told = changed.wait_while(lock.lock().unwrap(), |told| told.hold).unwrap();
@@ -182,6 +214,10 @@ impl RenderEngine for Engine {
       return false;
     }
     told.drawn.push((current_thread(), self.size));
+    #[cfg(all(target_os = "macos", feature = "wgpu"))]
+    {
+      self.left = (false, self.left.0);
+    }
     true
   }
 
@@ -236,6 +272,8 @@ fn tree(shared: &Shared) -> (Tree, App) {
       shared.with(|told| told.made += 1);
       Box::new(Engine {
         shared: shared.clone(),
+        #[cfg(all(target_os = "macos", feature = "wgpu"))]
+        left: (false, false),
         size: (0, 0),
         lost: false,
         taken: false,
@@ -402,6 +440,8 @@ fn turning_the_render_thread_on_moves_the_engine_there() {
       shared.with(|told| told.made += 1);
       Box::new(Engine {
         shared: shared.clone(),
+        #[cfg(all(target_os = "macos", feature = "wgpu"))]
+        left: (false, false),
         size: (0, 0),
         lost: false,
         taken: false,
@@ -656,4 +696,253 @@ fn a_surface_with_alpha_is_told_to_the_tree_after_its_first_frame() {
   finish(&mut tree);
   assert!(tree.clears_transparent());
   assert!(!tree.needs_redraw());
+}
+
+#[test]
+fn a_window_whose_build_gives_it_an_engine_draws_on_the_render_thread_too() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let own = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  app.window_opener().open("Its own engine", 200, 100, {
+    let own = own.clone();
+    move |_, tree| {
+      // Made before the window hears where it draws.
+      tree.set_render_engine_factory(move || {
+        Box::new(Engine {
+          shared: own.clone(),
+          #[cfg(all(target_os = "macos", feature = "wgpu"))]
+          left: (false, false),
+          size: (0, 0),
+          lost: false,
+          taken: false,
+        })
+      });
+      tree.set_root(Text::new("abc"));
+    }
+  });
+  assert!(tree.apply_secondary_window_requests(&mut app));
+  let window = tree.secondary_window_mut(0).unwrap().tree_mut();
+  window.resize(200, 100);
+  assert!(window.pass(&mut app, &Surface).rendered);
+  finish(window);
+  assert_eq!(
+    own.with(|told| told.drawn.clone()),
+    [("lurq-render".to_owned(), (200, 100))]
+  );
+}
+
+/// A window whose display's refreshes are listened to, which the tests tell themselves: `macos::DisplayLink` needs a
+/// view and the main thread.
+#[cfg(target_os = "macos")]
+fn paced_tree(shared: &Shared) -> (Tree, App, Arc<super::Window>) {
+  let mut tree = Tree::new();
+  let made: std::rc::Rc<std::cell::RefCell<Option<Arc<super::Window>>>> = Default::default();
+  let waker = tree.window().loop_waker();
+  tree.set_render_engine_factory({
+    let (shared, made) = (shared.clone(), made.clone());
+    move || {
+      let engine = super::ThreadedEngine::new(
+        Box::new(Engine {
+          shared: shared.clone(),
+          #[cfg(all(target_os = "macos", feature = "wgpu"))]
+          left: (false, false),
+          size: (0, 0),
+          lost: false,
+          taken: false,
+        }),
+        waker.clone(),
+      );
+      engine.window.lock().paced = true;
+      *made.borrow_mut() = Some(engine.window.clone());
+      Box::new(engine)
+    }
+  });
+  tree.resize(300, 120);
+  tree.set_root(Text::new("abc"));
+  let window = made.borrow_mut().take().unwrap();
+  (tree, App::new(), window)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_frame_is_put_off_until_the_display_refreshes() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app, window) = paced_tree(&shared);
+  let wakes = count_wakes(&tree);
+  let woken = || wakes.load(std::sync::atomic::Ordering::SeqCst);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+
+  // A refresh while a frame is drawn is not the one that takes it.
+  shared.with(|told| told.hold = true);
+  tree.request_redraw();
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  assert!(!tree.ready_for_frame());
+  window.slot_ready();
+  assert!(!tree.ready_for_frame());
+  shared.with(|told| told.hold = false);
+  finish(&mut tree);
+  assert!(!tree.ready_for_frame(), "presented, and not taken yet");
+  assert_eq!(woken(), 0);
+
+  window.slot_ready();
+  assert_eq!(woken(), 1, "the loop is woken for the frame it put off");
+  assert!(tree.ready_for_frame());
+
+  // A window that put no frame off is not woken at each refresh.
+  tree.request_redraw();
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  finish(&mut tree);
+  window.slot_ready();
+  window.slot_ready();
+  assert_eq!(woken(), 1);
+  assert_eq!(shared.drawn(), 3);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_window_that_cannot_be_drawn_to_is_tried_again_at_a_refresh() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app, window) = paced_tree(&shared);
+  let wakes = count_wakes(&tree);
+  let woken = || wakes.load(std::sync::atomic::Ordering::SeqCst);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  window.slot_ready();
+
+  // Hidden or minimized: the layer gives nothing to draw to. Woken at once, the loop would turn as fast as it can.
+  shared.with(|told| told.fail = 1);
+  tree.request_redraw();
+  assert!(tree.pass(&mut app, &Surface).rendered, "handed over");
+  finish(&mut tree);
+  assert!(tree.needs_redraw());
+  assert!(!tree.ready_for_frame());
+  assert_eq!(woken(), 0);
+
+  window.slot_ready();
+  assert_eq!(woken(), 1, "and it is woken with no one having asked");
+  assert!(tree.ready_for_frame());
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  finish(&mut tree);
+  assert_eq!(shared.drawn(), 2);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn a_window_no_refresh_comes_for_is_ready_in_time() {
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app, _window) = paced_tree(&shared);
+  let wakes = count_wakes(&tree);
+  SLOT_TIMEOUT_MS.store(50, std::sync::atomic::Ordering::SeqCst);
+  let presented = std::time::Instant::now();
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  SLOT_TIMEOUT_MS.store(60_000, std::sync::atomic::Ordering::SeqCst);
+  assert!(!tree.ready_for_frame());
+  while wakes.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+    assert!(presented.elapsed() < Duration::from_secs(5), "the loop was not woken");
+    std::thread::yield_now();
+  }
+  assert!(
+    presented.elapsed() >= Duration::from_millis(45),
+    "it waited for the display"
+  );
+  assert!(tree.ready_for_frame());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn the_render_thread_is_scheduled_as_the_main_thread_is() {
+  unsafe extern "C" {
+    fn qos_class_self() -> u32;
+  }
+  let class = std::thread::spawn(|| {
+    super::macos::work_as_the_ui_does();
+    // SAFETY: reads this thread's own class.
+    unsafe { qos_class_self() }
+  });
+  assert_eq!(class.join().unwrap(), 0x21, "user interactive");
+}
+
+/// Core Animation shows a frame with the window's size only in the transaction that gives it, which is the main
+/// thread's: the frame is drawn on the render thread and presented where it is waited for.
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
+#[test]
+fn the_ui_thread_presents_a_frame_of_a_new_size() {
+  use crate::app::window_layer::Shown;
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  let presented = || shared.with(|told| told.presented.clone());
+  SHOWN.set(Some(Shown::WithTheWindow));
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  assert_eq!(
+    presented(),
+    Vec::<String>::new(),
+    "a window's first frame is presented by itself"
+  );
+
+  tree.resize(400, 160);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  assert_eq!(presented(), [current_thread()]);
+  assert_eq!(
+    shared.with(|told| told.drawn.last().cloned()),
+    Some(("lurq-render".to_owned(), (400, 160)))
+  );
+
+  // The next one is of the same size, and is not waited for.
+  SHOWN.set(Some(Shown::Apart));
+  tree.request_redraw();
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  finish(&mut tree);
+  assert_eq!((shared.drawn(), presented().len()), (3, 1));
+}
+
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
+#[test]
+fn a_frame_the_ui_thread_did_not_wait_for_is_presented_where_it_is_drawn() {
+  use crate::app::window_layer::Shown;
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  SHOWN.set(Some(Shown::WithTheWindow));
+  shared.with(|told| told.hold = true);
+  tree.resize(400, 160);
+  assert!(tree.pass(&mut app, &Surface).rendered, "handed over, and given up on");
+  assert!(shared.with(|told| told.presented.is_empty()));
+  shared.with(|told| told.hold = false);
+  finish(&mut tree);
+  let drawn = std::time::Instant::now();
+  while shared.with(|told| told.presented.is_empty()) {
+    assert!(drawn.elapsed() < Duration::from_secs(5), "the frame was not presented");
+    std::thread::yield_now();
+  }
+  assert_eq!(shared.with(|told| told.presented.clone()), ["lurq-render"]);
+}
+
+/// A second frame in one transaction is not shown when it ends: the window would stay with the first, of a size it
+/// no longer has.
+#[cfg(all(target_os = "macos", feature = "wgpu"))]
+#[test]
+fn a_second_size_in_one_transaction_is_drawn_after_it() {
+  use crate::app::window_layer::Shown;
+  let _one = one_at_a_time();
+  let shared = Shared::default();
+  let (mut tree, mut app) = tree(&shared);
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  SHOWN.set(Some(Shown::Later));
+  tree.resize(400, 160);
+  assert!(!tree.pass(&mut app, &Surface).rendered);
+  assert_eq!(shared.drawn(), 1);
+  assert!(tree.needs_redraw(), "the frame is asked for again");
+
+  SHOWN.set(Some(Shown::Apart));
+  assert!(tree.pass(&mut app, &Surface).rendered);
+  assert_eq!(
+    shared.with(|told| told.drawn.last().cloned()),
+    Some(("lurq-render".to_owned(), (400, 160)))
+  );
+  assert!(shared.with(|told| told.presented.is_empty()));
 }
