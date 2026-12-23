@@ -306,3 +306,52 @@ fn the_engines_of_a_window_of_lurqs_own_tooling_are_told_so_and_no_others() {
   assert_eq!(told.made.get(), 4);
   assert_eq!(*told.tooling.borrow(), [2, 3]);
 }
+
+#[test]
+fn a_closed_windows_engine_goes_at_once_and_its_tree_at_the_next_turn() {
+  let (mut tree, _app, told) = tree(false);
+  let kept = std::sync::Arc::new(());
+  let mut other = Tree::new();
+  other.set_root(crate::components::Rect::new(10.0, 10.0).on_click({
+    let kept = kept.clone();
+    move |_: crate::app::events::MouseEvent| {
+      let _ = &kept;
+    }
+  }));
+  tree.push_secondary_window(SecondaryWindow::new("other", 200, 100, other));
+  tree.let_go_of_closed_windows();
+  assert_eq!(std::sync::Arc::strong_count(&kept), 2, "an open window keeps its tree");
+
+  tree.close_secondary_window(0);
+  assert_eq!(told.dropped.get(), 1, "the engine goes with its window");
+  tree.let_go_of_closed_windows();
+  assert_eq!(std::sync::Arc::strong_count(&kept), 1, "and then what it showed");
+
+  // The next window is another one: a window is known by its place in the list.
+  let next = tree.push_secondary_window(SecondaryWindow::new("next", 200, 100, Tree::new()));
+  assert_eq!(next, 1);
+  assert!(tree.secondary_window(0).is_none() && tree.secondary_window(1).is_some());
+}
+
+#[cfg(feature = "devtools")]
+#[test]
+fn devtools_opened_again_keeps_its_tree_and_is_drawn_by_an_engine_that_knows_its_size() {
+  let (mut tree, mut app, told) = tree(false);
+  tree.mount_devtools(&mut app);
+  let mut draws = |tree: &mut Tree| {
+    assert!(tree.open_devtools());
+    tree.ensure_secondary_window_render_engine(0);
+    let devtools = tree.secondary_window_mut(0).unwrap().tree_mut();
+    // As the shell does: the window is as large each time it is opened.
+    devtools.resize(900, 600);
+    devtools.request_redraw();
+    assert!(devtools.pass(&mut app, &TestSurface).rendered);
+    told.drawn.borrow().last().copied()
+  };
+  assert_eq!(draws(&mut tree), Some((2, (900, 600))));
+  assert!(tree.close_devtools());
+  assert_eq!(told.dropped.get(), 1);
+  tree.let_go_of_closed_windows();
+  assert!(tree.secondary_windows[0].tree.root_component.is_some());
+  assert_eq!(draws(&mut tree), Some((3, (900, 600))));
+}

@@ -1229,6 +1229,8 @@ pub(crate) struct SecondaryWindow {
   position: Option<(i32, i32)>,
   tree: Tree,
   open: bool,
+  /// Whether it was closed and what it showed was let go of: its tree is an empty one.
+  let_go: bool,
   metadata: SecondaryWindowMetadata,
 }
 
@@ -1264,6 +1266,7 @@ impl SecondaryWindow {
       position: None,
       tree,
       open: true,
+      let_go: false,
       metadata: SecondaryWindowMetadata::default(),
     }
   }
@@ -2549,7 +2552,11 @@ impl Tree {
       return;
     };
     if window.open && window.tree.render_engine.is_none() {
-      window.tree.render_engine = Some(window.tree.engine_of(&factory));
+      let mut engine = window.tree.engine_of(&factory);
+      // A window opened again is as large as it was, and its tree tells the engine of a change alone.
+      let size = window.tree.viewport_physical;
+      engine.resize(size.width as u32, size.height as u32);
+      window.tree.render_engine = Some(engine);
       window.tree.render_engine_factory = Some(factory.clone());
     }
   }
@@ -2578,7 +2585,11 @@ impl Tree {
       return false;
     }
     window.tree.profiling.set_open(false);
-    window.tree.release_window_surface();
+    // The engine goes with its window, while the window is still there: it holds its surface, and the extensions
+    // of the app's are told of it (`WgpuFrameExtension::shutdown`). DevTools opened again is given another.
+    window.tree.render_engine = None;
+    // What else the window had goes at the loop's next turn (`let_go_of_closed_windows`).
+    self.window.wake();
     // The window's handles name nothing once it is closed (`WindowHandle::raw_window_handle`).
     window.tree.window().set_parent(None);
 
@@ -2597,6 +2608,30 @@ impl Tree {
     }
 
     false
+  }
+
+  /// Lets go of what the closed windows showed: their components are unmounted, and what they keep goes with them.
+  /// None of them is opened again but DevTools, which keeps its tree. Not done as a window closes: the turn after
+  /// gives its tree the release of what an MCP session held in it.
+  ///
+  /// A window's place in the list stays, with an empty tree in it: the shell and DevTools know a window by its index.
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  pub(crate) fn let_go_of_closed_windows(&mut self) {
+    for index in 0..self.secondary_windows.len() {
+      #[cfg(feature = "devtools")]
+      if self
+        .devtools
+        .as_ref()
+        .is_some_and(|devtools| devtools.secondary_index == index)
+      {
+        continue;
+      }
+      let window = &mut self.secondary_windows[index];
+      if !window.open && !window.let_go {
+        window.let_go = true;
+        window.tree = Tree::new();
+      }
+    }
   }
 
   #[cfg_attr(not(feature = "winit"), allow(dead_code))]
