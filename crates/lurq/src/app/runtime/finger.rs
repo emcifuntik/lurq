@@ -45,7 +45,7 @@ pub(crate) const DOUBLE_TAP_DISTANCE: f32 = 40.0;
 #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
 pub(crate) const DOUBLE_TAP_INTERVAL: Duration = Duration::from_millis(350);
 /// How far a finger may travel and still tap, in logical pixels.
-const TAP_SLOP: f64 = 10.0;
+pub(crate) const TAP_SLOP: f64 = 10.0;
 /// How long a finger rests over content that scrolls before it presses; a scroll view's delay of content
 /// touches.
 pub(super) const PRESS_DELAY: Duration = Duration::from_millis(150);

@@ -36,7 +36,11 @@ use crate::{
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "android")]
+mod android_text;
 mod cursor;
+#[cfg(any(target_os = "android", test))]
+mod editor_change;
 mod file_drag;
 mod frame_pacing;
 #[cfg(test)]
@@ -510,6 +514,9 @@ struct ManagedWindow {
   /// The view the keyboard types into; see [`ios_text`].
   #[cfg(target_os = "ios")]
   text_input: Option<ios_text::TextInput>,
+  /// What the keyboard types into; see [`android_text`].
+  #[cfg(target_os = "android")]
+  text_input: android_text::TextInput,
   /// An Apple Pencil's hover over the window; see `ios::PencilHover`.
   #[cfg(target_os = "ios")]
   pencil_hover: Option<ios::PencilHover>,
@@ -582,6 +589,8 @@ impl ManagedWindow {
       keyboard_overlap: 0.0,
       #[cfg(target_os = "ios")]
       text_input: None,
+      #[cfg(target_os = "android")]
+      text_input: android_text::TextInput::default(),
       #[cfg(target_os = "ios")]
       pencil_hover: None,
       #[cfg(target_os = "ios")]
@@ -1194,6 +1203,9 @@ impl ManagedWindow {
     self.tree.tick_timers();
     self.tree.tick_futures();
     self.tree.finger_tick(now);
+    // What the keyboard did goes to the focused input, and the keyboard follows the focus.
+    #[cfg(target_os = "android")]
+    self.text_input.sync(&mut self.tree);
     // The links of the app's own scheme go to the window's handler of app events; the one the app was started
     // with waits until there is one.
     #[cfg(target_os = "macos")]
@@ -1559,6 +1571,13 @@ impl ManagedWindow {
           drag.set_interactive(follows);
         }
         let route = deliver_touch(&mut self.tree, &mut self.cursor_pos, &touch, Instant::now());
+        #[cfg(target_os = "android")]
+        {
+          let scale = self.window.as_ref().map_or(1.0, |window| window.scale_factor());
+          let place = touch.location.to_logical::<f32>(scale);
+          let input = self.tree.focused_text_input_bounds();
+          self.text_input.finger(touch.phase, (place.x, place.y), input);
+        }
         if route != crate::app::runtime::TouchRoute::Pointer {
           self.apply_window_commands(event_loop);
           self.check_redraw();

@@ -40,11 +40,13 @@ pub(super) struct ImeSync {
 
 impl ImeSync {
   pub(super) fn apply(&mut self, window: &Window, tree: &Tree) {
+    // On Android the shell brings the keyboard up itself; see `android_text::TextInput`.
+    //
     // On iOS the shell's own view takes the keyboard, with the input's traits; see `ios::TextInput`. winit's
     // view would bring up a keyboard that knows nothing of the input.
-    #[cfg(target_os = "ios")]
-    let target = None;
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(any(target_os = "ios", target_os = "android"))]
+    let target: Option<usize> = None;
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     let target = tree.ime_target();
     if target != self.target {
       // Turning the input method off ends a composition left in the input
