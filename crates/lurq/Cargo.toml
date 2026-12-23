@@ -616,6 +616,11 @@ harness = false
 required-features = ["winit", "wgpu"]
 
 [[test]]
+name = "native_windows_closed_window"
+harness = false
+required-features = ["winit", "wgpu"]
+
+[[test]]
 name = "native_macos_resize"
 harness = false
 required-features = ["winit", "wgpu"]

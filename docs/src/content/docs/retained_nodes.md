@@ -285,3 +285,5 @@ println!("layout: {:?}", profile.layout);
 Secondary windows are owned by the main `Tree`. DevTools uses this path, but the concept is generic inside the runtime.
 
 The important rule: secondary trees should render with the same render engine factory, not share the same render engine instance. Renderer instances are window/surface specific.
+
+A secondary window that is closed is not opened again: its render engine goes with it, and its components are unmounted (`on_unmounted`) and freed at the loop's next turn. Keep what is to outlive the window outside its tree. DevTools is the exception: it keeps its tree, and is given another engine each time it is opened.

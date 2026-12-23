@@ -2906,6 +2906,7 @@ impl ApplicationHandler for WinitHandler {
       self.main.check_redraw();
       self.check_secondary_redraw();
     }
+    self.main.tree.let_go_of_closed_windows();
     let main_commands = stage_started_at.elapsed();
     let stage_started_at = Instant::now();
     self.apply_secondary_window_requests(event_loop);
