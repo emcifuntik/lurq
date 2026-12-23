@@ -1,5 +1,7 @@
 use cosmic_text::{CacheKey, FontSystem, SwashCache, SwashImage};
 
+use crate::app::glyph_engine::color_graphs;
+
 const MAX_ENTRIES: usize = 2048;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
 
@@ -31,6 +33,13 @@ impl GlyphCache {
       self.clear();
     }
     let missing = !self.swash.image_cache.contains_key(&key);
+    // cosmic-text knows no glyph kept as a graph of shapes; see `color_graphs`.
+    if missing
+      && let Some(font) = fonts.get_font(key.font_id, key.font_weight)
+      && let Some(image) = color_graphs::draw(&font, key, None)
+    {
+      self.swash.image_cache.insert(key, Some(image));
+    }
     let image = self.swash.get_image(fonts, key);
     if missing {
       self.bytes += image.as_ref().map_or(0, |image| image.data.len());
@@ -91,6 +100,25 @@ mod tests {
     assert_eq!((cache.bytes, cache.swash.image_cache.len()), (0, 0));
     cache.image(&mut fonts, first);
     assert_eq!(cache.bytes, data.len());
+  }
+
+  #[test]
+  fn a_glyph_kept_as_a_graph_is_drawn_and_counted() {
+    let mut fonts = fonts();
+    fonts
+      .db_mut()
+      .load_font_data(include_bytes!("../../../tests/assets/color_probe/LurqColorProbe-Regular.ttf").to_vec());
+    let mut graph = key(&fonts, 20.);
+    graph.font_id = fonts.db().faces().last().unwrap().id;
+    graph.glyph_id = 1; // "A": two squares, 20 pixels wide.
+    let mut cache = GlyphCache::new();
+    for _ in 0..2 {
+      let image = cache.image(&mut fonts, graph).as_ref().unwrap();
+      assert_eq!(image.content, cosmic_text::SwashContent::Color);
+      assert_eq!((image.placement.width, image.placement.height), (20, 20));
+      assert_eq!(cache.bytes, 20 * 20 * 4);
+    }
+    assert_eq!(cache.bytes, actual_bytes(&cache));
   }
 
   #[test]

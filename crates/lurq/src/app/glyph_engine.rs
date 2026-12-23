@@ -20,7 +20,7 @@ use crate::time::Instant;
 mod cap_height;
 mod carets;
 #[cfg(feature = "canvas")]
-mod color_graphs;
+pub(crate) mod color_graphs;
 pub(crate) mod direction;
 mod face_weight;
 mod fallback_weights;
@@ -2338,6 +2338,10 @@ impl GlyphEngine {
     }
 
     let font = self.font_system.get_font(cache_key.font_id, cache_key.font_weight)?;
+    #[cfg(feature = "canvas")]
+    let graph = color_graphs::draw(&font, cache_key, Some(transform));
+    #[cfg(not(feature = "canvas"))]
+    let graph = None;
     let mut scaler = scaler::unhinted_scaler(&mut self.transformed_scale_context, &font, cache_key).build();
     let offset = Vector::new(cache_key.x_bin.as_float(), cache_key.y_bin.as_float());
     let transform = if cache_key.flags.contains(cosmic_text::CacheKeyFlags::FAKE_ITALIC) {
@@ -2351,15 +2355,17 @@ impl GlyphEngine {
     }
     #[cfg(feature = "perf_profile")]
     let swash_start = Instant::now();
-    let image = Render::new(&[
-      Source::ColorOutline(0),
-      Source::ColorBitmap(StrikeWith::BestFit),
-      Source::Outline,
-    ])
-    .format(Format::Alpha)
-    .offset(offset)
-    .transform(Some(transform))
-    .render(&mut scaler, cache_key.glyph_id);
+    let image = graph.or_else(|| {
+      Render::new(&[
+        Source::ColorOutline(0),
+        Source::ColorBitmap(StrikeWith::BestFit),
+        Source::Outline,
+      ])
+      .format(Format::Alpha)
+      .offset(offset)
+      .transform(Some(transform))
+      .render(&mut scaler, cache_key.glyph_id)
+    });
     #[cfg(feature = "perf_profile")]
     {
       self.profile.swash_lookup += swash_start.elapsed();
@@ -3483,21 +3489,12 @@ pub(crate) fn glyph_debug_force() -> Option<String> {
     .clone()
 }
 
-/// Whether swash drew nothing: no pixels, or pixels that are all clear, which is what it makes of a picture it
-/// cannot read.
-#[cfg(any(target_os = "ios", feature = "canvas"))]
-fn is_blank(image: &SwashImage) -> bool {
-  let pixel = match image.content {
-    SwashContent::Color => 4,
-    SwashContent::SubpixelMask => 3,
-    SwashContent::Mask => 1,
-  };
-  image.placement.width == 0
-    || image.placement.height == 0
-    || image.data.chunks_exact(pixel).all(|pixel| pixel[pixel.len() - 1] == 0)
-}
-
 fn render_glyph_image(context: &mut ScaleContext, font: &Font, cache_key: GlyphCacheKey) -> Option<SwashImage> {
+  // A graph of shapes comes before swash, which would take the plain outline such a glyph may have beside it.
+  #[cfg(feature = "canvas")]
+  if let Some(image) = color_graphs::draw(font, cache_key, None) {
+    return Some(image);
+  }
   // Hinting must stay OFF here: cosmic quantizes glyph x positions into
   // quarter-pixel bins, so the same glyph rasterizes at four subpixel phases.
   // TrueType hinting snaps stems to the pixel grid FIRST, and shifting that
@@ -3527,15 +3524,8 @@ fn render_glyph_image(context: &mut ScaleContext, font: &Font, cache_key: GlyphC
   .render(&mut scaler, cache_key.glyph_id);
   // An emoji's picture on iOS is in a format swash does not read: the system draws it; see `ios_emoji`.
   #[cfg(target_os = "ios")]
-  let image = if ios_emoji::has_pictures(font) && image.as_ref().is_none_or(is_blank) {
+  let image = if ios_emoji::has_pictures(font) && image.as_ref().is_none_or(ios_emoji::is_blank) {
     ios_emoji::draw(cache_key.glyph_id, f32::from_bits(cache_key.font_size_bits)).or(image)
-  } else {
-    image
-  };
-  // A glyph kept as a graph of shapes is in no format swash reads either; see `color_graphs`.
-  #[cfg(feature = "canvas")]
-  let image = if image.as_ref().is_none_or(is_blank) {
-    color_graphs::draw(font, cache_key).or(image)
   } else {
     image
   };
