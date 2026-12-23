@@ -35,11 +35,17 @@ fn permission(kind: COREWEBVIEW2_PERMISSION_KIND) -> Permission {
   }
 }
 
-pub(super) fn ask(view: &ICoreWebView2, profile: &Profile, on_request: &OnRequest, on_event: &OnEvent) -> Result<()> {
-  navigations(view, on_request, on_event)?;
-  windows(view, profile, on_request)?;
-  permissions(view, on_request)?;
-  downloads(view, on_request)
+pub(super) fn ask(
+  id: u64,
+  view: &ICoreWebView2,
+  profile: &Profile,
+  on_request: &OnRequest,
+  on_event: &OnEvent,
+) -> Result<()> {
+  navigations(id, view, on_request, on_event)?;
+  windows(id, view, profile, on_request)?;
+  permissions(id, view, on_request)?;
+  downloads(id, view, on_request)
 }
 
 fn size(wanted: &ICoreWebView2NewWindowRequestedEventArgs) -> Option<(u32, u32)> {
@@ -53,7 +59,7 @@ fn size(wanted: &ICoreWebView2NewWindowRequestedEventArgs) -> Option<(u32, u32)>
   has.as_bool().then_some((width, height))
 }
 
-fn windows(view: &ICoreWebView2, profile: &Profile, on_request: &OnRequest) -> Result<()> {
+fn windows(id: u64, view: &ICoreWebView2, profile: &Profile, on_request: &OnRequest) -> Result<()> {
   let (on, page, profile) = (Arc::clone(on_request), view.clone(), profile.clone());
   let handler = NewWindowRequestedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
@@ -65,13 +71,13 @@ fn windows(view: &ICoreWebView2, profile: &Profile, on_request: &OnRequest) -> R
       let address = text(|out| wanted.Uri(out)).unwrap_or_default();
       let (page, there, profile, size) = (page.clone(), HSTRING::from(&address), profile.clone(), size(&wanted));
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(move |opens: Option<Opens>| match opens {
+      let reply = reply(id, move |opens: Option<Opens>| match opens {
         Some(Opens::Here) => {
           let _ = page.Navigate(&there);
         }
         Some(Opens::In(new)) => {
           // Held for the new page to be made: let go of with it where it is not.
-          if let Ok(kept) = Kept::new((wanted, later)) {
+          if let Ok(kept) = Kept::new(id, (wanted, later)) {
             new.with(move |new| {
               if let Some((wanted, _later)) = kept.take()
                 && new.is_of(&profile)
@@ -96,7 +102,7 @@ fn windows(view: &ICoreWebView2, profile: &Profile, on_request: &OnRequest) -> R
   unsafe { view.add_NewWindowRequested(&handler, &mut token) }
 }
 
-fn permissions(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
+fn permissions(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   let on = Arc::clone(on_request);
   let handler = PermissionRequestedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
@@ -109,7 +115,7 @@ fn permissions(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
       }
       let site = text(|out| wanted.Uri(out)).unwrap_or_default();
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(move |allowed: Option<()>| {
+      let reply = reply(id, move |allowed: Option<()>| {
         let _later = later;
         let _ = wanted.SetState(match allowed {
           Some(()) => COREWEBVIEW2_PERMISSION_STATE_ALLOW,
@@ -125,7 +131,7 @@ fn permissions(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   unsafe { view.add_PermissionRequested(&handler, &mut token) }
 }
 
-fn downloads(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
+fn downloads(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   let on = Arc::clone(on_request);
   let handler = DownloadStartingEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
@@ -137,7 +143,7 @@ fn downloads(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
       file.TotalBytesToReceive(&mut size)?;
       let (address, suggested) = (text(|out| file.Uri(out)), text(|out| wanted.ResultFilePath(out)));
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(move |path: Option<PathBuf>| {
+      let reply = reply(id, move |path: Option<PathBuf>| {
         let _later = later;
         let _ = match path {
           Some(path) => wanted.SetResultFilePath(&HSTRING::from(path.as_path())),
@@ -162,7 +168,7 @@ fn downloads(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
 }
 
 /// WebView2 cannot hold a navigation, so one not answered at once is canceled, and begun again when it is allowed.
-fn navigations(view: &ICoreWebView2, on_request: &OnRequest, on_event: &OnEvent) -> Result<()> {
+fn navigations(id: u64, view: &ICoreWebView2, on_request: &OnRequest, on_event: &OnEvent) -> Result<()> {
   let (on, say, page) = (Arc::clone(on_request), Arc::clone(on_event), view.clone());
   let allowed: Rc<RefCell<Option<String>>> = Rc::default();
   let mut token = 0;
@@ -182,7 +188,7 @@ fn navigations(view: &ICoreWebView2, on_request: &OnRequest, on_event: &OnEvent)
     }
     let said = Arc::new(Mutex::new(Said::Nothing));
     let (told, allowed, page, again) = (Arc::clone(&said), Rc::clone(&allowed), page.clone(), address.clone());
-    let later = reply(move |answer: Option<()>| {
+    let later = reply(id, move |answer: Option<()>| {
       if answer.is_some() {
         *allowed.borrow_mut() = Some(again.clone());
         let _ = unsafe { page.Navigate(&HSTRING::from(&again)) };

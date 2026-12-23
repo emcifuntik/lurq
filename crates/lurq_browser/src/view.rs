@@ -1,4 +1,5 @@
 use std::{
+  path::PathBuf,
   sync::{Arc, Mutex},
   time::{Duration, Instant},
 };
@@ -7,16 +8,22 @@ use lurq::{
   app::{
     component::{Component, DevtoolsInspectable, IntoComponent},
     ctx::Ctx,
-    events::{DragEvent, KeyboardEvent, MouseButton, MouseButtonMask, MouseEvent, ScrollEvent},
+    events::{
+      DragEvent, FileDragEvent, FileDropEvent, ImeCursorArea, ImeEvent, KeyboardEvent, MouseButton, MouseButtonMask,
+      MouseEvent, PointerKind, ScrollEvent, TextComposer, TouchEvent,
+    },
   },
   components::{self, Row},
   core::ElementRef,
   node::{CursorIcon, Element, dimension::Dimension},
   raw_window_handle::RawWindowHandle,
 };
-use lurq_browser_engine::{Button, FrameSink, Input, Key, Modifiers, Mouse};
+use lurq_browser_engine::{Button, Dragged, Finger, FrameSink, Input, Key, Modifiers, Mouse};
 
-use crate::WebPage;
+use crate::{
+  PageMenu, ShownIn, WebPage,
+  menu::{MenuHost, MenuPlace},
+};
 
 const DOUBLE: (Duration, i32) = (Duration::from_millis(500), 4);
 /// A wheel's notch in lurq and in Windows.
@@ -28,6 +35,7 @@ const TRAVEL: f32 = 1.2;
 pub struct WebView {
   page: WebPage,
   captures_keys: bool,
+  menu: Option<PageMenu>,
 }
 
 impl WebView {
@@ -35,7 +43,14 @@ impl WebView {
     Self {
       page: page.clone(),
       captures_keys: true,
+      menu: None,
     }
+  }
+
+  /// Where the menus the page asks for are drawn. With none given, what answers `Request::Menu` draws its own.
+  pub fn menu(mut self, menu: &PageMenu) -> Self {
+    self.menu = Some(menu.clone());
+    self
   }
 
   /// Whether the focused page takes every key of the window, the app's shortcuts too. It does unless told.
@@ -57,6 +72,9 @@ impl IntoComponent for WebView {
 
 pub struct WebViewHost {
   area: ElementRef,
+  /// The page the composer is for, as last rendered.
+  shown: Arc<Mutex<WebPage>>,
+  composer: TextComposer,
   hand: Arc<Mutex<Hand>>,
 }
 
@@ -72,30 +90,59 @@ impl Component for WebViewHost {
   type Props = WebView;
 
   fn create(ctx: &mut Ctx) -> Self {
+    let (area, shown) = (
+      ctx.element_ref(),
+      Arc::new(Mutex::new(ctx.props::<WebView>().page.clone())),
+    );
+    let into = Arc::clone(&shown);
+    let composer = TextComposer::new(&area, move |event| {
+      let input = match event {
+        ImeEvent::Preedit { text, .. } => Input::Composition(text),
+        ImeEvent::Commit(text) => Input::Text(text),
+        _ => return,
+      };
+      into.lock().unwrap().0.page.input(input);
+    });
     Self {
-      area: ctx.element_ref(),
+      area,
+      shown,
+      composer,
       hand: Arc::default(),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let WebView { page, captures_keys } = ctx.props::<WebView>().clone();
+    let WebView {
+      page,
+      captures_keys,
+      menu,
+    } = ctx.props::<WebView>().clone();
     let to = To {
       page: page.clone(),
       area: self.area.clone(),
       hand: Arc::clone(&self.hand),
+      composer: self.composer.clone(),
     };
+    *self.shown.lock().unwrap() = page.clone();
     let (watched, window) = (page.clone(), ctx.window());
     self.area.observe_rect(move |rect| {
       if let Some(RawWindowHandle::Win32(handle)) = window.raw_window_handle() {
-        *watched.0.sink.shown_in.lock().unwrap() = Some((handle.hwnd.get(), rect.width, rect.height));
+        *watched.0.sink.shown_in.lock().unwrap() = Some(ShownIn {
+          window: handle.hwnd.get(),
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+        });
         watched.0.page.look();
       }
     });
     let on = || to.clone();
     let (down, up, moved, leave, wheel, drag, end, key_down, key_up) =
       (on(), on(), on(), on(), on(), on(), on(), on(), on());
-    Row::new()
+    let (begun, touched, lifted, taken) = (on(), on(), on(), on());
+    let (entered, over, left, dropped, focused, blurred) = (on(), on(), on(), on(), on(), on());
+    let area = Row::new()
       .child(ctx.mount::<Pixels>(WebView::new(&page)))
       .ref_element(self.area.clone())
       .width(Dimension::Pct(100.0))
@@ -114,6 +161,32 @@ impl Component for WebViewHost {
       .on_drag_end(move |event: DragEvent| end.release((event.x, event.y), Modifiers::default()))
       .on_key_down(move |event: KeyboardEvent| key_down.key(&event, true))
       .on_key_up(move |event: KeyboardEvent| key_up.key(&event, false))
+      .composes_into(&self.composer)
+      .on_focus(move || focused.follow_caret())
+      .on_blur(move || blurred.page.0.page.dismiss())
+      .on_touch_start(move |event: TouchEvent| begun.touch(&event, Finger::Down))
+      .on_touch_move(move |event: TouchEvent| touched.touch(&event, Finger::Move))
+      .on_touch_end(move |event: TouchEvent| lifted.touch(&event, Finger::Up))
+      .on_touch_cancel(move |event: TouchEvent| taken.touch(&event, Finger::Cancel))
+      .on_file_drag_enter(move |event: FileDragEvent| {
+        entered.drag((event.x, event.y), Dragged::Enter(event.paths.paths().map(PathBuf::from).collect()));
+      })
+      .on_file_drag_over(move |event: FileDragEvent| {
+        over.drag((event.x, event.y), Dragged::Over);
+      })
+      .on_file_drag_leave(move || left.drag((0.0, 0.0), Dragged::Leave))
+      .on_file_drop(move |event: FileDropEvent| dropped.drag((event.x, event.y), Dragged::Drop));
+    let full = Dimension::Pct(100.0);
+    let view = Row::new().width(full).height(full).child(area);
+    match menu {
+      // Beside the page and not in it: what is pressed in the menu would go on to the page.
+      Some(menu) => view.child(ctx.mount::<MenuHost>(MenuPlace {
+        page,
+        menu,
+        anchor: self.area.clone(),
+      })),
+      None => view,
+    }
   }
 }
 
@@ -145,6 +218,7 @@ struct To {
   page: WebPage,
   area: ElementRef,
   hand: Arc<Mutex<Hand>>,
+  composer: TextComposer,
 }
 
 fn modifiers_of(event: &MouseEvent) -> Modifiers {
@@ -201,7 +275,42 @@ impl To {
     if let Some(button) = hand.held.take() {
       hand.at = Some(at);
       self.send(at, None, modifiers, Mouse::Up { button });
+      self.follow_caret();
     }
+  }
+
+  /// The page is asked where its caret is for the candidate window of an input method.
+  fn follow_caret(&self) {
+    let (composer, scale) = (self.composer.clone(), self.page.0.sink.scale());
+    self.page.0.page.caret().then(move |caret| {
+      if let Ok(Some([x, y, width, height])) =
+        caret.map(|caret| caret.map(|caret| caret.map(|side| (side / scale) as f32)))
+      {
+        composer.set_caret(ImeCursorArea { x, y, width, height });
+      }
+    });
+  }
+
+  fn touch(&self, event: &TouchEvent, what: Finger) {
+    // The page makes its own clicks and scrolling of it.
+    event.prevent_default();
+    let (x, y) = self.point((event.x, event.y));
+    self.page.0.page.input(Input::Touch {
+      x,
+      y,
+      id: event.id as u32,
+      pen: event.pointer_kind == PointerKind::Pen,
+      pressure: event.force,
+      what,
+    });
+    if what == Finger::Up {
+      self.follow_caret();
+    }
+  }
+
+  fn drag(&self, point: (f32, f32), what: Dragged) {
+    let (x, y) = self.point(point);
+    self.page.0.page.input(Input::Drag { x, y, what });
   }
 
   fn moved(&self, point: (f32, f32), modifiers: Modifiers) {
@@ -247,6 +356,10 @@ impl To {
   }
 
   fn key(&self, event: &KeyboardEvent, down: bool) {
+    // Every key of the window is told, whatever has the focus.
+    if !event.focus_within {
+      return;
+    }
     event.prevent_default();
     self.page.0.page.input(Input::Key(Key {
       key: event.key.clone(),
@@ -259,6 +372,9 @@ impl To {
         meta: event.meta,
       },
     }));
+    if !down && !self.composer.is_composing() {
+      self.follow_caret();
+    }
   }
 }
 

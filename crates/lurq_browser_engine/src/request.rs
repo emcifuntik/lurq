@@ -138,6 +138,39 @@ impl fmt::Debug for SignIn {
   }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuKind {
+  Command,
+  Checked(bool),
+  Separator,
+  Submenu(Vec<MenuItem>),
+}
+
+/// A command the browser offers where the pointer is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuItem {
+  pub id: i32,
+  /// The same in every language: `copy`, `paste`, `saveImageAs`.
+  pub name: String,
+  /// In the browser's own language: an app with words of its own goes by the name.
+  pub label: String,
+  pub shortcut: String,
+  pub enabled: bool,
+  pub kind: MenuKind,
+}
+
+/// What a menu is asked for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MenuFor {
+  /// In physical pixels of the page.
+  pub at: (i32, i32),
+  pub link: Option<String>,
+  /// An image, a video or a sound.
+  pub source: Option<String>,
+  pub selection: Option<String>,
+  pub editable: bool,
+}
+
 /// What a page wants and the app decides. Until a window or a dialog is answered the page's scripts stand still.
 #[non_exhaustive]
 pub enum Request {
@@ -163,6 +196,13 @@ pub enum Request {
     suggested: PathBuf,
     size: Option<u64>,
     reply: Reply<PathBuf>,
+  },
+  /// The menu of the right button. Given the `id` of the command to run; an app may show commands of its own beside
+  /// them.
+  Menu {
+    of: MenuFor,
+    items: Vec<MenuItem>,
+    reply: Reply<i32>,
   },
   /// Given what was typed, which only a prompt reads; refused, it is canceled.
   Dialog {

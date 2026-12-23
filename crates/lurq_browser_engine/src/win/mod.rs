@@ -3,12 +3,14 @@
 
 mod capture;
 pub(crate) mod data;
+mod hand;
 mod hosted;
 mod journal;
 mod kept;
 mod page;
 mod profile;
 mod requests;
+mod seat;
 mod sessions;
 mod wants;
 
@@ -57,6 +59,9 @@ use crate::{
   pending::ON_THE_BROWSERS_THREAD,
 };
 
+/// Else a press or a key before a page's first frame is dropped with no word, and an agent is that quick.
+const EARLY_INPUT: &str = "--allow-pre-commit-input";
+
 type Work = Box<dyn FnOnce() + Send>;
 
 /// Runs what it holds when the last who shares it lets go.
@@ -88,7 +93,6 @@ struct Host {
   waiting: Vec<Work>,
   pages: HashMap<u64, Rc<Hosted>>,
   anchors: HashMap<Profile, ICoreWebView2Controller>,
-  _queue: DispatcherQueueController,
 }
 
 impl Host {
@@ -124,6 +128,8 @@ impl Thread {
 
 impl Drop for Thread {
   fn drop(&mut self) {
+    // The browser takes the refusals in before its pages are closed.
+    self.run(|| kept::let_go(|_| true));
     self.run(|| {
       let host = HOST.with_borrow_mut(Option::take);
       if let Some(host) = host {
@@ -223,15 +229,18 @@ impl Engine {
 
 fn run(options: EngineOptions, ready: &mpsc::Sender<Result<DispatcherQueue>>) {
   ON_THE_BROWSERS_THREAD.set(true);
-  match start(options) {
-    Ok(queue) => {
+  // Held for as long as the loop runs: a page still being made as the browser ends is closed, and the loop ended, by
+  // it.
+  let _queue = match start(options).and_then(|controller| Ok((controller.DispatcherQueue()?, controller))) {
+    Ok((queue, controller)) => {
       let _ = ready.send(Ok(queue));
+      controller
     }
     Err(error) => {
       let _ = ready.send(Err(error));
       return;
     }
-  }
+  };
   let mut message = MSG::default();
   unsafe {
     while GetMessageW(&mut message, None, 0, 0).as_bool() {
@@ -241,7 +250,7 @@ fn run(options: EngineOptions, ready: &mpsc::Sender<Result<DispatcherQueue>>) {
   }
 }
 
-fn start(options: EngineOptions) -> Result<DispatcherQueue> {
+fn start(options: EngineOptions) -> Result<DispatcherQueueController> {
   unsafe {
     CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
     // Otherwise WebView2 multiplies the page's scale by the monitor's.
@@ -251,7 +260,6 @@ fn start(options: EngineOptions) -> Result<DispatcherQueue> {
       threadType: DQTYPE_THREAD_CURRENT,
       apartmentType: DQTAT_COM_NONE,
     })?;
-    let queue = controller.DispatcherQueue()?;
     let window = CreateWindowExW(
       WINDOW_EX_STYLE::default(),
       w!("STATIC"),
@@ -274,10 +282,9 @@ fn start(options: EngineOptions) -> Result<DispatcherQueue> {
       waiting: Vec::new(),
       pages: HashMap::new(),
       anchors: HashMap::new(),
-      _queue: controller,
     }));
     let set = CoreWebView2EnvironmentOptions::default();
-    set.set_additional_browser_arguments(options.switches);
+    set.set_additional_browser_arguments(format!("{EARLY_INPUT} {}", options.switches));
     set.set_language(options.language);
     let made = CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(|result, environment| {
       started(result.and_then(|()| environment.ok_or_else(windows::core::Error::empty)?.cast()));
@@ -292,7 +299,7 @@ fn start(options: EngineOptions) -> Result<DispatcherQueue> {
     if let Err(error) = asked {
       started(Err(error));
     }
-    Ok(queue)
+    Ok(controller)
   }
 }
 

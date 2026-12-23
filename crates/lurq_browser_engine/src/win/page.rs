@@ -18,6 +18,26 @@ use crate::{
 
 type Asked = Box<dyn FnOnce(&Hosted) + Send>;
 
+/// A caret past the last letter has no box of its own: the letter's is taken.
+const CARET: &str = r"(() => {
+  const physical = (...sides) => sides.map(side => side * devicePixelRatio);
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  if (!at || at === document.body) return null;
+  const said = getSelection();
+  if (at.isContentEditable && said.rangeCount) {
+    const range = said.getRangeAt(0).cloneRange();
+    range.collapse(false);
+    let box = range.getClientRects()[0];
+    if (box) return physical(box.left, box.top, 1, box.height);
+    range.setStart(range.endContainer, Math.max(0, range.endOffset - 1));
+    box = [...range.getClientRects()].at(-1);
+    if (box) return physical(box.right, box.top, 1, box.height);
+  }
+  const { left, top, width, height } = at.getBoundingClientRect();
+  return physical(left, top, width, height);
+})()";
+
 pub(super) enum State {
   Opening(Vec<Asked>),
   Open,
@@ -105,6 +125,20 @@ impl Page {
 
   pub fn input(&self, input: Input) {
     self.with(move |page| page.input(input));
+  }
+
+  /// Closes what the system draws over the page, a `<select>`'s list among them: what shows the page lost the focus.
+  pub fn dismiss(&self) {
+    self.with(|page| page.dismiss());
+  }
+
+  /// Where text is typed, in physical pixels of the page: x, y, width and height. The caret where the page says it,
+  /// else the field.
+  pub fn caret(&self) -> Pending<Option<[f64; 4]>> {
+    self.eval(CARET).map(|said| {
+      let at: Option<Vec<_>> = said.as_array().map(|at| at.iter().filter_map(Value::as_f64).collect());
+      Ok(at.and_then(|at| at.try_into().ok()))
+    })
   }
 
   pub fn look(&self) {

@@ -61,7 +61,7 @@ only module that names WebView2; another system is a module beside it with the s
 | 1 | Pages, frames without a copy, input, profiles, options, requests to navigate, for a permission, a download | built |
 | 2 | `Pending`, `ProfileData` (cookies, storage, clearing, snapshot), `Journal`, `Rules`, the agent's tools of them | built |
 | 3 | All a page asks: a window that knows its opener, `alert` and its kin, files, a sign-in of HTTP, a bad certificate, another app | built |
-| 4 | The page's place on the screen: a `<select>`'s list, a date picker, an input method; touch, a pen, dragged files | |
+| 4 | The page's place on the screen: a `<select>`'s list, a date picker, an input method; touch, a pen, dragged files; the menu | built |
 | 5 | Its life: a page's process that crashed, the browser's that did, pages nobody sees asleep, limits | |
 | 6 | An agent on many pages, a person who takes over, waiting for the page to settle | |
 | 7 | Accessibility | |
@@ -73,10 +73,11 @@ macOS comes after: it has no engine of the system's that gives its frames.
 
 - `crates/lurq_browser_engine`: the browser with no lurq in it. What an app sees: `page.rs`, `data.rs`, `journal.rs`,
   `request.rs`, `rules.rs`, `pending.rs`, `site.rs`, `input.rs`. What does it on Windows: `win/mod.rs` (its thread),
-  `win/hosted.rs` (a page there), `win/capture.rs` (its frames), `win/profile.rs`, `win/data.rs`, `win/journal.rs`,
-  `win/requests.rs`.
-- `crates/lurq_browser`: `Browser`, `WebPage` and the `WebView` component; `agent.rs` (feature `mcp`) has the tools for an
-  agent. `examples/browser.rs` is a small browser.
+  `win/hosted.rs` (a page there), `win/hand.rs` (the pointer, fingers, a pen, what is dragged), `win/seat.rs` (where the
+  page is on the screen), `win/capture.rs` (its frames), `win/wants.rs` (dialogs, files, sign-ins, the menu),
+  `win/requests.rs` (the other requests), `win/profile.rs`, `win/data.rs`, `win/journal.rs`.
+- `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component and its `PageMenu`; `agent.rs` (feature `mcp`) has
+  the tools for an agent. `examples/browser.rs` is a small browser.
 
 ## Commands
 
@@ -90,7 +91,8 @@ cargo clippy -p lurq_browser -p lurq_browser_engine --features lurq_browser/mcp 
 cargo run -p lurq_browser --features mcp --example browser -- https://example.com --mcp --away
 ```
 
-The tests need WebView2 and a graphics card, and open no window; no workflow runs them. `--away` puts the
+The tests need WebView2 and a graphics card, and open no window of their own; that of a `<select>` has the system's list
+on the screen for a moment. No workflow runs them. `--away` puts the
 example's window past every monitor and gives it no focus, so that the person's own mouse and keys do not reach it: use
 it in every run that is not theirs.
 
@@ -106,13 +108,26 @@ it in every run that is not theirs.
   closed on the next turn of the loop (`close_later`).
 - **A profile in use has a page open**, an empty one once the app's own are closed (`anchor`): with its last page WebView2
   forgets a temporary profile, and the session's cookies of a kept one. The browser ends after every page being made is
-  made and closed, or its process would live on with the data.
+  made and closed, or its process would live on with the data. Each test fails where the browser keeps its folder after it.
 - **A deferral is always completed** (`Later`): the page's scripts stand still until a window or a dialog is answered. What
-  waits for it is let go of with the answer, with a page that was not made, and with the browser.
+  waits for it is let go of with the answer, with a page that was not made, and with the browser. **A page closed with its
+  menu unanswered ends the whole process**, so what a page still asks is refused a turn of the loop before it is closed
+  (`kept::let_go`).
+- **Places are in physical pixels of the page**, as the frame is: `Input`, `MenuFor::at`, `Page::caret`. WebView2 and the
+  DevTools protocol speak in pixels of the scale of 1, so each is converted where it is met. A test of a place is made at
+  150%, where the two differ.
+- **A drag is told one event at a time.** The browser looks for what is under each apart, so a drop sent at once may come
+  before what it drops has entered, and nothing is dropped.
+- **`WebView` takes a key only with the focus in it** (`KeyboardEvent::focus_within`): lurq tells every element of every
+  key. What the app shows over the page (`PageMenu`) is beside it in the tree and not in it, or its keys and presses would
+  go on to the page.
 - **What is not `Send` stays on the browser's thread** and is held from others by its number (`Kept`).
 - **A person's press is a press.** WebView2 takes no script's word for one (`userGesture` of the DevTools protocol): a
   window by a person, the full screen. A test presses with `Page::input`, again until something comes of it: a page just
   begun takes a moment to be led the pointer.
+- **The person's cursor is never moved.** `SendPointerInput` of WebView2 takes the system's cursor to where the finger is:
+  the tests of touch pulled Ivan's mouse to (100, 100) while he worked (2026-12-24). Fingers and a pen go through the
+  DevTools protocol, which does not, and the test of them fails where the cursor follows.
 - **No DevTools port by default.** Agents go through `WebPage::cdp`. A port opens the browser to every program on the
   machine, so only the app's own switches may ask for one.
 - **This is a library: it gives the means, and the app decides.** Nothing an app may want otherwise is fixed in the code:
@@ -132,16 +147,13 @@ it in every run that is not theirs.
 
 ## Known gaps
 
-- What WebView2 opens in a window of the system's (a `<select>`'s list, a date picker) is placed as if the page were at
-  the screen's corner: the page's parent is a message-only window. It has to be a hidden window kept where the page is.
-- Touch, a pen and files dragged onto the page are not handled.
+- The hidden window that keeps the page's place is moved at the next input, so a list that is open while the app's window
+  is dragged stays behind until then. Where the focus leaves the page it is closed.
+- A pen that hovers is told as a mouse, and its tilt is not told at all.
+- An input method is tried through lurq's own events and not with one of the system's by hand.
+- What is dragged out of a page to another program goes nowhere: a drag stays in the page.
 - `showOpenFilePicker`, `print()` and a client's certificate still open windows of the system's: WebView2 and the DevTools
   protocol have no way to take them, or none is used yet.
 - That an address of another app is opened once allowed (`ShellExecuteW`) is held by no test, for it would open one.
 - The page is not in lurq's accessibility tree.
 - macOS is not begun: it has no WebView2.
-
-## What it wants of lurq
-
-- An input method reaches only lurq's own text inputs (`Tree::ime`), so composed text does not reach a page. The
-  engine takes it already (`Input::Composition`, `Input::Text`).

@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde_json::{Value, json};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -9,7 +11,7 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
-  fn bits(self) -> u32 {
+  pub(crate) fn bits(self) -> u32 {
     u32::from(self.alt) | u32::from(self.ctrl) << 1 | u32::from(self.meta) << 2 | u32::from(self.shift) << 3
   }
 }
@@ -47,15 +49,47 @@ pub struct Key {
   pub modifiers: Modifiers,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Finger {
+  Down,
+  Move,
+  Up,
+  Cancel,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Dragged {
+  Enter(Vec<PathBuf>),
+  Over,
+  Leave,
+  Drop,
+}
+
+/// Points are in physical pixels of the page.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
-  /// In physical pixels of the page.
   Mouse {
     x: i32,
     y: i32,
     held: Option<Button>,
     modifiers: Modifiers,
     what: Mouse,
+  },
+  Touch {
+    x: i32,
+    y: i32,
+    /// The same for all of one touch.
+    id: u32,
+    pen: bool,
+    /// From 0 to 1.
+    pressure: Option<f32>,
+    what: Finger,
+  },
+  /// Files brought over the page from outside it.
+  Drag {
+    x: i32,
+    y: i32,
+    what: Dragged,
   },
   Key(Key),
   Text(String),

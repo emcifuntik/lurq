@@ -6,6 +6,7 @@ pub mod agent;
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 mod readme {}
+mod menu;
 mod view;
 
 use std::{
@@ -20,12 +21,18 @@ use lurq::{
 };
 pub use lurq_browser_engine::{
   Area, At, Cookie, Data, Dialog, End, EngineOptions, Entries, Entry, Error, Fault, FrameStats, Items, Journal,
-  JournalOptions, Lasts, Level, Listening, OnRequest, Opens, Otherwise, PageOptions, Pending, Permission, Profile,
-  ProfileData, Question, Reply, Request, Right, Rule, Rules, SameSite, SignIn, Site, Sites, Snapshot, What,
+  JournalOptions, Lasts, Level, Listening, MenuFor, MenuItem, MenuKind, OnRequest, Opens, Otherwise, PageOptions,
+  Pending, Permission, Profile, ProfileData, Question, Reply, Request, Right, Rule, Rules, SameSite, SignIn, Site,
+  Sites, Snapshot, What,
 };
 use lurq_browser_engine::{Engine, Frame, FrameSink, Page, PageEvent};
+pub use menu::PageMenu;
 pub use view::{WebView, WebViewHost};
-use windows::Win32::{Foundation::HWND, UI::HiDpi::GetDpiForWindow};
+use windows::Win32::{
+  Foundation::{HWND, POINT},
+  Graphics::Gdi::ClientToScreen,
+  UI::HiDpi::GetDpiForWindow,
+};
 
 #[derive(Clone)]
 pub struct Browser(Engine);
@@ -193,6 +200,15 @@ impl WebPage {
     self.0.sink.frames.lock().unwrap().as_ref()?.way()
   }
 
+  /// A point of the page, as `MenuFor::at` is, in the logical pixels of the window that shows it: where an app opens a
+  /// menu of its own.
+  pub fn in_window(&self, (x, y): (i32, i32)) -> (f32, f32) {
+    let scale = self.0.sink.scale() as f32;
+    let shown = *self.0.sink.shown_in.lock().unwrap();
+    let (left, top) = shown.map_or((0.0, 0.0), |shown| (shown.x, shown.y));
+    (left + x as f32 / scale, top + y as f32 / scale)
+  }
+
   pub fn frame_stats(&self) -> FrameStats {
     self.0.page.frame_stats()
   }
@@ -251,23 +267,32 @@ impl Said {
   }
 }
 
+/// The window's handle, and the box in it in logical pixels.
+#[derive(Clone, Copy)]
+struct ShownIn {
+  window: isize,
+  x: f32,
+  y: f32,
+  width: f32,
+  height: f32,
+}
+
 struct Sink {
-  /// The window's handle and the box's logical size.
-  shown_in: Mutex<Option<(isize, f32, f32)>>,
+  shown_in: Mutex<Option<ShownIn>>,
   frames: Mutex<Option<CardFrames>>,
   picture: Signal<Option<ImageData>>,
 }
 
 impl FrameSink for Sink {
   fn size(&self) -> Option<(u32, u32)> {
-    let (_, width, height) = (*self.shown_in.lock().unwrap())?;
+    let ShownIn { width, height, .. } = (*self.shown_in.lock().unwrap())?;
     let scale = self.scale();
     let side = |length: f32| (f64::from(length) * scale).ceil() as u32;
     (width > 0.0 && height > 0.0).then(|| (side(width), side(height)))
   }
 
   fn scale(&self) -> f64 {
-    let window = self.shown_in.lock().unwrap().map_or(0, |(window, ..)| window);
+    let window = self.shown_in.lock().unwrap().map_or(0, |shown| shown.window);
     match unsafe { GetDpiForWindow(HWND(window as _)) } {
       0 => 1.0,
       dpi => f64::from(dpi) / 96.0,
@@ -276,6 +301,16 @@ impl FrameSink for Sink {
 
   fn adapter(&self) -> Option<(u32, i32)> {
     card_frames_adapter()
+  }
+
+  fn place(&self) -> Option<(i32, i32)> {
+    let ShownIn { window, x, y, .. } = (*self.shown_in.lock().unwrap())?;
+    let scale = self.scale();
+    let side = |length: f32| (f64::from(length) * scale).round() as i32;
+    let mut at = POINT { x: side(x), y: side(y) };
+    unsafe { ClientToScreen(HWND(window as _), &mut at) }
+      .as_bool()
+      .then_some((at.x, at.y))
   }
 
   fn show(&self, frame: Frame) {

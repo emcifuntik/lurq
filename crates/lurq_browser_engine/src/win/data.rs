@@ -34,7 +34,7 @@ struct Held {
 impl Drop for Held {
   fn drop(&mut self) {
     if let Some(controller) = self.made.take() {
-      close_later(controller);
+      close_later(controller, ());
     }
   }
 }

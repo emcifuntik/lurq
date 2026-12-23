@@ -8,7 +8,9 @@ use std::{
   time::{Duration, Instant},
 };
 
-use lurq_browser_engine::{Engine, EngineOptions, Frame, FrameSink, Page, PageEvent, PageOptions, Request};
+use lurq_browser_engine::{
+  Button, Engine, EngineOptions, Frame, FrameSink, Input, Modifiers, Mouse, Page, PageEvent, PageOptions, Request,
+};
 use serde_json::Value;
 
 pub struct Nowhere;
@@ -92,10 +94,44 @@ pub fn start(folder: &Folder) -> Engine {
 }
 
 pub fn open_with(engine: &Engine, address: &str, options: PageOptions) -> (Page, mpsc::Receiver<PageEvent>) {
+  open_on(engine, address, options, Arc::new(Nowhere))
+}
+
+pub fn open_on(
+  engine: &Engine,
+  address: &str,
+  options: PageOptions,
+  sink: Arc<dyn FrameSink>,
+) -> (Page, mpsc::Receiver<PageEvent>) {
   let (told, heard) = mpsc::channel();
-  let page = engine.open(address, options, Arc::new(Nowhere), move |event| drop(told.send(event)));
+  let page = engine.open(address, options, sink, move |event| drop(told.send(event)));
   loaded(&heard);
   (page, heard)
+}
+
+pub fn mouse(page: &Page, (x, y): (i32, i32), held: Option<Button>, what: Mouse) {
+  page.input(Input::Mouse {
+    x,
+    y,
+    held,
+    modifiers: Modifiers::default(),
+    what,
+  });
+}
+
+pub fn press_with(page: &Page, at: (i32, i32), button: Button) {
+  mouse(page, at, None, Mouse::Move);
+  mouse(page, at, Some(button), Mouse::Down { button, double: false });
+  mouse(page, at, None, Mouse::Up { button });
+}
+
+/// A page just begun takes a moment to be led the pointer, and a frame of another process more.
+pub fn press_until<T>(page: &Page, (x, y): (i32, i32), came: impl Fn() -> Option<T>) -> T {
+  let pressed = std::iter::repeat_with(|| {
+    press_with(page, (x, y), Button::Left);
+    came()
+  });
+  pressed.take(20).flatten().next().expect("nothing came of a press")
 }
 
 pub fn loaded(heard: &mpsc::Receiver<PageEvent>) {
@@ -122,9 +158,11 @@ impl Folder {
 
 impl Drop for Folder {
   fn drop(&mut self) {
-    // The browser holds the folder a little after it is closed.
-    for _ in 0..50 {
-      if std::fs::remove_dir_all(&self.0).is_ok() {
+    // The browser holds the folder a little after it is closed. One that never lets go of it has not ended.
+    let from = Instant::now();
+    while self.0.exists() && std::fs::remove_dir_all(&self.0).is_err() {
+      if from.elapsed() > Duration::from_secs(15) {
+        assert!(std::thread::panicking(), "the browser lives on in {:?}", self.0);
         return;
       }
       std::thread::sleep(Duration::from_millis(100));

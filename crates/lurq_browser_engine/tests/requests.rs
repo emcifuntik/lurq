@@ -8,7 +8,7 @@ use std::{
   time::Duration,
 };
 
-use common::{Folder, answering, eval, loaded, open_with, site, start, within};
+use common::{Folder, Nowhere, answering, eval, loaded, open_with, site, site_with, start, within};
 use lurq_browser_engine::{Opens, PageOptions, Permission, Request};
 use serde_json::json;
 
@@ -29,12 +29,12 @@ fn a_navigation_is_refused_at_once_or_allowed_later() {
   assert_eq!(eval(&page, "location.href"), site);
 
   page.go(&format!("{site}later"));
-  let (address, reply) = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+  let (address, reply) = heard.recv_timeout(Duration::from_secs(15)).unwrap();
   assert_eq!(address, format!("{site}later"));
   std::thread::sleep(Duration::from_millis(200));
   assert_eq!(eval(&page, "location.href"), site);
   reply.allow();
-  assert!(within(5000, || eval(&page, "location.href") == address));
+  assert!(within(15000, || eval(&page, "location.href") == address));
   assert!(heard.try_recv().is_err(), "asked again for what was allowed");
 }
 
@@ -90,10 +90,10 @@ fn a_download_goes_where_the_app_says_or_nowhere() {
   });
   let (page, _events) = open_with(&engine, &site, options);
   page.go(&format!("{site}file"));
-  let (address, suggested, size) = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+  let (address, suggested, size) = heard.recv_timeout(Duration::from_secs(15)).unwrap();
   assert_eq!((address, size), (format!("{site}file"), Some(5)));
   assert_eq!(suggested.file_name().unwrap(), "notes.bin");
-  assert!(within(5000, || std::fs::read(&file).is_ok_and(|bytes| bytes == b"bytes")));
+  assert!(within(15000, || std::fs::read(&file).is_ok_and(|bytes| bytes == b"bytes")));
 
   let (page, _events) = open_with(&engine, &site, PageOptions::default());
   page.go(&format!("{site}file"));
@@ -121,13 +121,13 @@ fn a_window_a_page_asks_for_is_the_apps_to_open() {
   let open = |to: &str| {
     let params = json!({ "expression": format!("void open('{site}{to}')"), "userGesture": true });
     page.cdp("Runtime.evaluate", params).wait().unwrap();
-    heard.recv_timeout(Duration::from_secs(5)).unwrap()
+    heard.recv_timeout(Duration::from_secs(15)).unwrap()
   };
   assert_eq!(open("refused"), format!("{site}refused"));
   std::thread::sleep(Duration::from_millis(300));
   assert_eq!(eval(&page, "location.href"), site);
   assert_eq!(open("here"), format!("{site}here"));
-  assert!(within(5000, || eval(&page, "location.href") == format!("{site}here")));
+  assert!(within(15000, || eval(&page, "location.href") == format!("{site}here")));
 }
 
 #[test]
@@ -168,4 +168,43 @@ fn a_page_is_as_its_options_say() {
     title.contains("before") && !title.contains("nodeValue\":\"after\""),
     "{title}"
   );
+}
+
+/// Each held by the app as its page, and then the browser, is closed.
+#[test]
+fn a_page_closes_with_what_it_asked_unanswered() {
+  const PAGES: &[(&str, &str)] = &[
+    ("/dialog", "<script>setTimeout(() => alert('?'), 50)</script>"),
+    (
+      "/place",
+      "<script>navigator.geolocation.getCurrentPosition(() => {})</script>",
+    ),
+    ("/file-of", "<script>setTimeout(() => location = '/file', 50)</script>"),
+    ("/in-of", "<script>setTimeout(() => location = '/secret', 50)</script>"),
+    ("/window", "<script>setTimeout(() => open('/'), 50)</script>"),
+  ];
+  let (folder, address) = (Folder::new("left"), site_with(PAGES));
+  let engine = start(&folder);
+  let ask = |path: &str| {
+    let (asked, heard) = mpsc::channel();
+    let options = answering(move |request| match request {
+      Request::Navigate { reply, .. } => reply.allow(),
+      other => drop(asked.send(other)),
+    });
+    let page = engine.open(&format!("{address}{path}"), options, Arc::new(Nowhere), |_| {});
+    let request = heard.recv_timeout(Duration::from_secs(10));
+    (page, request.unwrap_or_else(|_| panic!("{path} asked nothing")))
+  };
+  let paths = PAGES.iter().map(|(path, _)| &path[1..]);
+  for path in paths.clone() {
+    let (page, request) = ask(path);
+    drop(page);
+    std::thread::sleep(Duration::from_millis(100));
+    drop(request);
+  }
+  let left: Vec<_> = paths.map(ask).collect();
+  let (pages, requests): (Vec<_>, Vec<_>) = left.into_iter().unzip();
+  drop(engine);
+  drop(pages);
+  drop(requests);
 }

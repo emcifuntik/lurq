@@ -4,11 +4,14 @@ use std::{path::PathBuf, rc::Rc, sync::Arc};
 
 use serde_json::{Value, json};
 use webview2_com::{
-  BasicAuthenticationRequestedEventHandler, LaunchingExternalUriSchemeEventHandler, Microsoft::Web::WebView2::Win32::*,
-  ScriptDialogOpeningEventHandler, ServerCertificateErrorDetectedEventHandler,
+  BasicAuthenticationRequestedEventHandler, ContextMenuRequestedEventHandler, LaunchingExternalUriSchemeEventHandler,
+  Microsoft::Web::WebView2::Win32::*, ScriptDialogOpeningEventHandler, ServerCertificateErrorDetectedEventHandler,
 };
 use windows::{
-  Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+  Win32::{
+    Foundation::POINT,
+    UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
+  },
   core::{HSTRING, Interface, PCWSTR, Result, w},
 };
 
@@ -17,17 +20,18 @@ use super::{
   kept::{Later, reply},
   sessions::{Call, call, hear},
 };
-use crate::{Dialog, Fault, OnRequest, Request, SignIn};
+use crate::{Dialog, Fault, MenuFor, MenuItem, MenuKind, OnRequest, Request, SignIn};
 
-pub(super) fn ask(view: &ICoreWebView2, on_request: &OnRequest) -> Result<Vec<Call>> {
-  dialogs(view, on_request)?;
-  sign_ins(view, on_request)?;
-  certificates(view, on_request)?;
-  outside(view, on_request)?;
-  files(view, on_request)
+pub(super) fn ask(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<Vec<Call>> {
+  dialogs(id, view, on_request)?;
+  sign_ins(id, view, on_request)?;
+  certificates(id, view, on_request)?;
+  outside(id, view, on_request)?;
+  menus(id, view, on_request)?;
+  files(id, view, on_request)
 }
 
-fn dialogs(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
+fn dialogs(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   let on = Arc::clone(on_request);
   let handler = ScriptDialogOpeningEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
@@ -37,7 +41,7 @@ fn dialogs(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
       let (address, said) = (text(|out| wanted.Uri(out)), text(|out| wanted.Message(out)));
       let suggested = text(|out| wanted.DefaultText(out));
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(move |typed: Option<String>| {
+      let reply = reply(id, move |typed: Option<String>| {
         let _later = later;
         if let Some(typed) = typed {
           let _ = wanted.SetResultText(&HSTRING::from(typed));
@@ -75,14 +79,14 @@ fn realm(challenge: &str) -> String {
   }
 }
 
-fn sign_ins(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
+fn sign_ins(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   let on = Arc::clone(on_request);
   let handler = BasicAuthenticationRequestedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     unsafe {
       let (address, challenge) = (text(|out| wanted.Uri(out)), text(|out| wanted.Challenge(out)));
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(move |given: Option<SignIn>| {
+      let reply = reply(id, move |given: Option<SignIn>| {
         let _later = later;
         let _ = match given {
           Some(given) => wanted.Response().and_then(|response| {
@@ -108,7 +112,7 @@ fn sign_ins(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   }
 }
 
-fn certificates(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
+fn certificates(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   let on = Arc::clone(on_request);
   let handler = ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
@@ -121,7 +125,7 @@ fn certificates(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
         text(|out| certificate.Issuer(out)),
       );
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(move |allowed: Option<()>| {
+      let reply = reply(id, move |allowed: Option<()>| {
         let _later = later;
         let _ = wanted.SetAction(match allowed {
           Some(()) => COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW,
@@ -152,7 +156,7 @@ fn certificates(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   }
 }
 
-fn outside(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
+fn outside(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   let on = Arc::clone(on_request);
   let handler = LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
@@ -163,7 +167,7 @@ fn outside(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
       wanted.IsUserInitiated(&mut by_person)?;
       let address = text(|out| wanted.Uri(out)).unwrap_or_default();
       let there = HSTRING::from(&address);
-      let reply = reply(move |allowed: Option<()>| {
+      let reply = reply(id, move |allowed: Option<()>| {
         if allowed.is_some() {
           ShellExecuteW(None, w!("open"), &there, PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
         }
@@ -185,11 +189,90 @@ fn outside(view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
   }
 }
 
+fn items(of: &ICoreWebView2ContextMenuItemCollection) -> Result<Vec<MenuItem>> {
+  let mut count = 0;
+  unsafe {
+    of.Count(&mut count)?;
+    (0..count).map(|index| item(&of.GetValueAtIndex(index)?)).collect()
+  }
+}
+
+unsafe fn item(of: &ICoreWebView2ContextMenuItem) -> Result<MenuItem> {
+  let (mut id, mut kind) = (0, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND::default());
+  let (mut enabled, mut checked) = Default::default();
+  unsafe {
+    of.CommandId(&mut id)?;
+    of.Kind(&mut kind)?;
+    of.IsEnabled(&mut enabled)?;
+    of.IsChecked(&mut checked)?;
+    let said = |text: Option<String>| text.unwrap_or_default();
+    Ok(MenuItem {
+      id,
+      name: said(text(|out| of.Name(out))),
+      // `&` is before the letter that chooses it, and `&&` is itself.
+      label: said(text(|out| of.Label(out)))
+        .replace("&&", "\0")
+        .replace('&', "")
+        .replace('\0', "&"),
+      shortcut: said(text(|out| of.ShortcutKeyDescription(out))),
+      enabled: enabled.as_bool(),
+      kind: match kind {
+        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR => MenuKind::Separator,
+        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU => MenuKind::Submenu(items(&of.Children()?)?),
+        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_CHECK_BOX | COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_RADIO => {
+          MenuKind::Checked(checked.as_bool())
+        }
+        _ => MenuKind::Command,
+      },
+    })
+  }
+}
+
+fn menus(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
+  let on = Arc::clone(on_request);
+  let handler = ContextMenuRequestedEventHandler::create(Box::new(move |_, wanted| {
+    let Some(wanted) = wanted else { return Ok(()) };
+    let (mut at, mut editable) = (POINT::default(), Default::default());
+    unsafe {
+      wanted.SetHandled(true)?;
+      wanted.Location(&mut at)?;
+      let scale = super::Host::page(id).map_or(1.0, |page| page.scale.get());
+      let side = |length: i32| (f64::from(length) * scale).round() as i32;
+      let of = wanted.ContextMenuTarget()?;
+      of.IsEditable(&mut editable)?;
+      let some = |said: Option<String>| said.filter(|said| !said.is_empty());
+      let of = MenuFor {
+        at: (side(at.x), side(at.y)),
+        link: some(text(|out| of.LinkUri(out))),
+        source: some(text(|out| of.SourceUri(out))),
+        selection: some(text(|out| of.SelectionText(out))),
+        editable: editable.as_bool(),
+      };
+      let items = items(&wanted.MenuItems()?)?;
+      let later = Later(wanted.GetDeferral()?);
+      let reply = reply(id, move |chosen: Option<i32>| {
+        let _later = later;
+        if let Some(chosen) = chosen {
+          let _ = wanted.SetSelectedCommandId(chosen);
+        }
+      })?;
+      on(Request::Menu { of, items, reply });
+    }
+    Ok(())
+  }));
+  let mut token = 0;
+  unsafe {
+    view
+      .cast::<ICoreWebView2_11>()?
+      .add_ContextMenuRequested(&handler, &mut token)
+  }
+}
+
 const ABOUT: &str = "function() { return { address: this.ownerDocument.location.href, accepts: this.accept, \
                      many: this.multiple, folder: this.webkitdirectory } }";
 
 /// WebView2 has no event of a file being chosen, and the DevTools protocol has.
-fn files(view: &ICoreWebView2, on_request: &OnRequest) -> Result<Vec<Call>> {
+fn files(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<Vec<Call>> {
   let on = Arc::clone(on_request);
   hear(view, "Page.fileChooserOpened", move |view, session, said| {
     let node = said["backendNodeId"].clone();
@@ -203,7 +286,7 @@ fn files(view: &ICoreWebView2, on_request: &OnRequest) -> Result<Vec<Call>> {
       let (view, session) = (inner.clone(), Rc::clone(&of));
       call(&inner, &of, "Runtime.callFunctionOn", &about, move |said| {
         let said = said.map(|mut said| said["result"]["value"].take()).unwrap_or_default();
-        let reply = reply(move |chosen: Option<Vec<PathBuf>>| {
+        let reply = reply(id, move |chosen: Option<Vec<PathBuf>>| {
           if let Some(chosen) = chosen {
             let params = json!({ "files": chosen, "backendNodeId": node });
             call(&view, &session, "DOM.setFileInputFiles", &params, |_| {});
@@ -224,6 +307,7 @@ fn files(view: &ICoreWebView2, on_request: &OnRequest) -> Result<Vec<Call>> {
   Ok(vec![
     ("Page.enable", json!({})),
     ("Page.setInterceptFileChooserDialog", json!({ "enabled": true })),
+    ("Input.setInterceptDrags", json!({ "enabled": true })),
   ])
 }
 

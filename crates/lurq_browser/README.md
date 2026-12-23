@@ -95,6 +95,36 @@ fn options(browser: Browser, show: Arc<dyn Fn(WebPage) + Send + Sync>) -> PageOp
 A sign-in of HTTP, a certificate no one trusts and an address of another app (`mailto:`) are asked the same way, and
 refused where nobody answers.
 
+## The menu of the right button
+
+`PageMenu` draws it with lurq's own menu, in the app's theme. The commands are the browser's, by names that are the same
+in every language; an app takes some away before it shows them, or draws a menu of its own at `page.in_window(of.at)`:
+
+```rust,no_run
+use std::sync::Arc;
+
+use lurq::node::Element;
+use lurq_browser::{Browser, PageMenu, PageOptions, Request, WebView};
+
+fn page(browser: &Browser) -> Element {
+  let menu = PageMenu::default();
+  let shown = menu.clone();
+  let page = browser.open("https://example.com", PageOptions {
+    on_request: Arc::new(move |request| match request {
+      Request::Menu { of, mut items, reply } => {
+        items.retain(|item| item.name != "inspectElement");
+        shown.show(of, items, reply);
+      }
+      other => other.by_default(),
+    }),
+    ..Default::default()
+  });
+  WebView::new(&page).menu(&menu).into()
+}
+```
+
+Not answered, a page has no menu.
+
 ## Cookies and storage
 
 They are the profile's, and need no page open:

@@ -17,15 +17,64 @@ use lurq::{
   ui::{Button, ButtonVariant, Input, icons},
 };
 use lurq_browser::{
-  Browser, EngineOptions, JournalOptions, PageOptions, Profile, Request, WebPage, WebView,
+  Browser, EngineOptions, JournalOptions, PageMenu, PageOptions, Profile, Request, WebPage, WebView,
   agent::{self, AgentOptions, Tool},
 };
 
 #[derive(Clone)]
-struct Shown {
+struct World {
   browser: Browser,
-  options: PageOptions,
+  profile: Profile,
+  windows: WindowOpener,
+  away: bool,
+}
+
+#[derive(Clone)]
+struct Shown {
+  world: World,
   page: WebPage,
+  menu: PageMenu,
+}
+
+impl World {
+  fn shown(&self, page: impl FnOnce(&Browser, PageOptions) -> WebPage) -> Shown {
+    let menu = PageMenu::default();
+    Shown {
+      page: page(&self.browser, self.options(&menu)),
+      menu,
+      world: self.clone(),
+    }
+  }
+
+  /// A page's windows are windows of lurq, each with a page of the same options.
+  fn options(&self, menu: &PageMenu) -> PageOptions {
+    let (world, menu) = (self.clone(), menu.clone());
+    PageOptions {
+      profile: self.profile.clone(),
+      journal: JournalOptions::all(),
+      on_request: Arc::new(move |request| match request {
+        Request::Window { size, reply, .. } => {
+          let shown = world.shown(Browser::blank);
+          reply.give((&shown.page).into());
+          let (width, height) = size.unwrap_or((900, 640));
+          world.open(shown, width, height + 52);
+        }
+        Request::Menu { of, items, reply } => menu.show(of, items, reply),
+        other => other.by_default(),
+      }),
+      ..Default::default()
+    }
+  }
+
+  fn open(&self, shown: Shown, width: u32, height: u32) {
+    let mut window = WindowOptions::new("Browser", width, height);
+    if self.away {
+      window = window.position(30000, 30000).no_activate();
+    }
+    self
+      .windows
+      .open_with(window, move |app, tree| tree.mount_root::<Window>(app, shown));
+  }
 }
 
 impl PartialEq for Shown {
@@ -61,7 +110,7 @@ impl Component for Window {
         Row::new()
           .width(Dimension::Pct(100.0))
           .flex(1.0)
-          .child(WebView::new(&shown.page)),
+          .child(WebView::new(&shown.page).menu(&shown.menu)),
       )
   }
 }
@@ -76,7 +125,8 @@ impl Component for Bar {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Shown { browser, options, page } = ctx.props::<Shown>().clone();
+    let shown = ctx.props::<Shown>().clone();
+    let page = shown.page.clone();
     let button = |label: &str, icon: &str, does: fn(&WebPage), on: bool| {
       let page = page.clone();
       Button::new(label)
@@ -86,7 +136,7 @@ impl Component for Bar {
         .disabled(!on)
         .on_click(move |_: MouseEvent| does(&page))
     };
-    let (typed, windows, opened) = (page.clone(), ctx.window_opener(), page.clone());
+    let typed = page.clone();
     Row::new()
       .width(Dimension::Pct(100.0))
       .padding(8.0)
@@ -115,14 +165,9 @@ impl Component for Bar {
         Button::new("Open in a window")
           .variant(ButtonVariant::Outline)
           .on_click(move |_: MouseEvent| {
-            let shown = Shown {
-              browser: browser.clone(),
-              options: options.clone(),
-              page: browser.open(&opened.address().get_untracked(), options.clone()),
-            };
-            windows.open("Browser", 900, 640, move |app, tree| {
-              tree.mount_root::<Window>(app, shown)
-            });
+            let address = shown.page.address().get_untracked();
+            let opened = shown.world.shown(|browser, options| browser.open(&address, options));
+            shown.world.open(opened, 900, 640);
           }),
       )
   }
@@ -141,35 +186,6 @@ fn address_of(typed: &str) -> String {
   }
 }
 
-/// A page whose windows are windows of lurq, each with a page of the same options.
-fn options(browser: &Browser, profile: &Profile, windows: &WindowOpener, away: bool) -> PageOptions {
-  let (browser, of, windows) = (browser.clone(), profile.clone(), windows.clone());
-  PageOptions {
-    profile: profile.clone(),
-    journal: JournalOptions::all(),
-    on_request: Arc::new(move |request| match request {
-      Request::Window { size, reply, .. } => {
-        let options = options(&browser, &of, &windows, away);
-        let page = browser.blank(options.clone());
-        reply.give((&page).into());
-        let (width, height) = size.unwrap_or((900, 640));
-        let mut window = WindowOptions::new("Browser", width, height + 52);
-        if away {
-          window = window.position(30000, 30000).no_activate();
-        }
-        let shown = Shown {
-          browser: browser.clone(),
-          options,
-          page,
-        };
-        windows.open_with(window, move |app, tree| tree.mount_root::<Window>(app, shown));
-      }
-      other => other.by_default(),
-    }),
-    ..Default::default()
-  }
-}
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
   let (switches, addresses): (Vec<_>, Vec<_>) = std::env::args().skip(1).partition(|arg| arg.starts_with("--"));
   let has = |name: &str| switches.iter().any(|switch| switch == name);
@@ -183,9 +199,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Profile::default()
   };
   let mut app = App::new();
-  let options = options(&browser, &profile, &app.window_opener(), has("--away"));
-  let address = addresses.first().map_or("https://example.com", String::as_str);
-  let page = browser.open(&address_of(address), options.clone());
+  let world = World {
+    browser,
+    profile,
+    windows: app.window_opener(),
+    away: has("--away"),
+  };
+  let address = address_of(addresses.first().map_or("https://example.com", String::as_str));
+  let shown = world.shown(|browser, options| browser.open(&address, options));
 
   let mut tree = Tree::new();
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
@@ -200,13 +221,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
       tools: Tool::ALL.to_vec(),
       ..Default::default()
     };
-    for tool in agent::tools(&page, &options) {
+    for tool in agent::tools(&shown.page, &options) {
       config = config.tool(tool);
     }
     let mcp = tree.enable_mcp(config);
     println!("MCP on http://127.0.0.1:{}/mcp", mcp.port());
   }
-  tree.mount_root::<Window>(&mut app, Shown { browser, options, page });
+  tree.mount_root::<Window>(&mut app, shown);
   let mut window = WinitWindow::new(app, tree).with_size(1100, 760).with_title("Browser");
   if has("--away") {
     // A hidden window is not drawn; this one is drawn past every monitor.

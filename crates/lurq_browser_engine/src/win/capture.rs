@@ -319,15 +319,14 @@ pub fn run(
     if look {
       looked = Instant::now();
     }
-    let (Some(size), Some(adapter)) = (sink.size(), sink.adapter()) else {
-      continue;
-    };
+    let Some(size) = sink.size() else { continue };
     let wanted = (size, sink.scale());
     if laid != Some(wanted) {
       laid = Some(wanted);
       looked = Instant::now();
       resize(wanted.0, wanted.1);
     }
+    let Some(adapter) = sink.adapter() else { continue };
     if card.as_ref().is_none_or(|card| card.adapter != adapter) {
       pool = None;
       card = Card::on(adapter).ok();

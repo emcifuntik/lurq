@@ -11,6 +11,21 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-24
 
+### The page's place, its input and its menu
+
+- **Question.** The fourth stage of [browser.md](browser.md): what the system draws for a page is where the page is; an input
+  method, fingers, a pen and dragged files reach it; who draws its menu?
+- **Decision (Ivan: "Так, далі", "Так, продовжуй"; Claude chose the forms).**
+  - A window never shown keeps the place of the page on the screen, for WebView2 places its lists by it.
+  - The menu is a `Request` as all else a page wants, with the browser's own commands. `PageMenu` draws it with lurq's
+    `ui::Menu`; an app may draw its own, or change the items.
+  - Fingers and a pen go through the DevTools protocol. WebView2's own way moves the person's cursor, which Ivan saw on his
+    own screen ("це ти блядь мою мишку двигаєш?"): it is not used, and a test fails where the cursor follows.
+- **In lurq.** An element that is no text input takes composed text (`events::TextComposer`, `.composes_into`): one object
+  that says where the caret is and is told what is composed, not a handler beside a place. `TouchEvent` says a pen apart
+  from a finger.
+- **State.** Built on `feat/browser`, each held by a test on WebView2, the view's in a tree with no window.
+
 ### What a page asks for: everything is the app's, and a window is a page
 
 - **Question.** The third stage of [browser.md](browser.md): where does a window a page opens go, and what of dialogs, files,

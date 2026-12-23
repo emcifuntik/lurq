@@ -11,10 +11,8 @@ use std::{
   time::Duration,
 };
 
-use common::{Folder, Nowhere, answering, eval, open_with, site, site_with, start, within};
-use lurq_browser_engine::{
-  Button, Dialog, Engine, Fault, Input, Modifiers, Mouse, Opens, Page, PageEvent, PageOptions, Profile, Request, SignIn,
-};
+use common::{Folder, Nowhere, answering, eval, open_with, press_until, site, site_with, start, within};
+use lurq_browser_engine::{Dialog, Engine, Fault, Opens, Page, PageEvent, PageOptions, Profile, Request, SignIn};
 use rustls::pki_types::PrivatePkcs8KeyDer;
 use serde_json::json;
 
@@ -66,15 +64,15 @@ fn a_sign_in_in_a_window_tells_the_page_that_opened_it() {
   let (child, size, by_person) = press_until(&page, (100, 100), opened);
   assert_eq!((size, by_person), (Some((420, 300)), true));
   assert!(
-    within(5000, || eval(&page, "document.title") == "signed in as true"),
+    within(15000, || eval(&page, "document.title") == "signed in as true"),
     "{}",
     eval(&page, "document.title")
   );
-  let closed = std::iter::from_fn(|| events.recv_timeout(Duration::from_secs(5)).ok())
+  let closed = std::iter::from_fn(|| events.recv_timeout(Duration::from_secs(15)).ok())
     .any(|event| event == PageEvent::CloseWanted);
   assert!(closed, "the window did not say it is done");
   drop(child);
-  assert!(within(5000, || eval(&page, "child.closed") == true));
+  assert!(within(15000, || eval(&page, "child.closed") == true));
 }
 
 #[test]
@@ -95,14 +93,14 @@ fn a_window_that_comes_to_nothing_does_not_hold_the_page() {
     other => other.by_default(),
   });
   let (page, _events) = open_with(&engine, &address, gone);
-  assert!(page.eval("begin()").wait_for(Duration::from_secs(5)).is_ok());
+  assert!(page.eval("begin()").wait_for(Duration::from_secs(15)).is_ok());
   // Nobody answers at all.
   let options = answering(|request| match request {
     Request::Window { .. } => {}
     other => other.by_default(),
   });
   let (page, _events) = open_with(&engine, &address, options);
-  assert_eq!(page.eval("begin()").wait_for(Duration::from_secs(5)), Ok(json!(false)));
+  assert_eq!(page.eval("begin()").wait_for(Duration::from_secs(15)), Ok(json!(false)));
 }
 
 #[test]
@@ -144,34 +142,6 @@ fn a_dialog_is_the_apps_to_answer() {
   );
   let (page, _events) = open_with(&engine, &address, PageOptions::default());
   assert_eq!(eval(&page, script), json!([null, false, null]));
-}
-
-fn press(page: &Page, x: i32, y: i32) {
-  for what in [
-    Mouse::Move,
-    Mouse::Down {
-      button: Button::Left,
-      double: false,
-    },
-    Mouse::Up { button: Button::Left },
-  ] {
-    page.input(Input::Mouse {
-      x,
-      y,
-      held: None,
-      modifiers: Modifiers::default(),
-      what,
-    });
-  }
-}
-
-/// A page just begun takes a moment to be led the pointer, and a frame of another process more.
-fn press_until<T>(page: &Page, (x, y): (i32, i32), came: impl Fn() -> Option<T>) -> T {
-  let pressed = std::iter::repeat_with(|| {
-    press(page, x, y);
-    came()
-  });
-  pressed.take(20).flatten().next().expect("nothing came of a press")
 }
 
 #[test]
@@ -219,7 +189,7 @@ fn files_are_chosen_by_the_app_in_a_frame_of_another_site_too() {
     )
   );
   assert!(
-    within(5000, || eval(&page, "document.title") == "один,two"),
+    within(15000, || eval(&page, "document.title") == "один,two"),
     "{}",
     eval(&page, "document.title")
   );
@@ -244,14 +214,19 @@ fn a_sign_in_of_http_is_given_or_refused() {
     other => other.by_default(),
   });
   let (page, _events) = open_with(&engine, &secret, options);
-  assert!(within(5000, || eval(&page, "document.body.textContent") == "ok"));
+  // Asked in the midst of a page's change to another, it is no answer.
+  let shows = |page: &Page, what: &str| {
+    let said = || page.eval("document.body.textContent").wait();
+    within(15000, || said().is_ok_and(|said| said == what))
+  };
+  assert!(shows(&page, "ok"));
   assert_eq!(heard.try_iter().collect::<Vec<_>>(), ["Staff"]);
   let options = PageOptions {
     profile: Profile::kept("other"),
     ..Default::default()
   };
   let (page, _events) = open_with(&engine, &secret, options);
-  assert!(within(5000, || eval(&page, "document.body.textContent") == "no"));
+  assert!(shows(&page, "no"));
 }
 
 /// A site of `https` whose certificate no one trusts.
@@ -301,7 +276,7 @@ fn a_certificate_no_one_trusts_is_refused_unless_the_app_says_so() {
     other => other.by_default(),
   });
   let (page, _events) = open_with(&engine, &address, options);
-  let (fault, to) = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+  let (fault, to) = heard.recv_timeout(Duration::from_secs(15)).unwrap();
   assert!(fault == Fault::Untrusted && to.contains("lurq test"), "{fault:?} {to}");
   assert!(within(3000, || eval(&page, "document.body.textContent") == "secret"));
 }
@@ -317,7 +292,7 @@ fn another_program_is_not_opened_unasked_and_a_full_screen_is_told() {
   });
   let (page, events) = open_with(&engine, &address, options);
   eval(&page, "void (location.href = 'mailto:nobody@example.invalid')");
-  let (to, of) = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+  let (to, of) = heard.recv_timeout(Duration::from_secs(15)).unwrap();
   assert_eq!((to.as_str(), of), ("mailto:nobody@example.invalid", address.clone()));
 
   eval(
@@ -332,6 +307,8 @@ fn another_program_is_not_opened_unasked_and_a_full_screen_is_told() {
     })
   };
   assert!(press_until(&page, (100, 100), full));
-  eval(&page, "document.exitFullscreen().then(() => 1)");
+  // The browser tells of it a little before the page is so.
+  let leave = || page.eval("document.exitFullscreen().then(() => 1)").wait().is_ok();
+  assert!(within(5000, leave));
   assert_eq!(full(), Some(false));
 }

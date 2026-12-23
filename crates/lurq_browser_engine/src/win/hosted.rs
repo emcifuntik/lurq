@@ -1,5 +1,6 @@
 use std::{
-  cell::Cell,
+  cell::{Cell, RefCell},
+  collections::{BTreeMap, VecDeque},
   rc::Rc,
   sync::{Arc, Mutex},
   time::Duration,
@@ -16,10 +17,7 @@ use windows::{
   Graphics::Capture::GraphicsCaptureItem,
   System::{DispatcherQueue, DispatcherQueueHandler},
   UI::Composition::{ContainerVisual, Visual},
-  Win32::{
-    Foundation::{POINT, RECT},
-    System::Com::CoTaskMemFree,
-  },
+  Win32::{Foundation::RECT, System::Com::CoTaskMemFree},
   core::{HSTRING, Interface, PWSTR, Result},
 };
 use windows_numerics::Vector2;
@@ -27,25 +25,38 @@ use windows_numerics::Vector2;
 use super::{
   AtLast, HOST, Host,
   capture::{self, Bell},
-  journal,
+  journal, kept,
   page::State,
   profile::{anchor, close_later, controller},
-  requests, sessions, wants,
+  requests,
+  seat::Seat,
+  sessions, wants,
 };
-use crate::{
-  CdpResult, Error, FrameSink, Journal, PageEvent, PageOptions, Profile, What,
-  input::{Button, Input, Modifiers, Mouse},
-};
+use crate::{CdpResult, Error, FrameSink, Journal, PageEvent, PageOptions, Profile, What, input::Input};
 
 pub(super) type OnEvent = Arc<dyn Fn(PageEvent) + Send + Sync>;
 
 pub(super) struct Hosted {
   pub(super) controller: ICoreWebView2Controller,
-  composition: ICoreWebView2CompositionController,
+  pub(super) composition: ICoreWebView2CompositionController,
   pub(super) view: ICoreWebView2,
   root: ContainerVisual,
   pub(super) profile: Profile,
   closing: Cell<bool>,
+  pub(super) id: u64,
+  sink: Arc<dyn FrameSink>,
+  seat: Seat,
+  pub(super) scale: Cell<f64>,
+  /// What a drag begun in the page carries, and whether the page was told it came in.
+  pub(super) dragging: Cell<Option<Value>>,
+  pub(super) drags: Cell<bool>,
+  /// Of a drag, not yet told to the page; and whether the page is being told.
+  pub(super) untold: RefCell<VecDeque<Value>>,
+  pub(super) telling: Cell<bool>,
+  /// The fingers on the page: each event of the protocol names them all.
+  pub(super) fingers: RefCell<BTreeMap<u32, Value>>,
+  /// What is dragged over the page from outside.
+  pub(super) brought: RefCell<Value>,
 }
 
 pub(super) struct Making {
@@ -83,7 +94,9 @@ impl Making {
     let shown = compositor.CreateContainerVisual()?;
     shown.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
     root.Children()?.InsertAtTop(&shown)?;
+    let seat = Seat::new()?;
     let view = unsafe {
+      controller.SetParentWindow(seat.window)?;
       let third: ICoreWebView2Controller3 = controller.cast()?;
       third.SetShouldDetectMonitorScaleChanges(false)?;
       third.SetBoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS)?;
@@ -91,8 +104,6 @@ impl Making {
       controller.SetIsVisible(true)?;
       let view = controller.CoreWebView2()?;
       let settings = view.Settings()?;
-      // Drawn in a window of the system's, away from the page.
-      settings.SetAreDefaultContextMenusEnabled(false)?;
       settings.SetIsStatusBarEnabled(false)?;
       settings.SetIsScriptEnabled(self.options.runs_scripts)?;
       if let Some(agent) = &self.options.user_agent {
@@ -120,11 +131,28 @@ impl Making {
       root,
       profile: self.options.profile.clone(),
       closing: Cell::new(false),
+      id: self.id,
+      sink: Arc::clone(&self.sink),
+      seat,
+      scale: Cell::new(1.0),
+      dragging: Cell::new(None),
+      drags: Cell::new(false),
+      untold: RefCell::default(),
+      telling: Cell::new(false),
+      fingers: RefCell::default(),
+      brought: RefCell::default(),
     });
+    hosted.takes_drags()?;
     hosted.lay((1280, 720), 1.0)?;
     hosted.tell(&self.on_event, &self.journal)?;
-    requests::ask(&hosted.view, &hosted.profile, &self.options.on_request, &self.on_event)?;
-    let wants = wants::ask(&hosted.view, &self.options.on_request)?;
+    requests::ask(
+      hosted.id,
+      &hosted.view,
+      &hosted.profile,
+      &self.options.on_request,
+      &self.on_event,
+    )?;
+    let wants = wants::ask(hosted.id, &hosted.view, &self.options.on_request)?;
     // The hidden window never has the focus, so the page is told that it does.
     hosted.cdp(
       "Emulation.setFocusEmulationEnabled",
@@ -196,11 +224,12 @@ impl Making {
 pub(super) fn close(id: u64) {
   let Some(page) = Host::page(id) else { return };
   page.closing.set(true);
+  kept::let_go(|of| of == id);
   // Until then it is among the pages, so that it is closed too where the browser ends first.
   anchor(&page.profile.clone(), move || {
     let page = HOST.with_borrow_mut(|host| host.as_mut()?.pages.remove(&id));
     if let Some(page) = page {
-      close_later(page.controller.clone());
+      close_later(page.controller.clone(), page);
     }
   });
 }
@@ -241,6 +270,7 @@ impl Hosted {
   }
 
   pub(super) fn lay(&self, (width, height): (u32, u32), scale: f64) -> Result<()> {
+    self.scale.set(scale);
     self.root.SetSize(Vector2 {
       X: width as f32,
       Y: height as f32,
@@ -361,7 +391,25 @@ impl Hosted {
     cdp(&self.view, method, params, answered);
   }
 
+  /// The browser closes its lists where its window is taken elsewhere: a pixel aside, until the next input. Brought
+  /// back at once, it would not be seen to have moved.
+  pub(super) fn dismiss(&self) {
+    let at = self.seat.at();
+    self.seat.go((at.0 ^ 1, at.1));
+    let _ = unsafe { self.controller.NotifyParentWindowPositionChanged() };
+  }
+
+  /// Before what may open a window of the system's.
+  fn settle(&self) {
+    if let Some(place) = self.sink.place()
+      && self.seat.go(place)
+    {
+      let _ = unsafe { self.controller.NotifyParentWindowPositionChanged() };
+    }
+  }
+
   pub(super) fn input(&self, input: Input) {
+    self.settle();
     match input {
       Input::Key(key) => self.cdp("Input.dispatchKeyEvent", &key.cdp(), |_| {}),
       Input::Text(text) => self.cdp("Input.insertText", &json!({ "text": text }), |_| {}),
@@ -376,59 +424,16 @@ impl Hosted {
         held,
         modifiers,
         what,
-      } => self.mouse(POINT { x, y }, held, modifiers, what),
-    }
-  }
-
-  fn mouse(&self, at: POINT, held: Option<Button>, modifiers: Modifiers, what: Mouse) {
-    let mut keys = COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE;
-    if modifiers.shift {
-      keys |= COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_SHIFT;
-    }
-    if modifiers.ctrl {
-      keys |= COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_CONTROL;
-    }
-    keys |= match held {
-      Some(Button::Left) => COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_LEFT_BUTTON,
-      Some(Button::Right) => COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_RIGHT_BUTTON,
-      Some(Button::Middle) => COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_MIDDLE_BUTTON,
-      None => COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE,
-    };
-    let send = |kind, data: i32, at| unsafe {
-      let _ = self.composition.SendMouseInput(kind, keys, data as u32, at);
-    };
-    match what {
-      Mouse::Move => send(COREWEBVIEW2_MOUSE_EVENT_KIND_MOVE, 0, at),
-      Mouse::Leave => send(COREWEBVIEW2_MOUSE_EVENT_KIND_LEAVE, 0, POINT::default()),
-      Mouse::Down { button, double } => send(
-        match (button, double) {
-          (Button::Left, false) => COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOWN,
-          (Button::Left, true) => COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_DOUBLE_CLICK,
-          (Button::Right, false) => COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOWN,
-          (Button::Right, true) => COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_DOUBLE_CLICK,
-          (Button::Middle, false) => COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_DOWN,
-          (Button::Middle, true) => COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_DOUBLE_CLICK,
-        },
-        0,
-        at,
-      ),
-      Mouse::Up { button } => send(
-        match button {
-          Button::Left => COREWEBVIEW2_MOUSE_EVENT_KIND_LEFT_BUTTON_UP,
-          Button::Right => COREWEBVIEW2_MOUSE_EVENT_KIND_RIGHT_BUTTON_UP,
-          Button::Middle => COREWEBVIEW2_MOUSE_EVENT_KIND_MIDDLE_BUTTON_UP,
-        },
-        0,
-        at,
-      ),
-      Mouse::Wheel { x, y } => {
-        if y != 0 {
-          send(COREWEBVIEW2_MOUSE_EVENT_KIND_WHEEL, y, at);
-        }
-        if x != 0 {
-          send(COREWEBVIEW2_MOUSE_EVENT_KIND_HORIZONTAL_WHEEL, x, at);
-        }
-      }
+      } => self.mouse((x, y), held, modifiers, what),
+      Input::Touch {
+        x,
+        y,
+        id,
+        pen,
+        pressure,
+        what,
+      } => self.touch((x, y), id, pen, pressure, what),
+      Input::Drag { x, y, what } => self.dragged((x, y), what),
     }
   }
 }

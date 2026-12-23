@@ -1,4 +1,7 @@
-use std::cell::{Cell, RefCell};
+use std::{
+  any::Any,
+  cell::{Cell, RefCell},
+};
 
 use webview2_com::{CreateCoreWebView2CompositionControllerCompletedHandler, Microsoft::Web::WebView2::Win32::*};
 use windows::{
@@ -48,7 +51,7 @@ pub(super) fn controller(
     // The browser was ended meanwhile, and would live on with this page.
     if ENDING.get() {
       if let Some(late) = result.ok().and_then(|late| late.cast().ok()) {
-        close_later(late);
+        close_later(late, ());
       }
       quit_when_none_is_made();
       return;
@@ -100,7 +103,7 @@ pub(super) fn anchor(profile: &Profile, then: impl FnOnce() + 'static) {
         None => Some(controller),
       });
       if let Some(spare) = spare {
-        close_later(spare);
+        close_later(spare, ());
       }
     }
     then();
@@ -110,15 +113,16 @@ pub(super) fn anchor(profile: &Profile, then: impl FnOnce() + 'static) {
 thread_local! {
   static MAKING: Cell<usize> = const { Cell::new(0) };
   static ENDING: Cell<bool> = const { Cell::new(false) };
-  static CLOSING: RefCell<Vec<ICoreWebView2Controller>> = const { RefCell::new(Vec::new()) };
+  static CLOSING: RefCell<Vec<(ICoreWebView2Controller, Box<dyn Any>)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// A controller closed in a call of its own handlers takes the program down.
-pub(super) fn close_later(controller: ICoreWebView2Controller) {
-  CLOSING.with_borrow_mut(|closing| closing.push(controller));
+/// A controller closed in a call of its own handlers takes the program down. `with` is let go of after it.
+pub(super) fn close_later(controller: ICoreWebView2Controller, with: impl Any) {
+  CLOSING.with_borrow_mut(|closing| closing.push((controller, Box::new(with))));
   let close = DispatcherQueueHandler::new(|| {
-    for controller in CLOSING.take() {
+    for (controller, with) in CLOSING.take() {
       let _ = unsafe { controller.Close() };
+      drop(with);
     }
     Ok(())
   });

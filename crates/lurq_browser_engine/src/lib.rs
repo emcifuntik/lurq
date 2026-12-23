@@ -15,10 +15,10 @@ mod win;
 
 pub use data::{Area, Cookie, Data, Items, Profile, ProfileData, SameSite, Snapshot};
 pub use error::Error;
-pub use input::{Button, Input, Key, Modifiers, Mouse};
+pub use input::{Button, Dragged, Finger, Input, Key, Modifiers, Mouse};
 pub use journal::{At, End, Entries, Entry, Journal, JournalOptions, Level, Listening, What};
 pub use pending::Pending;
-pub use request::{Dialog, Fault, Opens, Permission, Reply, Request, SignIn};
+pub use request::{Dialog, Fault, MenuFor, MenuItem, MenuKind, Opens, Permission, Reply, Request, SignIn};
 pub use rules::{Lasts, Otherwise, Question, Right, Rule, Rules, Sites};
 use serde_json::Value;
 pub use site::Site;
@@ -31,6 +31,10 @@ pub trait FrameSink: Send + Sync + 'static {
   /// The card that draws the frames, by its LUID.
   fn adapter(&self) -> Option<(u32, i32)>;
   fn show(&self, frame: Frame);
+  /// Where on the screen the page's top left corner is, in physical pixels: a `<select>`'s list opens by it.
+  fn place(&self) -> Option<(i32, i32)> {
+    None
+  }
 }
 
 pub struct Frame {
@@ -56,6 +60,7 @@ pub type OnRequest = Arc<dyn Fn(Request) + Send + Sync>;
 #[derive(Clone)]
 pub struct PageOptions {
   pub profile: Profile,
+  /// One that holds the page it is of keeps the page open for good.
   pub on_request: OnRequest,
   /// Run in each document before its own.
   pub start_scripts: Vec<String>,

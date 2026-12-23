@@ -234,9 +234,11 @@ struct Folder(std::path::PathBuf);
 
 impl Drop for Folder {
   fn drop(&mut self) {
-    // The browser holds the folder a little after it is closed.
-    for _ in 0..50 {
-      if std::fs::remove_dir_all(&self.0).is_ok() {
+    // The browser holds the folder a little after it is closed. One that never lets go of it has not ended.
+    let from = Instant::now();
+    while self.0.exists() && std::fs::remove_dir_all(&self.0).is_err() {
+      if from.elapsed() > Duration::from_secs(15) {
+        assert!(std::thread::panicking(), "the browser lives on in {:?}", self.0);
         return;
       }
       std::thread::sleep(Duration::from_millis(100));

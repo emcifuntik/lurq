@@ -14,8 +14,10 @@ use windows::{
 
 use crate::{Reply, pending::ON_THE_BROWSERS_THREAD};
 
+type OfPage = (u64, Box<dyn Any>);
+
 thread_local! {
-  static KEPT: RefCell<HashMap<u64, Box<dyn Any>>> = RefCell::default();
+  static KEPT: RefCell<HashMap<u64, OfPage>> = RefCell::default();
   static NEXT: Cell<u64> = const { Cell::new(0) };
 }
 
@@ -27,10 +29,10 @@ pub(super) struct Kept<T: 'static> {
 }
 
 impl<T: 'static> Kept<T> {
-  pub(super) fn new(value: T) -> Result<Self> {
+  pub(super) fn new(page: u64, value: T) -> Result<Self> {
     let queue = DispatcherQueue::GetForCurrentThread()?;
     let id = NEXT.replace(NEXT.get() + 1);
-    KEPT.with_borrow_mut(|kept| kept.insert(id, Box::new(value)));
+    KEPT.with_borrow_mut(|kept| kept.insert(id, (page, Box::new(value))));
     Ok(Self {
       id: Some(id),
       queue,
@@ -40,7 +42,7 @@ impl<T: 'static> Kept<T> {
 
   /// `None` on any other thread.
   pub(super) fn take(mut self) -> Option<T> {
-    let value = KEPT.with_borrow_mut(|kept| kept.remove(&self.id.take()?))?;
+    let (_, value) = KEPT.with_borrow_mut(|kept| kept.remove(&self.id.take()?))?;
     value.downcast().ok().map(|value| *value)
   }
 }
@@ -59,6 +61,12 @@ impl<T: 'static> Drop for Kept<T> {
   }
 }
 
+/// Refuses what the pages closed still ask: a page closed with its menu unanswered ends the whole process.
+pub(super) fn let_go(closes: impl Fn(u64) -> bool) {
+  let left: Vec<_> = KEPT.with_borrow_mut(|kept| kept.extract_if(|_, (page, _)| closes(*page)).collect());
+  drop(left);
+}
+
 /// WebView2 waits, and often the page's scripts with it, until this is dropped.
 pub(super) struct Later(pub(super) ICoreWebView2Deferral);
 
@@ -69,10 +77,10 @@ impl Drop for Later {
 }
 
 /// A reply that may come from any thread, for `answered`, which stays on this one.
-pub(super) fn reply<T: Send + 'static>(answered: impl FnOnce(Option<T>) + 'static) -> Result<Reply<T>> {
+pub(super) fn reply<T: Send + 'static>(page: u64, answered: impl FnOnce(Option<T>) + 'static) -> Result<Reply<T>> {
   let queue = DispatcherQueue::GetForCurrentThread()?;
   let answered: Box<dyn FnOnce(Option<T>)> = Box::new(answered);
-  let kept = Kept::new(answered)?;
+  let kept = Kept::new(page, answered)?;
   Ok(Reply::new(move |answer| {
     let answer = Mutex::new(Some((kept, answer)));
     let _ = queue.TryEnqueue(&DispatcherQueueHandler::new(move || {
