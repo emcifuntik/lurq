@@ -56,6 +56,12 @@ what the runtime does that makes them so, and a checklist for a component writte
 such code, and go through its checklist before calling the work done. An app on lurq can copy the skill's folder into
 its own `.claude/skills/`.
 
+## The browser's crates have rules of their own
+
+`crates/lurq_browser` and `crates/lurq_browser_engine` show pages of the browser the system has. Read
+`design/browser.md` before working on them: no frame is copied, nothing an app may want otherwise is fixed in the code,
+a file is 600 lines at most, and comments say only what the code cannot.
+
 ## Decisions are written down
 
 What Ivan decides about lurq is written in `design/decisions.md` (and what is about phones and tablets in `design/mobile-decisions.md`) the day it is decided, before the work on it

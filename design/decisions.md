@@ -9,7 +9,136 @@ them says so. Decisions about phones and tablets are in [mobile-decisions.md](mo
 Each entry: **the question**, **the decision**, **why**, and its **state** (decided, in work on a branch, built,
 dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-24
+
+### What a page asks for: everything is the app's, and a window is a page
+
+- **Question.** The third stage of [browser.md](browser.md): where does a window a page opens go, and what of dialogs, files,
+  a sign-in of HTTP, a bad certificate, an address of another app?
+- **Decision (Ivan: "Так, далі", to the stages; Claude chose the forms).**
+  - Each is a `Request`. Nothing opens by itself, but that with no handler a page's window opens in the page, and an
+    `alert` is passed over.
+  - A window is answered with a page (`Opens::In`), made empty for it, of the same profile. The two know of each other,
+    as a sign-in in a window needs; where the page is shown is the app's. That its script closed it is a signal
+    (`close_wanted`), for a window is let go of by whoever shows it.
+  - A bad certificate is asked of the app and never of `Rules`: it is not to be allowed "always" by a press.
+- **In lurq.** `WindowOpener` wakes the loop where another thread asks for a window: a page asks on the browser's.
+- **State.** Built on `feat/browser`, each held by a test on WebView2.
+
 ## 2026-12-23
+
+### The browser is to be a library ready for production, with an architecture before more parts
+
+- **Question.** What comes next for the browser: a part at a time (windows for a sign-in, a journal for an agent), or the
+  whole?
+- **Decision (Ivan, 2026-12-23: "нам треба зробити продакшн реді лібу з пермішнами, доступом до кукі, локалстораджа, з
+  доступом до логів консолі і тд, потрібна правилньа архітектура").** The whole, with its architecture first.
+- **Design (Claude, 2026-12-23).** [browser.md](browser.md): what it is made of, answers and threads, what is safe by
+  default, the platform's border, and eight stages to a release. In short: data is the profile's and is read with no page
+  open; what happens in a page is kept by number, not only told; a right of a site is one rule, whether a page or an
+  agent wants it, and lasts for once, for the run or always; every later answer is one type.
+- **State.** The first two stages are built on `feat/browser`.
+
+### The browser is two crates of this repository, as `lurq_js` is
+
+- **Question.** Pages of the browser the system has, shown in an app built on lurq: a library of its own, or lurq's? It
+  was begun apart while it was to bring a Chromium of its own.
+- **Decision (Ivan, 2026-12-23: first "Окремо", then "давай в лурку тоді як джс рантайм").** In this repository:
+  `crates/lurq_browser_engine`, the browser with no lurq in it, and `crates/lurq_browser`, its pages in lurq. As
+  `lurq_js`, they are outside the workspace's default members and have lurq's version.
+- **Why.** It brings no browser now, so nothing holds it to a pace of its own; and what it wants of lurq (an input
+  method's text for an element that is no text input) is made in one change with it.
+- **State.** In work on `feat/browser`. `publish = false`: whether and when the crates are published is not decided, and
+  `publish-crates.yml` does not name them. Rules, layout and what is missing: [browser.md](browser.md).
+
+### How `lurq_browser` is built up
+
+- **Question.** What are its parts, and in what order are they made?
+- **Decision (proposed by Claude on 2026-12-23; Ivan's remarks on profiles and options are taken in, and he chose where it
+  lives).**
+  1. **A page lives by itself; a window only shows it.** It may be shown in a layout, be moved to a window of its own,
+     or have no window at all, for an agent or a test.
+  2. **Three layers**: the platform (WebView2 on Windows, behind `cfg`), the engine with no lurq in it, and a thin layer
+     for lurq: signals, the component, the MCP tools.
+  3. **An agent acts by the same means as a person**, on the page the person sees.
+- **Order.** The window's place for what the system draws itself (a `<select>`'s list) and windows a page opens; what a
+  page asks that is not asked yet (dialogs, files); a page's journal (console, network, what the agent did) and tools
+  for many pages; an input method and accessibility; macOS.
+- **State.** The layers, the options, the requests and the agent's tools are built for one page; the rest is not begun.
+
+### The browser is a library: the app decides, in its options
+
+- **Question.** The three kinds of profile below were a choice of the library's. Whose are such choices: which
+  profiles there are, what a site may do, what an agent may use?
+- **Decision (Ivan, 2026-12-23: "ми робимо лібу яку можна буде підключити до додатків, так шо це все має бути
+  налаштовуєме").** The app's. The library gives the means and a default for each.
+- **Design (Claude, 2026-12-23).**
+  - **A profile is a name, kept or temporary** (`Profile::kept("work")`, `Profile::temporary("guest")`), as many as the
+    app wants. The three of the entry below are what an app makes of these.
+  - **`PageOptions`**: the profile, scripts run at the start, whether the page runs its own, the user agent, the zoom,
+    the sound, the background, the frame rate.
+  - **What a page wants is a `Request`**, which the app answers from any thread, at once or later: to navigate, a
+    window, a permission, a download (answered with the file). Unanswered it is refused. With no handler a page
+    navigates freely, its windows open in itself, and permissions and downloads are refused.
+  - **`AgentOptions`**: which tools the agent has, their prefix, and a call before each use that allows it or not:
+    "once", "for the session" and "always" of Claude Code are the app's to remember.
+- **State.** Built in the prototype (2026-12-23), each held by a test.
+
+### The browser's profiles are as those of Claude Code's built-in browser
+
+- **Question.** Where do a page's cookies and storage live, for how long, and who shares them?
+- **Decision (Ivan, 2026-12-23: "профілі треба як в вбудовануму браузері клод кода").** As its documentation has it: the
+  browser has data of its own, apart from the person's Edge or Chrome, and what is kept of it is one of three:
+  1. **Temporary**, the default: shared by the app's pages while it runs, and gone when it ends.
+  2. **Shared**: kept between runs, one for the whole app.
+  3. **Of a session**: kept between runs, each session's apart from the others'.
+  And its data can be cleared.
+- **Design (Claude, 2026-12-23).** They are profiles of one WebView2 folder, so one browser process serves all of
+  them; a temporary one is WebView2's private mode, whose data is not written. Which of them a page is in is told when
+  it is opened. An agent that may act on a page is not thereby given its cookies: the whole DevTools protocol reads
+  those hidden from scripts too, so it is a right of its own.
+  - Not begun: importing cookies from the person's browser, and the approvals of sites (once, for the session, always,
+    never), which Claude Code has too.
+- **State.** Generalized the same day by the entry above: they are an app's choice of profiles, not three of the
+  library's. Built in the prototype: the keeping and the clearing, held by tests on
+  WebView2 159: a sign-in of the shared and of a session's profile outlives the browser and is seen in no other, a
+  temporary one leaves its storage in no file of the folder. An agent's scripts and DevTools protocol are of a scope
+  of their own (`agent::FULL`).
+
+### A browser in an app built on lurq, on the Chromium the machine has
+
+- **Question.** An app built on lurq should be able to show web pages, embedded in its layout or in a window of their
+  own, with full control of them for agents that develop with it. What draws the pages, and where does the code live?
+- **Decision (Ivan, 2026-12-23).**
+  1. It is begun as a prototype apart from lurq. (Replaced the same day: the crates are in this repository, see the first
+     entry of the day about the browser.)
+  2. No Chromium is shipped or downloaded ("я не хочу тягнути цеф, ми ж можемо використовувати едж або інший хроміум
+     бейзд браузер"): the pages are drawn by a Chromium the machine already has.
+  3. It is designed anew.
+- **Design (Claude, 2026-12-23; the prototype is to prove it).** On Windows the engine is WebView2, Edge's, which
+  Windows 11 has and Edge's updater keeps new. It draws into a visual of the system's compositor, the visual is
+  captured as Direct3D 11 textures (`Windows.Graphics.Capture`), and lurq draws from those textures themselves
+  (`images::CardFrames`), each held by its frame's lease until it is drawn: no copy, not even on the card. A first form
+  copied each into a texture of `SharedFrames`; Ivan had the copy taken out the same day ("Так, прибирай"). Agents drive the page by the DevTools protocol through
+  WebView2's own calls, with no port open. Its processes are its own already, so a page that crashes does not take the
+  app with it, and no helper process is needed.
+  - Not taken: CEF (130 to 180 MB of archive for each app to ship and keep new, and its sandbox on Windows asks the
+    app to be a DLL under its `bootstrap.exe`); a browser driven only over the DevTools protocol from outside, whose
+    screencast sends compressed pictures through memory, against the rule for video frames.
+  - Open: macOS, which has no WebView2: an installed Chrome or Edge gives its frames there only by the screencast, or
+    by a capture of its window.
+- **State.** Built on Windows, with lurq 0.85.2 from crates.io and no change to lurq. Measured on an RTX 5080, a debug build, with no window and a
+  game taking most of the card (2026-12-23): a page whose every pixel changes is shown at every frame the system's
+  compositor draws, at 640 by 480, 1080p and 4K alike. The machine has displays of 120 and of 160 Hz, and the
+  compositor went at the pace of one or of the other: 113 to 120 frames a second in some runs, 155 to 158 in others,
+  with the copy and without it, with two buffers and with four. So taking the copy out was not seen to make it faster.
+  A press is seen in the page's pixels in 11 to 17 ms (median of 40). 326 frames
+  of 4K were each of one color and did not change while held; the same test fails where the lease is let go of. In a
+  window of lurq's beside the game the page gave 132 to 138 frames a second, drawn where they were
+  (`CardFramesWay::Card`). In a window of lurq's a page takes the
+  mouse, the keys, a drag and the wheel, follows the window's size, and an agent reads, clicks and types in it through
+  lurq's MCP server. Open: a `<select>`'s list opens at the wrong place of the screen, an input method does not reach a
+  page (`Tree::ime` is for lurq's text inputs), and macOS.
 
 ### A Mac checks that lurq builds on macOS and iOS
 

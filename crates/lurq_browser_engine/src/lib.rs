@@ -1,0 +1,126 @@
+//! Pages of the installed Chromium (WebView2 on Windows), drawn into textures shared by handle.
+#![cfg(windows)]
+
+use std::{os::windows::io::OwnedHandle, sync::Arc};
+
+mod data;
+mod error;
+mod input;
+mod journal;
+mod pending;
+mod request;
+mod rules;
+mod site;
+mod win;
+
+pub use data::{Area, Cookie, Data, Items, Profile, ProfileData, SameSite, Snapshot};
+pub use error::Error;
+pub use input::{Button, Input, Key, Modifiers, Mouse};
+pub use journal::{At, End, Entries, Entry, Journal, JournalOptions, Level, Listening, What};
+pub use pending::Pending;
+pub use request::{Dialog, Fault, Opens, Permission, Reply, Request, SignIn};
+pub use rules::{Lasts, Otherwise, Question, Right, Rule, Rules, Sites};
+use serde_json::Value;
+pub use site::Site;
+pub use win::{Engine, Lease, Page};
+
+pub trait FrameSink: Send + Sync + 'static {
+  fn size(&self) -> Option<(u32, u32)>;
+  /// Physical pixels per CSS pixel.
+  fn scale(&self) -> f64;
+  /// The card that draws the frames, by its LUID.
+  fn adapter(&self) -> Option<(u32, i32)>;
+  fn show(&self, frame: Frame);
+}
+
+pub struct Frame {
+  pub size: (u32, u32),
+  /// Every texture frames come in now, given when there is one more: the numbers of those before do not change.
+  pub textures: Option<Textures>,
+  /// The number of the frame's texture.
+  pub texture: usize,
+  /// The frame is written once the fence reaches the value.
+  pub ready: u64,
+  pub lease: Lease,
+}
+
+/// `B8G8R8A8_UNORM` textures of Direct3D 11 and their fence, shared by NT handles.
+pub struct Textures {
+  pub textures: Vec<OwnedHandle>,
+  pub fence: OwnedHandle,
+}
+
+/// Runs on the browser's thread and must not block: a request is answered later from another.
+pub type OnRequest = Arc<dyn Fn(Request) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct PageOptions {
+  pub profile: Profile,
+  pub on_request: OnRequest,
+  /// Run in each document before its own.
+  pub start_scripts: Vec<String>,
+  pub runs_scripts: bool,
+  pub user_agent: Option<String>,
+  pub zoom: f64,
+  pub muted: bool,
+  /// Red, green and blue under a page that has no color of its own.
+  pub background: [u8; 3],
+  /// At most as many frames a second; before Windows 11 24H2 it does nothing.
+  pub frame_rate: Option<f64>,
+  pub journal: JournalOptions,
+}
+
+impl Default for PageOptions {
+  fn default() -> Self {
+    Self {
+      profile: Profile::default(),
+      on_request: Arc::new(Request::by_default),
+      start_scripts: Vec::new(),
+      runs_scripts: true,
+      user_agent: None,
+      zoom: 1.0,
+      muted: false,
+      background: [255; 3],
+      frame_rate: None,
+      journal: JournalOptions::default(),
+    }
+  }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct EngineOptions {
+  /// Every profile is in it, and none of the person's own browser.
+  pub folder: std::path::PathBuf,
+  /// `--remote-debugging-port` lets any program on the machine drive the browser.
+  pub switches: String,
+  /// Of the browser's own words and of `Accept-Language`, as `uk` or `en-US`; the system's where it is empty.
+  pub language: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum PageEvent {
+  Ready,
+  Address(String),
+  Title(String),
+  Loading(bool),
+  History {
+    back: bool,
+    forward: bool,
+  },
+  /// An `IDC_*` number.
+  Cursor(u32),
+  /// A script closed its window, as a sign-in does once it is done. The page stays until it is let go of.
+  CloseWanted,
+  FullScreen(bool),
+  Crashed,
+  Failed(String),
+}
+
+pub(crate) type CdpResult = Result<Value, Error>;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameStats {
+  pub captured: u64,
+  pub shown: u64,
+}
