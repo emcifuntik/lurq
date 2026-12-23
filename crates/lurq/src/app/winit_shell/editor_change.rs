@@ -1,25 +1,30 @@
 //! What changed between two texts of an input, and places in a text as Java counts them.
 //!
-//! Android's editor tells the whole text after each change; see `android_text`.
+//! Android's editor tells the whole text after each change; see `editor_sync`.
 
 use std::ops::Range;
 
-/// The part of `before` that is not in `after`, and what `after` has in its place.
-pub(super) fn change<'a>(before: &str, after: &'a str) -> (Range<usize>, &'a str) {
-  let start: usize = before
-    .chars()
-    .zip(after.chars())
-    .take_while(|(one, other)| one == other)
-    .map(|(one, _)| one.len_utf8())
-    .sum();
-  let end: usize = before[start..]
-    .chars()
-    .rev()
-    .zip(after[start..].chars().rev())
-    .take_while(|(one, other)| one == other)
-    .map(|(one, _)| one.len_utf8())
-    .sum();
+/// The part of `before` that is not in `after`, and what `after` has in its place. `caret` is where the caret is in
+/// `after`: among equal letters it says which one was typed or deleted.
+pub(super) fn change<'a>(before: &str, after: &'a str, caret: usize) -> (Range<usize>, &'a str) {
+  // What follows the caret was there before, but for a correction the caret is not at the end of.
+  let end = after
+    .get(caret..)
+    .filter(|rest| before.ends_with(rest))
+    .map_or(0, str::len);
+  let (one, other) = (&before[..before.len() - end], &after[..after.len() - end]);
+  let start = shared(one.chars(), other.chars());
+  let end = end + shared(one[start..].chars().rev(), other[start..].chars().rev());
   (start..before.len() - end, &after[start..after.len() - end])
+}
+
+/// The bytes of the letters both begin with.
+fn shared(one: impl Iterator<Item = char>, other: impl Iterator<Item = char>) -> usize {
+  one
+    .zip(other)
+    .take_while(|(one, other)| one == other)
+    .map(|(one, _)| one.len_utf8())
+    .sum()
 }
 
 /// How many UTF-16 units come before `byte`.
@@ -49,17 +54,20 @@ mod tests {
 
   #[test]
   fn a_change_is_the_part_that_differs() {
-    for (before, after, range, text) in [
-      ("", "п", 0..0, "п"),
-      ("превет мир", "привет мир", 4..6, "и"),
-      ("aaa", "aaaa", 3..3, "a"),
-      ("aaaa", "aaa", 3..4, ""),
-      ("a👍b", "a👎b", 1..5, "👎"),
-      ("abab", "ab", 2..4, ""),
-      ("same", "same", 4..4, ""),
+    for (before, after, caret, range, text) in [
+      ("", "п", 2, 0..0, "п"),
+      ("превет мир", "привет мир", 12, 4..6, "и"),
+      ("aaa", "aaaa", 4, 3..3, "a"),
+      ("aaa", "aaaa", 2, 1..1, "a"),
+      ("aaaa", "aaa", 3, 3..4, ""),
+      ("aaaa", "aaa", 1, 1..2, ""),
+      ("a👍b", "a👎b", 5, 1..5, "👎"),
+      ("abab", "ab", 2, 2..4, ""),
+      ("same", "same", 1, 1..1, ""),
+      ("one two", "one, two", 8, 3..3, ","),
     ] {
-      let (found, put) = change(before, after);
-      assert_eq!((found.clone(), put), (range, text), "{before:?} to {after:?}");
+      let (found, put) = change(before, after, caret);
+      assert_eq!((found.clone(), put), (range, text), "{before:?} to {after:?}, {caret}");
       let mut made = before.to_owned();
       made.replace_range(found, put);
       assert_eq!(made, after);

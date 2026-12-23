@@ -41,6 +41,10 @@ mod android_text;
 mod cursor;
 #[cfg(any(target_os = "android", test))]
 mod editor_change;
+#[cfg(any(target_os = "android", test))]
+mod editor_sync;
+#[cfg(test)]
+mod editor_sync_tests;
 mod file_drag;
 mod frame_pacing;
 #[cfg(test)]
