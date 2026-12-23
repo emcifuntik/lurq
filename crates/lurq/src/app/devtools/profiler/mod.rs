@@ -50,8 +50,8 @@ const FRAMES_LEAST_HEIGHT: f32 = 120.0;
 const ANALYSIS_LEAST_HEIGHT: f32 = 220.0;
 /// How wide the board has what the tab says while it has nothing to show.
 const EMPTY_WIDTH: f32 = 440.0;
-// iOS has no file dialog to load a recording with.
-#[cfg_attr(target_os = "ios", allow(dead_code))]
+// iOS and Android have no file dialog to load a recording with.
+#[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
 pub(crate) const LOAD_WHILE_RECORDING: &str = "Load skipped: a recording is running; Stop it, then Load again";
 
 /// The Profiler tab: the recording Start opened on the inspected tree's
@@ -170,7 +170,7 @@ impl ProfilerState {
   /// the capture when the file could not be read. A file picked while a
   /// recording runs (one started while the dialog was open) is not loaded,
   /// and the toolbar says so.
-  #[cfg_attr(target_os = "ios", allow(dead_code))]
+  #[cfg_attr(any(target_os = "ios", target_os = "android"), allow(dead_code))]
   pub(crate) fn load(&mut self, file: Result<ProfileReport, String>) {
     if self.recording.is_some() {
       self.error = Some(LOAD_WHILE_RECORDING.to_owned());

@@ -13,8 +13,8 @@ builds it.
 ## Setting up
 
 1. Install the NDK and add the targets: `rustup target add aarch64-linux-android x86_64-linux-android`.
-2. Depend on lurq with `default-features = false` and the features you need, `winit` and `wgpu` among them:
-   `file_dialog`, a default one, does not build for Android. `winit` turns on its `GameActivity` by itself.
+2. Depend on lurq with the features `winit` and `wgpu`, both default ones. `winit` turns on its `GameActivity` by
+   itself.
 3. Make the app a library (`crate-type = ["cdylib"]`) with an `android_main`:
 
    ```rust
@@ -28,7 +28,10 @@ builds it.
 4. Make a Gradle project whose activity extends `com.google.androidgamesdk.GameActivity`, from
    `androidx.games:games-activity:4.4.0`, and loads the library. The version matters: `android-activity` builds the
    C++ of that one.
-5. Pack `libc++_shared.so` of the NDK beside the library.
+5. Call `WindowCompat.setDecorFitsSystemWindows(getWindow(), false)` in the activity's `onCreate`. From Android 15 on
+   the window is under the system's bars by itself; before it the system keeps the window out of the bars and the
+   keyboard, and `ctx.safe_area()` would count them a second time.
+6. Pack `libc++_shared.so` of the NDK beside the library.
 
 Two things in the manifest, both as the demo has them:
 
@@ -40,7 +43,8 @@ Two things in the manifest, both as the demo has them:
 ## What the shell does
 
 - **The surface.** The system takes it while the app is in the background. The engine lets go of it, nothing is drawn,
-  and the first frame after the return makes it again.
+  and the first frame after the return makes it again. A playing video asks for no frames meanwhile, and
+  `WindowHandle::raw_window_handle` is `None`: the native window is another one after the return.
 - **The safe area.** `ctx.safe_area()` has the system's bars, the camera's cutout and the keyboard, and an input the
   keyboard would cover is scrolled into view.
 - **Fonts.** The system's are loaded from `/system/fonts`; Roboto and the Noto families are the generic ones.
@@ -52,8 +56,12 @@ Two things in the manifest, both as the demo has them:
 - **Back with nothing left to go back to** does nothing; Android would put the app in the background.
 - **The end of the activity.** winit 0.30 ignores it, and the app hangs when the system ends the activity
   ([winit #4303](https://github.com/rust-windowing/winit/issues/4303)).
-- **The clipboard, links, haptics, the file dialog, the settings of the system** (text size, contrast, reduced
-  motion), **sound and video of `lurq::media`**.
+- **More than one window.** An activity has one. Another is closed as it opens, with a warning in the log; DevTools
+  is such a window.
+- **The app's events.** `AppEvent::Background`, `Foreground`, `Active` and `Rotated` are not sent.
+- **`with_orientations`** has no effect: name the orientations in the manifest.
+- **The clipboard, links, haptics, the file dialog, the settings of the system** (its dark look, text size, contrast,
+  reduced motion), **sound and video of `lurq::media`**. `FileDialog::pick` gives nothing.
 - **A screen reader.**
 - **An emulator's Vulkan driver** may end a debug build at the names wgpu gives its objects. `WGPU_DEBUG=0` in the
   environment before the app starts avoids it.

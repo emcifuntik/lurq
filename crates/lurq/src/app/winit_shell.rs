@@ -805,6 +805,11 @@ impl ManagedWindow {
     let Some(window) = &self.window else {
       return false;
     };
+    // winit tells no size of a window whose surface the system has taken.
+    #[cfg(target_os = "android")]
+    if !android::has_surface() {
+      return false;
+    }
 
     let size = surface_size(window);
     let minimized = window.is_minimized();
@@ -2457,6 +2462,16 @@ impl WinitHandler {
       if self.secondaries.iter().any(|secondary| secondary.index() == index) {
         continue;
       }
+      // An activity has one window, and winit gives every window of it the same id and the same native window.
+      if cfg!(target_os = "android") {
+        if self.main.tree.secondary_window(index).is_some() {
+          tracing::warn!("lurq: an app of Android has one window; another one is closed as it opens");
+          if self.main.tree.close_secondary_window(index) {
+            self.main.request_redraw();
+          }
+        }
+        continue;
+      }
 
       let Some(secondary) = self.main.tree.secondary_window(index) else {
         continue;
@@ -2642,7 +2657,10 @@ impl ApplicationHandler for WinitHandler {
   fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
     android::set_has_surface(false);
     self.main.tree.release_window_surface();
+    // The app's handle of the window points at what the system takes back.
+    self.main.tree.window().set_parent(None);
     self.main.frames.settle();
+    self.main.frames.set_shown(false, &mut self.main.tree);
   }
 
   fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -2651,6 +2669,9 @@ impl ApplicationHandler for WinitHandler {
     self.main.create_window(event_loop, &mut self.app);
     #[cfg(target_os = "android")]
     {
+      let parent = (self.main.window.as_ref()).and_then(crate::app::window::parent::ParentWindow::of);
+      self.main.tree.window().set_parent(parent);
+      self.main.frames.set_shown(true, &mut self.main.tree);
       self.main.tree.request_redraw();
       self.main.request_redraw();
     }
@@ -2832,6 +2853,15 @@ impl ApplicationHandler for WinitHandler {
       self.main.check_redraw();
     }
     self.main.tick();
+    // The bars and the keyboard come and go with no event of winit's: a window that draws nothing would keep the
+    // padding it has.
+    #[cfg(target_os = "android")]
+    if android::has_surface()
+      && let Some(window) = &self.main.window
+      && self.main.tree.window().info().safe_area != android::safe_area(window.scale_factor())
+    {
+      self.main.tree.request_redraw();
+    }
     // What the person set for the whole system, read again each turn: it is a few calls, and the loop turns
     // when the app comes back from the settings or from the control centre, where it is changed.
     #[cfg(target_os = "ios")]

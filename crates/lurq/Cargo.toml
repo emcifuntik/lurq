@@ -52,7 +52,7 @@ dx12 = ["render", "windows/Win32_Graphics_Direct3D11"]
 
 # The system clipboard (`lurq::clipboard`); `png` encodes a clipboard image to store it (`ClipboardImage::to_png`).
 clipboard = ["dep:arboard", "dep:png"]
-# The system's dialog for files to open behind `lurq::files::FileDialog` (`rfd`; none on iOS).
+# The system's dialog for files to open behind `lurq::files::FileDialog` (`rfd`; none on iOS and Android).
 file_dialog = ["dep:rfd"]
 
 # --- Pictures and drawing ---
@@ -326,8 +326,8 @@ ash = { version = "0.38", default-features = false, optional = true }
 # What `#[implement]` of `windows` expands to names this crate: a stream of the media's own (`media`).
 windows-core = { version = "0.62.2", optional = true }
 
-# The DevTools save dialog and `lurq::files::FileDialog`. `rfd` has no iOS backend and does not compile there.
-[target.'cfg(not(target_os = "ios"))'.dependencies]
+# The DevTools save dialog and `lurq::files::FileDialog`. `rfd` has no backend for iOS and Android and does not compile there.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 # `file-handle-inner` gives the browser's file behind a handle, whose size the picker tells.
 rfd = { version = "0.15", optional = true, features = ["file-handle-inner"] }
 
