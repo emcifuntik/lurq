@@ -602,6 +602,11 @@ harness = false
 required-features = ["winit", "wgpu", "screenshot"]
 
 [[test]]
+name = "native_windows_size_loop"
+harness = false
+required-features = ["winit", "wgpu"]
+
+[[test]]
 name = "native_macos_resize"
 harness = false
 required-features = ["winit", "wgpu"]
