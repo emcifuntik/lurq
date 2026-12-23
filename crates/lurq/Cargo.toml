@@ -23,7 +23,7 @@ default = ["winit", "wgpu", "clipboard", "file_dialog", "image", "canvas", "form
 # --- The window and the GPU ---
 
 # The window, its events and its loop (`lurq::app::WinitWindow`).
-winit = ["dep:winit"]
+winit = ["dep:winit", "dep:android-activity"]
 # The GPU renderer: Vulkan, Metal, Direct3D 12 or WebGPU, as wgpu picks. On Windows it has Direct3D 11 to read the
 # frames of a decoder that is on another card than the one it draws on.
 wgpu = [
@@ -52,7 +52,7 @@ dx12 = ["render", "windows/Win32_Graphics_Direct3D11"]
 
 # The system clipboard (`lurq::clipboard`); `png` encodes a clipboard image to store it (`ClipboardImage::to_png`).
 clipboard = ["dep:arboard", "dep:png"]
-# The system's dialog for files to open behind `lurq::files::FileDialog` (`rfd`; none on iOS).
+# The system's dialog for files to open behind `lurq::files::FileDialog` (`rfd`; none on iOS and Android).
 file_dialog = ["dep:rfd"]
 
 # --- Pictures and drawing ---
@@ -200,9 +200,11 @@ base64 = { version = "0.22", optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"], optional = true }
 
-# The system clipboard. A browser has none `arboard` can reach: see `clipboard::web`.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The system clipboard. A browser has none `arboard` can reach: see `clipboard::web`. It has no Android either.
+[target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
 arboard = { version = "3", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The store of a desktop and a phone, a file (`persistent_storage`); a page keeps it in `localStorage`.
 redb = { version = "4.1.0", optional = true }
 
@@ -324,8 +326,8 @@ ash = { version = "0.38", default-features = false, optional = true }
 # What `#[implement]` of `windows` expands to names this crate: a stream of the media's own (`media`).
 windows-core = { version = "0.62.2", optional = true }
 
-# The DevTools save dialog and `lurq::files::FileDialog`. `rfd` has no iOS backend and does not compile there.
-[target.'cfg(not(target_os = "ios"))'.dependencies]
+# The DevTools save dialog and `lurq::files::FileDialog`. `rfd` has no backend for iOS and Android and does not compile there.
+[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
 # `file-handle-inner` gives the browser's file behind a handle, whose size the picker tells.
 rfd = { version = "0.15", optional = true, features = ["file-handle-inner"] }
 
@@ -333,6 +335,13 @@ rfd = { version = "0.15", optional = true, features = ["file-handle-inner"] }
 # processes that no longer run.
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
+
+# Android: the activity is a `GameActivity`, which tells the insets of the system's bars and of the keyboard; a
+# `NativeActivity` tells neither.
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30", optional = true, features = ["android-game-activity"] }
+# winit's own, named for its version: the insets are not in 0.6.1, which winit takes too.
+android-activity = { version = "0.6.2", optional = true, default-features = false }
 
 # iOS: the winit shell reaches UIKit for what winit leaves out (a display link, the status bar's tap).
 [target.'cfg(target_os = "ios")'.dependencies]

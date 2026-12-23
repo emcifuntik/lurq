@@ -1459,7 +1459,7 @@ fn devtools_save_node_screenshot_callback(
 }
 
 /// Asks where to save a node screenshot. `None` when the dialog is cancelled.
-#[cfg(all(feature = "devtools", not(target_os = "ios")))]
+#[cfg(all(feature = "devtools", not(any(target_os = "ios", target_os = "android"))))]
 fn devtools_pick_screenshot_path() -> Option<std::path::PathBuf> {
   rfd::FileDialog::new()
     .add_filter("PNG image", &["png"])
@@ -1467,8 +1467,8 @@ fn devtools_pick_screenshot_path() -> Option<std::path::PathBuf> {
     .save_file()
 }
 
-/// iOS has no save dialog (`rfd` has no backend for it), so a node screenshot is not saved there.
-#[cfg(all(feature = "devtools", target_os = "ios"))]
+/// iOS and Android have no save dialog (`rfd` has no backend for them), so a node screenshot is not saved there.
+#[cfg(all(feature = "devtools", any(target_os = "ios", target_os = "android")))]
 fn devtools_pick_screenshot_path() -> Option<std::path::PathBuf> {
   None
 }

@@ -44,6 +44,16 @@ impl FramePacing {
     }
   }
 
+  /// Says whether the window can be seen where no event does. A hidden one asks for no frame from this moment on;
+  /// a shown one does again from the next request.
+  #[cfg(any(target_os = "android", test))]
+  pub(super) fn set_occluded(&mut self, occluded: bool, tree: &mut Tree) {
+    self.occluded = occluded;
+    if occluded {
+      self.see_window(tree);
+    }
+  }
+
   pub(super) fn presented(&mut self, frame: PresentedFrame) {
     self.last_frame = Some(frame);
   }

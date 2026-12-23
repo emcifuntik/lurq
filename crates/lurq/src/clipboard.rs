@@ -19,7 +19,14 @@
 //! functions return what this page copied last, not what another program
 //! did. A paste shortcut (Ctrl+V) does read the system clipboard: the text
 //! arrives a turn of the loop later. Images and files do not cross.
+//!
+//! # On Android
+//!
+//! Not written yet: copying does nothing and reading finds nothing.
 
+#[cfg(target_os = "android")]
+#[path = "clipboard/android.rs"]
+mod arboard;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod web;
 #[cfg(windows)]

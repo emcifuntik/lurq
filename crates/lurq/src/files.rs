@@ -708,7 +708,10 @@ impl Answer {
   }
 
   #[cfg_attr(
-    any(target_os = "ios", all(feature = "file_dialog", not(target_arch = "wasm32"))),
+    any(
+      target_os = "ios",
+      all(feature = "file_dialog", not(any(target_arch = "wasm32", target_os = "android")))
+    ),
     allow(dead_code)
   )]
   fn ready(files: Vec<DroppedFile>) -> Self {
@@ -749,7 +752,10 @@ impl Answering {
   }
 }
 
-#[cfg(all(feature = "file_dialog", not(target_os = "ios"), not(target_arch = "wasm32")))]
+#[cfg(all(
+  feature = "file_dialog",
+  not(any(target_os = "ios", target_os = "android", target_arch = "wasm32"))
+))]
 mod native {
   use super::{Answer, Asks, DroppedFile, FileDialog};
 
@@ -916,7 +922,7 @@ fn on_main(work: impl FnOnce(objc2::MainThreadMarker) + Send + 'static) {
   unsafe { dispatch_async_f(&raw const _dispatch_main_q, context, run) };
 }
 
-#[cfg(all(not(feature = "file_dialog"), not(target_os = "ios")))]
+#[cfg(any(target_os = "android", all(not(feature = "file_dialog"), not(target_os = "ios"))))]
 mod native {
   use super::{Answer, FileDialog};
 
@@ -924,7 +930,11 @@ mod native {
   pub(super) fn pick(_dialog: FileDialog) -> Answer {
     static SAID: std::sync::Once = std::sync::Once::new();
     SAID.call_once(|| {
-      tracing::warn!("lurq: FileDialog::pick needs the feature `file_dialog`; it gives nothing without it");
+      if cfg!(target_os = "android") {
+        tracing::warn!("lurq: FileDialog::pick has no dialog on Android; it gives nothing there");
+      } else {
+        tracing::warn!("lurq: FileDialog::pick needs the feature `file_dialog`; it gives nothing without it");
+      }
     });
     Answer::ready(Vec::new())
   }
