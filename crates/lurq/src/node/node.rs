@@ -761,6 +761,9 @@ pub(crate) trait NodeUpdate {
   fn off_file_drop(&mut self, f: impl IntoFileDropEventHandler);
   fn on_paste(&mut self, f: impl IntoPasteEventHandler);
   fn off_paste(&mut self, f: impl IntoPasteEventHandler);
+  /// See [`TextComposer`](crate::app::events::TextComposer).
+  #[dynamic(skip = "a composer is made in Rust, by an element that draws its own text")]
+  fn composes_into(&mut self, composer: &crate::app::events::TextComposer);
   fn on_copy(&mut self, f: impl IntoCopyEventHandler);
   fn off_copy(&mut self, f: impl IntoCopyEventHandler);
   fn on_undo(&mut self, f: impl IntoEditEventHandler);
@@ -1092,6 +1095,8 @@ pub struct EventHandlers {
   pub on_file_drag_leave: Vec<VoidCallback>,
   pub on_file_drop: Vec<Callback<FileDropEvent>>,
   pub on_paste: Vec<Callback<PasteEvent>>,
+  /// What an input method composes into while the node has the focus.
+  pub composer: Option<crate::app::events::TextComposer>,
   pub on_copy: Vec<Callback<CopyEvent>>,
   /// Undo on the focused element or one in it: see `Node::on_undo`.
   pub on_undo: Vec<Callback<EditEvent>>,
@@ -2255,6 +2260,10 @@ impl NodeUpdate for Node {
   fn off_paste(&mut self, f: impl IntoPasteEventHandler) {
     let handler = f.into_event_handler();
     self.events.on_paste.retain(|existing| !existing.same_handler(&handler));
+  }
+
+  fn composes_into(&mut self, composer: &crate::app::events::TextComposer) {
+    self.events.composer = Some(composer.clone());
   }
 
   fn on_copy(&mut self, f: impl IntoCopyEventHandler) {
@@ -4363,6 +4372,12 @@ impl Node {
 
   pub fn on_paste(mut self, f: impl IntoPasteEventHandler) -> Self {
     NodeUpdate::on_paste(&mut self, f);
+    self
+  }
+
+  /// See [`TextComposer`](crate::app::events::TextComposer).
+  pub fn composes_into(mut self, composer: &crate::app::events::TextComposer) -> Self {
+    NodeUpdate::composes_into(&mut self, composer);
     self
   }
 

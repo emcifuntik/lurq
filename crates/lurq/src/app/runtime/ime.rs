@@ -20,7 +20,7 @@
 
 use super::{Tree, find_node_by_id, find_node_by_path};
 use crate::{
-  app::events::{ImeCursorArea, ImeEvent, KeyboardEvent},
+  app::events::{ImeCursorArea, ImeEvent, KeyboardEvent, TextComposer},
   core::NodeId,
   node::{
     node::Node,
@@ -39,6 +39,8 @@ const MAX_WITHHELD_KEYS: usize = 16;
 /// Which key releases belong to a composition.
 #[derive(Default)]
 pub(super) struct ImeKeys {
+  /// What the last event was for: told that its composition ended where the focus left it.
+  composer: Option<TextComposer>,
   /// Codes of withheld key presses.
   withheld: Vec<String>,
   /// Set by a commit until the next key press: the next release is of the
@@ -100,6 +102,11 @@ pub struct AutofillPeer {
   /// The input hides what is typed into it.
   pub secure: bool,
   pub value: String,
+}
+
+/// Whether a press is one the input method took: no handler is told of it, one that takes every key included.
+pub(super) fn is_input_methods(key: &str) -> bool {
+  key == PROCESS_KEY
 }
 
 impl Tree {
@@ -277,7 +284,17 @@ impl Tree {
     if matches!(event, ImeEvent::Commit(_)) {
       self.ime_keys.commit_release = true;
     }
+    let composer = self.focused_composer();
+    if self.ime_keys.composer != composer
+      && let Some(left) = std::mem::replace(&mut self.ime_keys.composer, composer.clone())
+    {
+      left.end();
+    }
     let Some(state) = self.focused_text_input_state() else {
+      if let Some(composer) = composer {
+        composer.tell(event);
+      }
+      self.apply_reactive_updates_after_event();
       return;
     };
     state.set_typing_pause(self.typing_undo_pause());
@@ -302,9 +319,10 @@ impl Tree {
 
   /// Whether the focused text input shows an input method composition.
   pub fn is_composing(&self) -> bool {
-    self
-      .focused_text_input_state()
-      .is_some_and(|state| state.is_composing())
+    match self.focused_text_input_state() {
+      Some(state) => state.is_composing(),
+      None => self.focused_composer().is_some_and(|composer| composer.is_composing()),
+    }
   }
 
   /// Whether the window should let an input method compose text: a text
@@ -314,11 +332,6 @@ impl Tree {
     self.ime_target().is_some()
   }
 
-  /// The focused text input an input method composes into, if
-  /// [`Tree::ime_allowed`], identified by the value signal it binds (which,
-  /// unlike its node, survives re-renders). A shell resets the platform's
-  /// input method when it changes, so a composition does not carry over to
-  /// another input.
   /// Brings the focused text input into view in the next pass: a keyboard came up over it. One set never to be
   /// scrolled into view ([`RevealOnFocus::Never`](crate::node::node_kind::RevealOnFocus::Never)) stays.
   pub fn reveal_focused_input(&mut self) {
@@ -332,8 +345,15 @@ impl Tree {
     }
   }
 
+  /// The focused text input an input method composes into, if
+  /// [`Tree::ime_allowed`], identified by the value signal it binds (which,
+  /// unlike its node, survives re-renders). A shell resets the platform's
+  /// input method when it changes, so a composition does not carry over to
+  /// another input. An element with a composer is identified by the composer.
   pub(crate) fn ime_target(&self) -> Option<usize> {
-    let state = self.focused_text_input_state()?;
+    let Some(state) = self.focused_text_input_state() else {
+      return self.focused_composer().map(|composer| composer.id());
+    };
     (!state.is_masked()).then(|| state.value_signal_id())
   }
 
@@ -344,7 +364,10 @@ impl Tree {
     if !self.ime_allowed() {
       return None;
     }
-    self.layout_engine.ime_cursor_area()
+    match self.focused_composer() {
+      Some(composer) => Some(composer.area()),
+      None => self.layout_engine.ime_cursor_area(),
+    }
   }
 
   /// Where the focused text input was last painted (x, y, width, height), in logical pixels from the window's
@@ -470,16 +493,24 @@ impl Tree {
   }
 
   fn focused_text_input_state(&self) -> Option<TextInputState> {
-    let root = self.root.as_ref()?;
-    let node = self
-      .focused_path
-      .as_deref()
-      .and_then(|path| find_node_by_path(root, path))
-      .or_else(|| self.focused_node.and_then(|id| find_node_by_id(root, id)))?;
-    match node.node_kind() {
+    match self.focused_element_node()?.node_kind() {
       NodeKind::TextInput { state, .. } => Some(state.clone()),
       _ => None,
     }
+  }
+
+  /// What the focused element, where it is no text input, has an input method compose into.
+  fn focused_composer(&self) -> Option<TextComposer> {
+    self.focused_element_node()?.events.composer.clone()
+  }
+
+  fn focused_element_node(&self) -> Option<&Node> {
+    let root = self.root.as_ref()?;
+    self
+      .focused_path
+      .as_deref()
+      .and_then(|path| find_node_by_path(root, path))
+      .or_else(|| self.focused_node.and_then(|id| find_node_by_id(root, id)))
   }
 
   fn commit_keyboard_event(&self, text: &str) -> KeyboardEvent {

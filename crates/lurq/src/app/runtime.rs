@@ -5223,7 +5223,9 @@ impl Tree {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
     }
-    if self.dispatch_captured_key(true, &key, &code, shift, ctrl, alt, meta) {
+    if !ime::is_input_methods(&key)
+      && self.dispatch_captured_key(true, &key, &code, shift, ctrl, alt, meta, self.is_composing())
+    {
       return;
     }
     if (key == "Escape" || code == "Escape") && self.end_autoscroll() {
@@ -5368,10 +5370,10 @@ impl Tree {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
     }
-    if self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta) {
+    let composing = self.is_composition_key_up(&key, &code);
+    if self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta, composing) {
       return;
     }
-    let composing = self.is_composition_key_up(&key, &code);
     let mut evt = KeyboardEvent {
       key,
       code,

@@ -1081,6 +1081,13 @@ macro_rules! impl_into_node {
         self
       }
 
+      /// Lets an input method compose text into the element while it has the focus, though it is no text input: see
+      /// [`TextComposer`](crate::app::events::TextComposer).
+      pub fn composes_into(mut self, composer: &$crate::app::events::TextComposer) -> Self {
+        self.update_node(|node| $crate::node::NodeUpdate::composes_into(node, composer));
+        self
+      }
+
       /// A copy or a cut from the focused element where it is not a text input (Ctrl+C, Ctrl+X, or an Edit menu's
       /// `Ctx::edit(EditCommand::Copy)`): on the element, or on an ancestor it bubbles to. The handler says what goes
       /// on the clipboard with `set_text`; a cut also takes away what it copied. A handler that sets no text passes

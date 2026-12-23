@@ -845,9 +845,10 @@ fn a_mouse_event_says_whether_a_mouse_a_finger_or_a_pen_pressed() {
   let mut tree = Tree::new();
   tree.resize(300, 300);
   let kinds: Arc<Mutex<Vec<PointerKind>>> = Arc::default();
-  let (taps, clicks) = (kinds.clone(), kinds.clone());
+  let (touches, taps, clicks) = (kinds.clone(), kinds.clone(), kinds.clone());
   tree.set_root(
     Rect::new(100.0, 100.0)
+      .on_touch_start(move |event: TouchEvent| touches.lock().unwrap().push(event.pointer_kind))
       .on_tap(move |_: TapEvent| taps.lock().unwrap().push(PointerKind::Mouse))
       .on_click(move |event: MouseEvent| clicks.lock().unwrap().push(event.pointer_kind)),
   );
@@ -866,8 +867,8 @@ fn a_mouse_event_says_whether_a_mouse_a_finger_or_a_pen_pressed() {
     // A pen taps and clicks as a finger does, and says it is a pen.
     assert_eq!(
       std::mem::take(&mut *kinds.lock().unwrap()),
-      [PointerKind::Mouse, kind],
-      "a tap, then its click"
+      [kind, PointerKind::Mouse, kind],
+      "it lands, then a tap, then its click"
     );
   }
 }

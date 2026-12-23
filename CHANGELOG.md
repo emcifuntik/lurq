@@ -2,8 +2,14 @@
 
 ## Unreleased
 
+Added:
+
+- **An element that is no text input takes composed text: `events::TextComposer` and `.composes_into(&composer)`.** What an input method composes (Japanese, Chinese, Korean) reached lurq's own text inputs alone, so an editor an app draws itself, a terminal or a page of `lurq_browser` never got it. While such an element has the focus the window lets an input method compose, with its candidate window at the caret the app says (`set_caret`), and what is composed and committed is told to the app.
+- **A touch says whether a finger or a pen made it: `TouchEvent::pointer_kind`**, as a `MouseEvent` does.
+
 Fixed:
 
+- **An element that takes every key (`captures_keys`) is not told of the keys an input method took**, as no other element is, and is told that the others came while text was composed (`KeyboardEvent::composing`).
 - **A window asked for on another thread is opened at once.** `WindowOpener::open` (and `open_with`) queued the window and woke no one, so an idle app opened it at its next event: a press, a timer, the pointer over a window. It wakes the loop now, as a `Signal` set on another thread does.
 
 ## 0.86.0 — 2026-12-23
