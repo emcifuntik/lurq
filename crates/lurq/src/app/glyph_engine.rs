@@ -19,6 +19,8 @@ use crate::time::Instant;
 
 mod cap_height;
 mod carets;
+#[cfg(feature = "canvas")]
+mod color_graphs;
 pub(crate) mod direction;
 mod face_weight;
 mod fallback_weights;
@@ -3481,6 +3483,20 @@ pub(crate) fn glyph_debug_force() -> Option<String> {
     .clone()
 }
 
+/// Whether swash drew nothing: no pixels, or pixels that are all clear, which is what it makes of a picture it
+/// cannot read.
+#[cfg(any(target_os = "ios", feature = "canvas"))]
+fn is_blank(image: &SwashImage) -> bool {
+  let pixel = match image.content {
+    SwashContent::Color => 4,
+    SwashContent::SubpixelMask => 3,
+    SwashContent::Mask => 1,
+  };
+  image.placement.width == 0
+    || image.placement.height == 0
+    || image.data.chunks_exact(pixel).all(|pixel| pixel[pixel.len() - 1] == 0)
+}
+
 fn render_glyph_image(context: &mut ScaleContext, font: &Font, cache_key: GlyphCacheKey) -> Option<SwashImage> {
   // Hinting must stay OFF here: cosmic quantizes glyph x positions into
   // quarter-pixel bins, so the same glyph rasterizes at four subpixel phases.
@@ -3511,8 +3527,15 @@ fn render_glyph_image(context: &mut ScaleContext, font: &Font, cache_key: GlyphC
   .render(&mut scaler, cache_key.glyph_id);
   // An emoji's picture on iOS is in a format swash does not read: the system draws it; see `ios_emoji`.
   #[cfg(target_os = "ios")]
-  let image = if ios_emoji::has_pictures(font) && image.as_ref().is_none_or(ios_emoji::is_blank) {
+  let image = if ios_emoji::has_pictures(font) && image.as_ref().is_none_or(is_blank) {
     ios_emoji::draw(cache_key.glyph_id, f32::from_bits(cache_key.font_size_bits)).or(image)
+  } else {
+    image
+  };
+  // A glyph kept as a graph of shapes is in no format swash reads either; see `color_graphs`.
+  #[cfg(feature = "canvas")]
+  let image = if image.as_ref().is_none_or(is_blank) {
+    color_graphs::draw(font, cache_key).or(image)
   } else {
     image
   };

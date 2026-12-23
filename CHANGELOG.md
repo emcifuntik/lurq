@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **An emoji of a font that keeps its glyphs as graphs of shapes (`COLR` version 1) is drawn.** Newer builds of Noto Color Emoji are such fonts, and Android's own is. The text had the emoji's room and nothing in it, for swash reads layers and bitmaps only. skrifa walks the graph now and tiny-skia paints it, both of which lurq has already; it takes the `canvas` feature, which is on by default. A sweep gradient is painted in its first colour.
+
 ## 0.85.1 — 2026-12-22
 
 Changed:
