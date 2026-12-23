@@ -11,6 +11,20 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-23
 
+### A Mac checks that lurq builds on macOS and iOS
+
+- **Question.** 0.84.0 to 0.85.1 were published and did not compile on macOS or iOS: the wgpu engine had to become
+  `Send` for the render thread of Windows, and what it keeps of a video's frame on Apple's systems alone (a
+  `CVMetalTexture`) was not. The workflows run on Linux and Windows, where that code is not compiled.
+- **Decision (Ivan, 2026-12-23: "підтверджую рішення").** A workflow of its own, `apple.yml`, on a macOS runner:
+  `cargo check -p lurq` for macOS and for iOS (`aarch64-apple-ios`), and the tests of the render thread, which open
+  no window. It runs when `web.yml` does: on a pull request only where it changes the version of a crate lurq
+  publishes (the decision of 2026-12-18 below), on a push to `master`, and by hand.
+- **Why.** A release is checked on a Mac before it is merged. `publish-crates.yml` does not wait for this check, as
+  it does not for the others: what fails on `master` alone is still published.
+- **State.** Built on `ivz/upbeat-einstein-84a130`, after the fix of `feat/render-thread-macos` came to `master`:
+  without `unsafe impl Send for CvMetalTexture` the check fails with E0277, as it should have for 0.84.0.
+
 ### On macOS a frame of a new size is shown with the window's new size
 
 - **Question.** While a window is resized by the mouse on a Mac its frame is seen stretched, on both threads: the
@@ -99,9 +113,9 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 - **Compared by eye (2026-12-23).** The gallery's 198 pages, captured from the screen at 1200×800 on both threads:
   194 are the same to the pixel, and the other four differ in a small area each (Animation, Spinner, Status Label,
   Timeline). A canvas, a title bar of the app's own and a transparent window are the same as well.
-- **State.** Built on `feat/render-thread-macos`. Not decided: a check on a Mac in CI, which would have found the
-  build; the UI thread's loop of a minimized window. The last frame was seen stretched to a new size while a window
-  was resized by the mouse, on both threads: see the entry above.
+- **State.** Built on `feat/render-thread-macos`. A check on a Mac in CI, which would have found the build, is
+  decided in an entry of its own above. Not decided: the UI thread's loop of a minimized window. The last frame was
+  seen stretched to a new size while a window was resized by the mouse, on both threads: see the entry above.
 
 ## 2026-12-20
 

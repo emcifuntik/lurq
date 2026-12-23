@@ -61,6 +61,8 @@ mod native_resize;
 mod native_traits;
 mod notched_wheel;
 #[cfg(windows)]
+mod size_loop;
+#[cfg(windows)]
 mod system_caret;
 #[cfg(test)]
 mod touch_delivery_tests;
@@ -722,6 +724,8 @@ impl ManagedWindow {
       self.web_drop = web_drop::WebDrop::new(&window, self.tree.window().loop_waker());
     }
     native_traits::made(&window, &self.traits);
+    #[cfg(windows)]
+    size_loop::watch(&window, self.tree.window().loop_waker());
     if show_once_made {
       window.set_visible(true);
     }
@@ -1743,6 +1747,8 @@ impl ManagedSecondaryWindow {
     };
     let window = event_loop.create_window(attrs).unwrap();
     native_traits::made(&window, &self.traits);
+    #[cfg(windows)]
+    size_loop::watch(&window, tree.window().loop_waker());
     let size = surface_size(&window);
     let metadata = secondary_window_metadata(&window);
     tree.set_scale_factor(window.scale_factor() as f32);
@@ -2691,6 +2697,18 @@ impl ApplicationHandler for WinitHandler {
     #[cfg(target_os = "macos")]
     crate::app::macos_menu::sync();
     self.sync_secondary_windows(event_loop);
+  }
+
+  /// A waker woke the loop: the turn that follows does the work of it. While the person holds a window by its edge or
+  /// its title bar on Windows none follows, and it is taken here (see `size_loop`).
+  #[cfg(windows)]
+  fn user_event(&mut self, event_loop: &ActiveEventLoop, _event: ()) {
+    if size_loop::is_running() {
+      self.about_to_wait(event_loop);
+      if event_loop.exiting() {
+        size_loop::let_go();
+      }
+    }
   }
 
   fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {

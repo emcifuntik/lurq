@@ -1,6 +1,6 @@
 [package]
 name = "lurq"
-version = "0.85.1"
+version = "0.85.2"
 edition = "2024"
 description = "A Rust UI toolkit with typed components, retained state, reactive signals, GPU rendering, and DevTools."
 license = "MIT"
@@ -609,6 +609,11 @@ required-features = ["winit", "wgpu"]
 name = "native_macos_occluded_capture"
 harness = false
 required-features = ["winit", "wgpu", "screenshot"]
+
+[[test]]
+name = "native_windows_size_loop"
+harness = false
+required-features = ["winit", "wgpu"]
 
 [[test]]
 name = "native_macos_resize"

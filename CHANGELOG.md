@@ -6,12 +6,15 @@ Added:
 
 - **Android, as experimental: a window in an activity, `WinitWindow::run_in(AndroidApp)`.** The surface is let go in the background and made again after it, `ctx.safe_area()` has the system's bars, the cutout and the keyboard, and the system's fonts are loaded. What is not done is listed in [Android](docs/src/content/docs/android.md). `crates/mobile_demo` has a Gradle project for it, and is a library beside its binary for that.
 
+## 0.85.2 — 2026-12-23
+
 Changed:
 
 - **On macOS the windows draw on a render thread of lurq's own, as on Windows** (decided 2026-12-23, `design/decisions.md`). The UI thread lays a frame out and hands it over, and `lurq-render` encodes, submits and presents it while the UI thread goes on to the next input; a frame starts at the refresh in which the window's display took the one before (a `CADisplayLink`; before macOS 14 as soon as that one is presented). On an M4 with a 120 Hz display, scrolling reaches the screen 7 ms sooner at the median (28.5 ms where it took 36), typing as before, and two windows that draw all the time each keep the display's rate. **An app's `WgpuFrameExtension` is initialized, prepared and told on that thread on macOS too.** `WinitWindow::with_render_thread(false)` and `LURQ_RENDER_THREAD=0` keep the windows on the UI thread. An app's own `RenderEngine` that moves itself there (`take_send`) is given the window's layer to make its surface of: `RenderEngine::set_window_layer`, `app::window_layer::WindowLayer`. iOS draws on the UI thread as before.
 
 Fixed:
 
+- **A window held by its edge or its title bar on Windows goes on with what it shows.** The system runs a loop of its own while a window is moved or resized, in which winit's loop has no turns: the window's animations stood still, its timers did not fire and what other threads wrote was not shown, for as long as the mouse was held without moving. The shell takes its turns there now.
 - **lurq builds on macOS and iOS with the `wgpu` renderer again.** The renderer has to be `Send` since 0.84.0, and what it keeps of a video's frame there (a `CVMetalTexture`) was not: error E0277 in `wgpu_render/mod.rs`.
 - **A window whose `build` gives it a render engine factory of its own draws on the render thread as the others do.** It was left on the UI thread, on Windows too, and held the app's other windows up while it waited for its display.
 - **A window resized by the mouse is not seen stretched on macOS.** Its new size and the frame drawn for it reached the display apart, and the last frame was stretched to a size it was not drawn for, for a refresh or two at each step. The first frame of a size is presented in the Core Animation transaction that gives the window that size, whichever thread draws (`RenderEngine::leave_present`, `take_present` for an app's own engine on the render thread). In a resize of four seconds on a 120 Hz display 12 to 41% of the frames of a new size were stretched, and none is now.

@@ -645,7 +645,8 @@ it was not granted, and a benchmark of a 1000-row list rendered from JS against 
   `ctx`'s methods.
 - What an app gives JS is imported from the module `"app"` (§4.5), or set as globals with no import. The plan says
   the module: an import says where a name comes from, and the typings attach to it.
-- Android is not planned anywhere in lurq yet; nothing here is for it.
+- Android was taken into lurq on 2026-12-23 ([mobile-decisions.md](mobile-decisions.md)); nothing here is for it
+  yet.
 
 ## 9. Stage 0: the spike
 
