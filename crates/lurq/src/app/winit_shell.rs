@@ -1211,6 +1211,15 @@ impl ManagedWindow {
     // What the keyboard did goes to the focused input, and the keyboard follows the focus.
     #[cfg(target_os = "android")]
     self.text_input.sync(&mut self.tree);
+    // The bars and the keyboard come and go with no event of winit's: a window that draws nothing would keep the
+    // padding it has.
+    #[cfg(target_os = "android")]
+    if android::has_surface()
+      && let Some(window) = &self.window
+      && self.tree.window().info().safe_area != android::safe_area(window.scale_factor())
+    {
+      self.tree.request_redraw();
+    }
     // The links of the app's own scheme go to the window's handler of app events; the one the app was started
     // with waits until there is one.
     #[cfg(target_os = "macos")]
@@ -2872,15 +2881,6 @@ impl ApplicationHandler for WinitHandler {
       self.main.check_redraw();
     }
     self.main.tick();
-    // The bars and the keyboard come and go with no event of winit's: a window that draws nothing would keep the
-    // padding it has.
-    #[cfg(target_os = "android")]
-    if android::has_surface()
-      && let Some(window) = &self.main.window
-      && self.main.tree.window().info().safe_area != android::safe_area(window.scale_factor())
-    {
-      self.main.tree.request_redraw();
-    }
     // What the person set for the whole system, read again each turn: it is a few calls, and the loop turns
     // when the app comes back from the settings or from the control centre, where it is changed.
     #[cfg(target_os = "ios")]
