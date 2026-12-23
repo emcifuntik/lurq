@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **A window asked for on another thread is opened at once.** `WindowOpener::open` (and `open_with`) queued the window and woke no one, so an idle app opened it at its next event: a press, a timer, the pointer over a window. It wakes the loop now, as a `Signal` set on another thread does.
+
 ## 0.86.0 — 2026-12-23
 
 Added:

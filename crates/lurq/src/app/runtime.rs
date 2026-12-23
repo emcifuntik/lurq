@@ -2646,6 +2646,7 @@ impl Tree {
     // User-requested windows (see `WindowOpener`): build each tree with the
     // caller's mount closure and register it open — the shell creates the OS
     // window on the next sync.
+    app.shared.window_opener.opened_by(self.window());
     for request in app.shared.window_opener.take() {
       let mut tree = Tree::new();
       (request.build)(app, &mut tree);
