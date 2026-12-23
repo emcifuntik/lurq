@@ -1,14 +1,21 @@
 //! Text input on Android: the focused text input as the keyboard sees it.
 //!
-//! `GameActivity` keeps an editor of its own on Android's thread, which the keyboard types into, and tells its whole
-//! text after each change. [`TextInput`] holds what that editor and the tree's focused input last agreed on. When the
-//! editor says something else, the part that changed is replaced in the tree; when the tree does (a handler refused
-//! the edit, the app set the value, a finger moved the caret, another input took the focus), the editor is told.
+//! `GameActivity` keeps an editor of its own on Android's main thread, which the keyboard types into, and tells its
+//! whole text after each change. [`EditorSync`] keeps that text and the focused input's the same; here is the way to
+//! the editor, and the keyboard with what it is told about the input.
 //!
 //! A word being composed is part of the text, as in Android's own editors: the keyboard composes every word of
 //! Latin or Cyrillic too, and the app must see it before it is confirmed.
 //!
 //! The editor counts in UTF-16 units, the tree in bytes of UTF-8.
+
+use std::{
+  cell::Cell,
+  sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+  },
+};
 
 use winit::{
   event::TouchPhase,
@@ -18,11 +25,12 @@ use winit::{
   },
 };
 
-use super::editor_change::{byte_of, change, utf16_of};
+use super::editor_sync::{Editor, EditorSync, EditorText};
 use crate::{
   app::{
     Tree,
     runtime::{KeyboardTraits, finger::TAP_SLOP},
+    window::WindowWaker,
   },
   node::node_kind::{KeyboardKind, ReturnKey},
 };
@@ -36,8 +44,8 @@ type Bounds = (f32, f32, f32, f32);
 #[derive(Default)]
 pub(super) struct TextInput {
   target: Option<Target>,
-  /// What the editor and the tree agree on.
-  agreed: TextInputState,
+  editor: Option<GameEditor>,
+  sync: EditorSync,
   /// Where the finger on the window landed.
   landed: Option<(f32, f32)>,
   /// The input was tapped, which asks for the keyboard: the person may have sent it away with the Back button.
@@ -50,39 +58,32 @@ impl TextInput {
     let Some(app) = super::android::app() else {
       return;
     };
+    let editor = self
+      .editor
+      .get_or_insert_with(|| GameEditor::new(app, tree.window().loop_waker()));
     let target = tree
       .keyboard_traits()
       .zip(tree.text_input_identity())
       .map(|(traits, (id, lines))| (id, traits, lines));
     let Some(target) = target else {
       if self.target.take().is_some() {
-        app.hide_soft_input(false);
+        editor.ask(|app| app.hide_soft_input(false));
       }
       return;
     };
-    if self.target != Some(target) {
+    let is_new = self.target != Some(target);
+    if is_new {
       self.target = Some(target);
       let (_, traits, lines) = target;
-      app.set_ime_editor_info(
-        input_type(traits, lines),
-        action(traits.return_key),
-        ImeOptions::IME_FLAG_NO_FULLSCREEN,
-      );
-      self.tell(&app, tree);
-      self.tapped = false;
-      app.show_soft_input(false);
-      return;
+      let (action, options) = action(traits.return_key, lines);
+      editor.ask(|app| app.set_ime_editor_info(input_type(traits, lines), action, options));
+      self.sync.start(editor, tree);
     }
-    if std::mem::take(&mut self.tapped) {
-      app.show_soft_input(false);
+    if std::mem::take(&mut self.tapped) || is_new {
+      editor.ask(|app| app.show_soft_input(false));
     }
-    let editor = app.text_input_state();
-    if !same(&editor, &self.agreed) {
-      apply(tree, &self.agreed.text, &editor);
-      self.agreed = editor;
-    }
-    if state_of(tree).is_some_and(|state| !agrees(&state, &self.agreed)) {
-      self.tell(&app, tree);
+    if !is_new {
+      self.sync.turn(editor, tree);
     }
   }
 
@@ -100,82 +101,128 @@ impl TextInput {
       }
     }
   }
+}
 
-  fn tell(&mut self, app: &AndroidApp, tree: &Tree) {
-    if let Some(state) = state_of(tree) {
-      app.set_text_input_state(state.clone());
-      self.agreed = state;
+/// `GameActivity`'s editor. What it is asked for goes through a pipe to Android's main thread, which takes one of
+/// it at each turn of its loop.
+struct GameEditor {
+  app: AndroidApp,
+  /// Turns lurq's loop.
+  wake: WindowWaker,
+  /// How much went into the pipe so far.
+  asked: Cell<u64>,
+  /// How much of it Android's thread is known to have done.
+  done: Arc<AtomicU64>,
+  /// Which of it was the last text the editor was told.
+  told: u64,
+}
+
+impl GameEditor {
+  fn new(app: AndroidApp, wake: WindowWaker) -> Self {
+    Self {
+      app,
+      wake,
+      asked: Cell::new(0),
+      done: Arc::default(),
+      told: 0,
     }
+  }
+
+  fn ask(&self, what: impl FnOnce(&AndroidApp)) {
+    what(&self.app);
+    self.asked.set(self.asked.get() + 1);
   }
 }
 
-fn state_of(tree: &Tree) -> Option<TextInputState> {
-  let snapshot = tree.text_input_snapshot()?;
-  Some(TextInputState {
-    selection: TextSpan {
-      start: utf16_of(&snapshot.text, snapshot.selection.start),
-      end: utf16_of(&snapshot.text, snapshot.selection.end),
-    },
-    text: snapshot.text,
-    compose_region: None,
-  })
-}
-
-/// The selection with its start first: a keyboard may give it either way.
-fn ordered(span: TextSpan) -> (usize, usize) {
-  (span.start.min(span.end), span.start.max(span.end))
-}
-
-fn agrees(one: &TextInputState, other: &TextInputState) -> bool {
-  one.text == other.text && ordered(one.selection) == ordered(other.selection)
-}
-
-fn same(one: &TextInputState, other: &TextInputState) -> bool {
-  agrees(one, other) && one.compose_region.map(ordered) == other.compose_region.map(ordered)
-}
-
-fn apply(tree: &mut Tree, before: &str, editor: &TextInputState) {
-  if before != editor.text {
-    let (range, text) = change(before, &editor.text);
-    // A line break by itself is the Return key, which an app may take for something else, sending a message say.
-    if text == "\n" {
-      tree.text_input_select(range);
-      tree.keyboard_insert(text);
-      return;
+impl Editor for GameEditor {
+  fn read(&self) -> Option<EditorText> {
+    if self.done.load(Ordering::Acquire) < self.told {
+      return None;
     }
-    tree.text_input_replace(range, text);
+    let TextInputState { text, selection, .. } = self.app.text_input_state();
+    // A keyboard may give the selection either way.
+    let selection = selection.start.min(selection.end)..selection.start.max(selection.end);
+    Some(EditorText { text, selection })
   }
-  let (start, end) = ordered(editor.selection);
-  tree.text_input_select(byte_of(&editor.text, start)..byte_of(&editor.text, end));
+
+  fn tell(&mut self, EditorText { text, selection }: EditorText) {
+    let state = TextInputState {
+      text,
+      selection: TextSpan {
+        start: selection.start,
+        end: selection.end,
+      },
+      compose_region: None,
+    };
+    self.ask(|app| app.set_text_input_state(state));
+    self.told = self.asked.get();
+    let (told, done, wake) = (self.told, self.done.clone(), self.wake.clone());
+    // One turn more than there is in the pipe: which of the two a turn does first is not said.
+    let turns = told - done.load(Ordering::Acquire) + 1;
+    after_main_turns(
+      self.app.clone(),
+      turns,
+      Box::new(move || {
+        done.fetch_max(told, Ordering::Release);
+        // What was typed since then was left unread.
+        wake();
+      }),
+    );
+  }
+}
+
+/// Runs `then` on Android's main thread, in the last of `turns` turns of its loop from now.
+fn after_main_turns(app: AndroidApp, turns: u64, then: Box<dyn FnOnce() + Send>) {
+  let next = app.clone();
+  app.run_on_java_main_thread(Box::new(move || {
+    if turns > 1 {
+      after_main_turns(next, turns - 1, then);
+    } else {
+      then();
+    }
+  }));
 }
 
 fn input_type(traits: KeyboardTraits, lines: bool) -> InputType {
   let text = InputType::TYPE_CLASS_TEXT;
-  match traits.kind {
-    KeyboardKind::Number => InputType::TYPE_CLASS_NUMBER,
-    KeyboardKind::Decimal => InputType::TYPE_CLASS_NUMBER | InputType::TYPE_NUMBER_FLAG_DECIMAL,
+  let kind = match traits.kind {
+    KeyboardKind::Number | KeyboardKind::Decimal => {
+      let mut number = InputType::TYPE_CLASS_NUMBER;
+      number.set(
+        InputType::TYPE_NUMBER_FLAG_DECIMAL,
+        traits.kind == KeyboardKind::Decimal,
+      );
+      number.set(InputType::TYPE_NUMBER_VARIATION_PASSWORD, traits.secure);
+      number
+    }
     KeyboardKind::Phone => InputType::TYPE_CLASS_PHONE,
     _ if traits.secure => text | InputType::TYPE_TEXT_VARIATION_PASSWORD,
     KeyboardKind::Email => text | InputType::TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
     KeyboardKind::Url => text | InputType::TYPE_TEXT_VARIATION_URI,
     KeyboardKind::Search | KeyboardKind::Text | KeyboardKind::None => {
-      let prose = text | InputType::TYPE_TEXT_FLAG_AUTO_CORRECT | InputType::TYPE_TEXT_FLAG_CAP_SENTENCES;
-      if lines {
-        prose | InputType::TYPE_TEXT_FLAG_MULTI_LINE
-      } else {
-        prose
-      }
+      text | InputType::TYPE_TEXT_FLAG_AUTO_CORRECT | InputType::TYPE_TEXT_FLAG_CAP_SENTENCES
     }
+  };
+  // Without it, whatever the kind, the editor takes the line breaks out of the text.
+  if lines {
+    kind | InputType::TYPE_TEXT_FLAG_MULTI_LINE
+  } else {
+    kind
   }
 }
 
-fn action(key: ReturnKey) -> TextInputAction {
-  match key {
+/// What the return key says, for the editor and for the keyboard, which reads it from the options.
+fn action(key: ReturnKey, lines: bool) -> (TextInputAction, ImeOptions) {
+  let action = match key {
     ReturnKey::Default => TextInputAction::Unspecified,
     ReturnKey::Done => TextInputAction::Done,
     ReturnKey::Go => TextInputAction::Go,
     ReturnKey::Next => TextInputAction::Next,
     ReturnKey::Search => TextInputAction::Search,
     ReturnKey::Send => TextInputAction::Send,
-  }
+  };
+  let mut options = ImeOptions::IME_FLAG_NO_FULLSCREEN | ImeOptions::from_bits_retain(i32::from(action) as u32);
+  // An action does not arrive, for winit drops it; a line break does, and is Enter to the app.
+  options.set(ImeOptions::IME_FLAG_NO_ENTER_ACTION, lines);
+  (action, options)
 }
