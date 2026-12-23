@@ -11,6 +11,49 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-23
 
+### On macOS a frame of a new size is shown with the window's new size
+
+- **Question.** While a window is resized by the mouse on a Mac its frame is seen stretched, on both threads: the
+  window's new size and the frame drawn for it reach the display apart, and the layer stretches what it has to the
+  size it is given. How are they shown together?
+- **Decision (Ivan, 2026-12-23: "Do this task here: macOS: розтягнутий кадр під час зміни розміру").** It is fixed on
+  the branch of the render thread, for both threads.
+- **Design (Claude, 2026-12-23).** The first frame of a size is presented in the Core Animation transaction that
+  gives the window that size (`CAMetalLayer.presentsWithTransaction`), and every other frame as before. The
+  transaction is the main thread's, so on the render thread the frame is drawn and submitted there and its present
+  is left to the UI thread, which waits for that frame anyway (`RenderEngine::leave_present`, `take_present`). A UI
+  thread that waited too long has it presented by the render thread, late rather than never. While a window is
+  resized its layer has three drawables, not two: one is on the screen and one in the transaction.
+  - One frame a transaction: of six presented in one, the display kept the fifth, of a size the window no longer had.
+    A size given while the transaction has a frame is drawn once it ended. That it has not ended is told by the
+    layer, whose size on the display (`presentationLayer`) is not yet the one it has; a value kept in the
+    transaction does not tell, for AppKit resizes a window in transactions nested in it.
+  - Not taken: `contentsGravity` at a corner, which leaves the frame unstretched and the window's edge bare; and
+    `presentsWithTransaction` for every frame, for which the layer runs out of drawables: the UI thread then waited
+    in `nextDrawable` for up to a second.
+- **Measured (2026-12-23, an M4, 120 Hz, a window dragged by its corner for 4 s by events in its own queue, every
+  frame of the display captured with ScreenCaptureKit).** The runs varied with the machine's other work.
+
+  | Of the frames of a new size, stretched | Before | After |
+  | --- | --- | --- |
+  | A small window, UI thread | 12–41% | 0% |
+  | A small window, render thread | 12–31% | 0% |
+  | The gallery, UI thread | 7% | 0% |
+  | The gallery, render thread | 16% | 0% |
+
+  | Sizes the window took in those 4 s | Before | After |
+  | --- | --- | --- |
+  | A small window, both threads | 409–473 | 445–456 |
+  | The same with an animation in it, render thread | 433–454 | 362–391 |
+  | The gallery, UI thread, two runs | 431, 441 | 396, 331 |
+  | The gallery, render thread, two runs | 409, 402 | 430, 399 |
+
+  So the resize keeps its pace on the render thread, but for a window that is animated meanwhile, and is somewhat
+  slower on the UI thread in an app of the gallery's size. Six sizes given in one turn of the loop still show about
+  one stretched frame, and end with the right one.
+- **State.** Built on `feat/render-thread-macos`. A zoom (a double click on the title bar) is animated by the system
+  from pictures of the window, and is as it was.
+
 ### On macOS the windows draw on the render thread too
 
 - **Question.** The render thread of 2026-12-16 is on Windows only: on macOS a surface is made of a window's view,
@@ -57,9 +100,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   194 are the same to the pixel, and the other four differ in a small area each (Animation, Spinner, Status Label,
   Timeline). A canvas, a title bar of the app's own and a transparent window are the same as well.
 - **State.** Built on `feat/render-thread-macos`. Not decided: a check on a Mac in CI, which would have found the
-  build; the UI thread's loop of a minimized window; the last frame stretched to a new size while a window is
-  resized by the mouse, which a Mac shows on both threads (in 19 of 64 captures on the render thread, in 33 of 70 on
-  the UI thread, on a busy machine).
+  build; the UI thread's loop of a minimized window. The last frame was seen stretched to a new size while a window
+  was resized by the mouse, on both threads: see the entry above.
 
 ## 2026-12-20
 

@@ -98,6 +98,9 @@ struct Frame {
   /// The window's layer, which the engine cannot ask the window for on the render thread.
   #[cfg(all(target_os = "macos", feature = "wgpu"))]
   layer: Option<crate::app::window_layer::WindowLayer>,
+  /// The UI thread waits for the frame, and presents it if the engine leaves that to it.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  ui_presents: bool,
   #[cfg(feature = "canvas")]
   canvases: Vec<crate::canvas::CanvasHandle>,
   #[cfg(feature = "screenshot")]
@@ -146,6 +149,12 @@ struct State {
   /// The refreshes of the window's display say when it takes a frame (`macos::DisplayLink`).
   #[cfg(target_os = "macos")]
   paced: bool,
+  /// The UI thread waits for the frame handed over, and takes its present.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  ui_presents: bool,
+  /// The present the engine left to the UI thread ([`RenderEngine::leave_present`]).
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  present: Option<Box<dyn FnOnce() + Send>>,
   lost: bool,
   /// The render thread panicked with this.
   failed: Option<String>,
@@ -427,6 +436,10 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
   if let Some(layer) = &frame.layer {
     engine.set_window_layer(layer);
   }
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  if frame.ui_presents {
+    engine.leave_present();
+  }
   // SAFETY: see `Handles`.
   let (window_handle, display_handle) = unsafe {
     (
@@ -450,8 +463,15 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
   // The list goes here, not on the UI thread.
   drop(frame.list);
   let awaits;
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  let mut present = engine.take_present();
   let wake = {
     let mut state = window.lock();
+    // The UI thread waits, or it gave up and went on, and the frame is presented here.
+    #[cfg(all(target_os = "macos", feature = "wgpu"))]
+    if state.ui_presents {
+      state.present = present.take();
+    }
     state.drawn += 1;
     state.last_rendered = rendered;
     state.wants_redraw = wants_redraw;
@@ -480,6 +500,11 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
     state.deferred = tries_later || (rendered && state.deferred);
     again && !tries_later
   };
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  if let Some(present) = present {
+    present();
+    crate::app::window_layer::commit_layer_changes();
+  }
   window.changed.notify_all();
   if wake {
     (window.waker)();
@@ -631,6 +656,9 @@ pub(crate) struct ThreadedEngine {
   /// The window's layer and its display's refreshes, from its first frame until its surface is released.
   #[cfg(target_os = "macos")]
   view: Option<macos::View>,
+  /// Whether a frame is shown with the size this thread's transaction gives the window.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  transaction: crate::app::window_layer::WindowTransaction,
 }
 
 impl ThreadedEngine {
@@ -665,6 +693,8 @@ impl ThreadedEngine {
       first_frame: true,
       #[cfg(target_os = "macos")]
       view: None,
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      transaction: Default::default(),
     }
   }
 
@@ -675,6 +705,20 @@ impl ThreadedEngine {
     display: DisplayHandle<'_>,
     #[cfg(feature = "screenshot")] capture: Option<RenderFrameCapture>,
   ) -> bool {
+    // The transaction has a frame of the window: the next is drawn once it ended, and is asked for again until then.
+    #[cfg(all(target_os = "macos", feature = "wgpu"))]
+    let ui_presents = {
+      use crate::app::window_layer::Shown;
+      let shown = self.shown();
+      if shown == Shown::Later {
+        #[cfg(feature = "screenshot")]
+        if let Some(capture) = capture {
+          capture.target.fail("the window was given another size");
+        }
+        return false;
+      }
+      shown == Shown::WithTheWindow && self.sync_next && !self.first_frame
+    };
     // The frame before is drawn first: one frame of a window at a time.
     if !self.window.wait(SYNC_TIMEOUT, |state| state.drawn == state.given) {
       #[cfg(feature = "screenshot")]
@@ -698,6 +742,8 @@ impl ThreadedEngine {
       list: list.clone(),
       #[cfg(all(target_os = "macos", feature = "wgpu"))]
       layer: self.view.as_ref().and_then(macos::View::layer),
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      ui_presents,
       handles: Handles {
         window: window.as_raw(),
         display: display.as_raw(),
@@ -713,6 +759,10 @@ impl ThreadedEngine {
       state.pending = false;
       // What the window waits for from here is this frame's place on the display, not the one before's.
       state.awaiting_slot = false;
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      {
+        state.ui_presents = ui_presents;
+      }
       state.given
     };
     send(Job::Frame(self.id, Box::new(frame)));
@@ -723,6 +773,8 @@ impl ThreadedEngine {
         SYNC_TIMEOUT
       };
       let drawn = self.window.wait(timeout, |state| state.drawn >= given);
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      self.present_here();
       return !drawn || self.window.lock().last_rendered;
     }
     true
@@ -731,6 +783,37 @@ impl ThreadedEngine {
 
 #[cfg(target_os = "macos")]
 impl ThreadedEngine {
+  /// How the frame about to be handed over is shown, in this thread's transaction or by itself.
+  #[cfg(feature = "wgpu")]
+  fn shown(&mut self) -> crate::app::window_layer::Shown {
+    // A test is not on the main thread, and has no layer.
+    #[cfg(test)]
+    if let Some(shown) = tests::shown() {
+      return shown;
+    }
+    let layer = self.view.as_ref().and_then(macos::View::layer);
+    layer.map_or(crate::app::window_layer::Shown::Apart, |layer| {
+      self.transaction.shown(layer.object(), self.sync_next)
+    })
+  }
+
+  /// Presents the frame this thread waited for, where the engine left that to it: in this thread's transaction,
+  /// which gives the window the size the frame was drawn for. One not drawn in time is presented where it is drawn.
+  #[cfg(feature = "wgpu")]
+  fn present_here(&mut self) {
+    let present = {
+      let mut state = self.window.lock();
+      state.ui_presents = false;
+      state.present.take()
+    };
+    if let Some(present) = present {
+      present();
+      if let Some(layer) = self.view.as_ref().and_then(macos::View::layer) {
+        self.transaction.presented(layer.object());
+      }
+    }
+  }
+
   /// The engine let go of the window's surface: its layer is taken out of the view, and its display is listened to
   /// no more.
   fn let_view_go(&mut self) {

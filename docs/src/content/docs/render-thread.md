@@ -79,7 +79,9 @@ What is not put off:
 - **The first frame of a new size.** During a live resize the system stretches the last frame until one of the new
   size is presented, so the pass after a resize hands its frame over and waits until it is drawn, for at most
   250 ms. A window's first frame waits up to 2 s before the window is shown: it makes the device, the swapchain and
-  the pipelines.
+  the pipelines. On macOS the UI thread presents the frame it waited for itself, in the Core Animation transaction
+  that gives the window its new size, so the two reach the display together and the window is not seen stretched. It
+  is so with the render thread off as well.
 - **An input an [MCP](../mcp/) call holds down** (a press, a move while pressed): each call has a pass of its
   own, as a test that drives the window expects.
 
@@ -137,6 +139,11 @@ for its layer on the main thread alone. lurq makes the view's `CAMetalLayer` the
 each frame, with `set_window_layer(&WindowLayer)` (with the `wgpu` feature); `WindowLayer::as_ptr()` is the layer, for
 `wgpu::SurfaceTargetUnsafe::CoreAnimationLayer`. An engine that keeps the layer keeps a clone of the `WindowLayer`,
 and lets it go in `release_window_surface`.
+
+A frame of a new size is shown with the window's new size on macOS only where the main thread presents it, with the
+layer's `presentsWithTransaction` set. Before such a frame lurq calls `leave_present()`: the engine renders and
+submits it, and gives its present to `take_present()` as a closure, which the main thread runs. An engine that does
+neither presents every frame itself, as on Windows, and a window it draws is seen stretched while it is resized.
 
 Three methods let a moved engine start frames when its display can take them, as lurq's engines do; all have
 defaults that do nothing. On macOS lurq listens to the display itself, and an engine does nothing for it.

@@ -602,6 +602,11 @@ harness = false
 required-features = ["winit", "wgpu", "screenshot"]
 
 [[test]]
+name = "native_macos_resize"
+harness = false
+required-features = ["winit", "wgpu"]
+
+[[test]]
 name = "native_macos_edit_menu"
 harness = false
 required-features = ["winit"]
