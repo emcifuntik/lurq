@@ -6,6 +6,10 @@ Added:
 
 - **Android, as experimental: a window in an activity, `WinitWindow::run_in(AndroidApp)`.** The surface is let go in the background and made again after it, `ctx.safe_area()` has the system's bars, the cutout and the keyboard, and the system's fonts are loaded. The software keyboard types into a focused input, corrections and emoji included. What is not done is listed in [Android](docs/src/content/docs/android.md). `crates/mobile_demo` has a Gradle project for it, and is a library beside its binary for that.
 
+Fixed:
+
+- **An emoji of a font that keeps its glyphs as graphs of shapes (`COLR` version 1) is drawn.** Newer builds of Noto Color Emoji are such fonts, and Android's own is. The text had the emoji's room and nothing in it, for swash reads layers and bitmaps only. skrifa walks the graph now and tiny-skia paints it, both of which lurq has already; it takes the `canvas` feature, which is on by default. A sweep gradient is painted in the mean of its colours.
+
 ## 0.85.2 — 2026-12-23
 
 Changed:
