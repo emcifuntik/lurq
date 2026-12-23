@@ -1,0 +1,96 @@
+name: Apple build
+
+# lurq on Apple's systems: what is compiled for macOS and iOS alone is seen by no other workflow, and 0.84.0 to
+# 0.85.1 were published with an error in it. lurq must build for both, with its default features, and the tests of
+# the render thread, which open no window, must pass on a Mac.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    # A pull request is checked only where it changes the version of a crate lurq publishes: these are the manifests
+    # that say it, and the job `version` tells whether one of them does.
+    paths:
+      - "crates/lurq/Cargo.toml"
+      - "crates/lurq_macros/Cargo.toml"
+      - "crates/lurq_js/Cargo.toml"
+      - "crates/lurq_js_macros/Cargo.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The manifests of the crates lurq publishes, whose versions a release changes.
+  CRATES: crates/lurq/Cargo.toml crates/lurq_macros/Cargo.toml crates/lurq_js/Cargo.toml crates/lurq_js_macros/Cargo.toml
+
+jobs:
+  version:
+    # On a pull request: whether it changes the version of a crate lurq publishes. The checks are for those, and a pull
+    # request that changes no version runs nothing here; a push to master and a run by hand run them as before.
+    runs-on: ubuntu-latest
+    outputs:
+      bumped: ${{ steps.bumped.outputs.bumped }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: A version changed
+        id: bumped
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The diff is read whole first: with pipefail, a grep that stops at the first line would fail the diff it
+          # cut short.
+          changed="$(git diff "$BASE...$HEAD" -- $CRATES)"
+          if grep -qE '^[+-]version = ' <<< "$changed"; then
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No crate's version changes: nothing to check."
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: version
+    if: needs.version.outputs.bumped == 'true'
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Rust with the iOS target
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-apple-ios
+          rustup default stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: apple-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: lurq on macOS
+        run: cargo check -p lurq --locked
+
+      - name: lurq on iOS
+        run: cargo check -p lurq --locked --target aarch64-apple-ios
+
+      - name: The render thread's tests
+        run: cargo test -p lurq --locked --lib render_thread
