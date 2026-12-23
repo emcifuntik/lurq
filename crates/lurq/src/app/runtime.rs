@@ -2489,8 +2489,8 @@ impl Tree {
   /// input. The engines of every window are on one render thread, where they share their device. An engine that
   /// cannot be moved there ([`RenderEngine::take_send`]) draws on this thread as before.
   ///
-  /// Off for a tree; the winit shell turns it on for its windows on Windows (`LURQ_RENDER_THREAD=0` keeps them on
-  /// the UI thread). Told before the tree's engine is made, or the engine made with the tree's factory is made
+  /// Off for a tree; the winit shell turns it on for its windows on Windows and macOS (`LURQ_RENDER_THREAD=0` keeps
+  /// them on the UI thread). Told before the tree's engine is made, or the engine made with the tree's factory is made
   /// again for it.
   pub fn set_render_thread(&mut self, on: bool) {
     if self.render_thread == on {
@@ -2516,7 +2516,8 @@ impl Tree {
 
   #[cfg_attr(not(feature = "devtools"), allow(dead_code))]
   fn apply_render_engine_factory_to_secondary(&self, window: &mut SecondaryWindow) {
-    window.tree.render_thread = self.render_thread;
+    // An engine the window's `build` gave it was made before the window heard where it draws: it is made again there.
+    window.tree.set_render_thread(self.render_thread);
     if window.open
       && window.tree.render_engine.is_none()
       && let Some(factory) = &self.render_engine_factory
