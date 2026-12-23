@@ -15,16 +15,18 @@
 //! - A frame is a copy of the render list: the UI thread builds the next one while the render thread draws this. The
 //!   glyph atlas in it is a snapshot (`Arc` pixels).
 //! - At most one frame of a window is drawn at a time, and the next one starts when the window's swapchain can take it.
-//!   Once a frame is presented the render thread waits for the display to take it
-//!   ([`RenderEngine::frame_slot_waitable`]), and until then the window is not ready
-//!   ([`RenderEngine::ready_for_frame`]): the shell starts no pass, and the inputs that come meanwhile go into the next
-//!   frame, which is built when it can be shown at once. The render thread wakes the window's loop when it is ready. A
-//!   frame built before, and drawn when the display takes it, would show inputs a refresh old.
+//!   Once a frame is presented the window waits for the display to take it (on Windows the render thread waits, on
+//!   [`RenderEngine::frame_slot_waitable`]; on macOS the display's refreshes tell, `macos::DisplayLink`), and until
+//!   then the window is not ready ([`RenderEngine::ready_for_frame`]): the shell starts no pass, and the inputs that
+//!   come meanwhile go into the next frame, which is built when it can be shown at once. The window's loop is woken
+//!   when it is ready. A frame built before, and drawn when the display takes it, would show inputs a refresh old.
 //! - The first frame after a resize is drawn before the tree goes on (for at most [`SYNC_TIMEOUT`]): during a live
-//!   resize Windows stretches the last frame it got until one of the new size is presented.
+//!   resize the system stretches the last frame it got until one of the new size is presented.
 //! - Canvases are drawn by the app on the UI thread and read by the engine as it draws: a tree that has canvases waits
 //!   for its frame to be drawn before it paints them again ([`RenderEngine::finish_frames`]).
 //! - Taking the window's surface away waits until the engine let go of it.
+//! - What macOS asks of the main thread alone is done there: the window's layer is made as its first frame is handed
+//!   over (`app::window_layer`), and the engine makes its surface of the layer.
 //!
 //! A panic on the render thread is a fault of lurq's: the next call of any window's engine panics with it, a window's
 //! made after it too.
@@ -44,6 +46,9 @@ use crate::{
   app::{render_engine::RenderEngine, window::WindowWaker},
   layout::render_list::RenderList,
 };
+
+#[cfg(target_os = "macos")]
+mod macos;
 
 /// How long the UI thread waits for a frame it must not go on without (after a resize, before painting canvases
 /// again, before handing over the next): long enough for a slow frame, short enough that a hung device does not
@@ -90,6 +95,12 @@ unsafe impl Send for Handles {}
 struct Frame {
   list: RenderList,
   handles: Handles,
+  /// The window's layer, which the engine cannot ask the window for on the render thread.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  layer: Option<crate::app::window_layer::WindowLayer>,
+  /// The UI thread waits for the frame, and presents it if the engine leaves that to it.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  ui_presents: bool,
   #[cfg(feature = "canvas")]
   canvases: Vec<crate::canvas::CanvasHandle>,
   #[cfg(feature = "screenshot")]
@@ -135,6 +146,15 @@ struct State {
   awaiting_slot: bool,
   /// The tree put a frame off for the window was not ready: the loop is woken when it is.
   deferred: bool,
+  /// The refreshes of the window's display say when it takes a frame (`macos::DisplayLink`).
+  #[cfg(target_os = "macos")]
+  paced: bool,
+  /// The UI thread waits for the frame handed over, and takes its present.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  ui_presents: bool,
+  /// The present the engine left to the UI thread ([`RenderEngine::leave_present`]).
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  present: Option<Box<dyn FnOnce() + Send>>,
   lost: bool,
   /// The render thread panicked with this.
   failed: Option<String>,
@@ -169,6 +189,23 @@ impl Window {
     }
     done(&state)
   }
+
+  /// The display took the window's frame: the window is ready for its next one, and its loop is woken if it put a
+  /// frame off.
+  fn slot_ready(&self) {
+    let wake = {
+      let mut state = self.lock();
+      if !state.awaiting_slot {
+        return;
+      }
+      state.awaiting_slot = false;
+      std::mem::take(&mut state.deferred)
+    };
+    self.changed.notify_all();
+    if wake {
+      (self.waker)();
+    }
+  }
 }
 
 /// The render thread's panic, once it panicked: a window made after it, which the thread never heard of, hears of it
@@ -202,6 +239,8 @@ fn service() -> &'static Service {
         #[cfg(windows)]
         let interrupt = interrupt.clone();
         move || {
+          #[cfg(target_os = "macos")]
+          macos::work_as_the_ui_does();
           run(
             receiver,
             #[cfg(windows)]
@@ -249,10 +288,10 @@ fn run(receiver: mpsc::Receiver<Job>, #[cfg(windows)] interrupt: &Interrupt) {
               #[cfg(windows)]
               interrupt,
             );
-            continue;
           }
-          match receiver.recv() {
-            Ok(job) => job,
+          match next_job(&receiver, &awaiting) {
+            Ok(Some(job)) => job,
+            Ok(None) => continue,
             Err(_) => break,
           }
         }
@@ -275,7 +314,7 @@ fn run(receiver: mpsc::Receiver<Job>, #[cfg(windows)] interrupt: &Interrupt) {
           // Dropped here: a wgpu engine's extensions are shut down on the thread that drew with them.
           awaiting.retain(|awaited| awaited.id != id);
           if let Some(Drawn { engine, window, .. }) = engines.remove(&id) {
-            drop(engine);
+            in_pool(|| drop(engine));
             window.lock().removed = true;
             window.changed.notify_all();
           }
@@ -305,7 +344,7 @@ fn run(receiver: mpsc::Receiver<Job>, #[cfg(windows)] interrupt: &Interrupt) {
         }
         Job::Frame(id, frame) => {
           if let Some(drawn) = engines.get_mut(&id)
-            && draw(drawn, *frame)
+            && in_pool(|| draw(drawn, *frame))
           {
             // A wait for the slot of the frame before is a wait for this one's now.
             awaiting.retain(|awaited| awaited.id != id);
@@ -317,7 +356,7 @@ fn run(receiver: mpsc::Receiver<Job>, #[cfg(windows)] interrupt: &Interrupt) {
         }
         Job::Release(id) => {
           if let Some(drawn) = engines.get_mut(&id) {
-            drawn.engine.release_window_surface();
+            in_pool(|| drawn.engine.release_window_surface());
             drawn.window.lock().released += 1;
             drawn.window.changed.notify_all();
           }
@@ -343,6 +382,32 @@ fn run(receiver: mpsc::Receiver<Job>, #[cfg(windows)] interrupt: &Interrupt) {
   }
 }
 
+/// The next job, once the windows in `awaiting` were looked at; none when it is time to look at them again. Until
+/// then a job is waited for, and no longer than the first of the windows waits for its display.
+fn next_job(receiver: &mpsc::Receiver<Job>, awaiting: &[Awaiting]) -> Result<Option<Job>, mpsc::RecvError> {
+  let Some(until) = awaiting.iter().map(|awaited| awaited.until).min() else {
+    return receiver.recv().map(Some);
+  };
+  // On Windows the wait was on the displays themselves.
+  if cfg!(windows) {
+    return Ok(None);
+  }
+  match receiver.recv_timeout(until.saturating_duration_since(Instant::now())) {
+    Ok(job) => Ok(Some(job)),
+    Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+    Err(mpsc::RecvTimeoutError::Disconnected) => Err(mpsc::RecvError),
+  }
+}
+
+/// Runs what calls the system's objects on the render thread, which has no run loop to let go of what they leave to
+/// be released later.
+fn in_pool<R>(work: impl FnOnce() -> R) -> R {
+  #[cfg(target_os = "macos")]
+  return objc2::rc::autoreleasepool(|_| work());
+  #[cfg(not(target_os = "macos"))]
+  work()
+}
+
 /// A window's engine on the render thread.
 struct Drawn {
   engine: SendEngine,
@@ -354,8 +419,8 @@ struct Drawn {
   profile: Option<crate::app::profiler::ProfileContext>,
 }
 
-/// Draws a window's frame; returns whether it was presented, and the window now waits for its swapchain to take
-/// the next.
+/// Draws a window's frame; returns whether the window now waits for its swapchain to take the next: the frame was
+/// presented, or could not be and is tried again no sooner than the display refreshes.
 fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
   let Drawn {
     engine,
@@ -367,6 +432,14 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
   let scope = drawn.profile.as_ref().map(|context| context.begin_render());
   #[cfg(feature = "canvas")]
   engine.prepare_canvases(&frame.canvases);
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  if let Some(layer) = &frame.layer {
+    engine.set_window_layer(layer);
+  }
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  if frame.ui_presents {
+    engine.leave_present();
+  }
   // SAFETY: see `Handles`.
   let (window_handle, display_handle) = unsafe {
     (
@@ -389,8 +462,16 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
   }
   // The list goes here, not on the UI thread.
   drop(frame.list);
+  let awaits;
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  let mut present = engine.take_present();
   let wake = {
     let mut state = window.lock();
+    // The UI thread waits, or it gave up and went on, and the frame is presented here.
+    #[cfg(all(target_os = "macos", feature = "wgpu"))]
+    if state.ui_presents {
+      state.present = present.take();
+    }
     state.drawn += 1;
     state.last_rendered = rendered;
     state.wants_redraw = wants_redraw;
@@ -405,27 +486,36 @@ fn draw(drawn: &mut Drawn, frame: Frame) -> bool {
       state.profile = profile;
       state.layers = layers;
     }
-    state.awaiting_slot = rendered;
-    if !rendered {
-      // Woken below: a frame put off is asked for again now.
-      state.deferred = false;
-    }
-    let wake = !rendered || wants_redraw || lost || opaque_now;
-    state.pending |= wake;
-    wake
+    let again = !rendered || wants_redraw || lost || opaque_now;
+    state.pending |= again;
+    // A window that cannot be seen is given nothing to draw to, and asked again at once it would turn the loop as
+    // fast as it can. Where the display's refreshes are listened to, the next try waits for one as a frame does.
+    #[cfg(target_os = "macos")]
+    let tries_later = !rendered && !lost && state.paced;
+    #[cfg(not(target_os = "macos"))]
+    let tries_later = false;
+    awaits = rendered || tries_later;
+    state.awaiting_slot = awaits;
+    // Woken below, or by the refresh: a frame put off is asked for again then.
+    state.deferred = tries_later || (rendered && state.deferred);
+    again && !tries_later
   };
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  if let Some(present) = present {
+    present();
+    crate::app::window_layer::commit_layer_changes();
+  }
   window.changed.notify_all();
   if wake {
     (window.waker)();
   }
-  rendered
+  awaits
 }
 
 /// A window whose frame was presented, waiting for its swapchain to take the next.
 struct Awaiting {
   id: u64,
   /// When the wait gives up: a window that cannot be seen may not be taken frames from at all.
-  #[cfg_attr(not(windows), allow(dead_code))]
   until: Instant,
 }
 
@@ -433,6 +523,9 @@ struct Awaiting {
 /// windows whose can that they are ready. A window whose engine cannot tell, or whose wait gave up, is ready at once.
 ///
 /// One wait for all of them: a window is ready when its own display takes its frame, whatever the others' do.
+///
+/// On macOS the displays are not waited for here: their refreshes come on the main thread, which tells the windows
+/// itself (`macos::DisplayLink`). What is left here is a window no refresh came for in time.
 fn wait_for_slots(
   engines: &mut HashMap<u64, Drawn>,
   awaiting: &mut Vec<Awaiting>,
@@ -459,7 +552,14 @@ fn wait_for_slots(
       }
       return true;
     }
-    slot_ready(drawn);
+    #[cfg(target_os = "macos")]
+    {
+      let state = drawn.window.lock();
+      if state.paced && state.awaiting_slot && entry.until > Instant::now() {
+        return true;
+      }
+    }
+    drawn.window.slot_ready();
     false
   });
   #[cfg(windows)]
@@ -472,23 +572,10 @@ fn wait_for_slots(
       let id = waited[index].0;
       if let Some(drawn) = engines.get_mut(&id) {
         drawn.engine.frame_slot_taken();
-        slot_ready(drawn);
+        drawn.window.slot_ready();
       }
       awaiting.retain(|awaited| awaited.id != id);
     }
-  }
-}
-
-/// Tells a window's tree it is ready for its next frame, waking its loop if it put a frame off.
-fn slot_ready(drawn: &Drawn) {
-  let wake = {
-    let mut state = drawn.window.lock();
-    state.awaiting_slot = false;
-    std::mem::take(&mut state.deferred)
-  };
-  drawn.window.changed.notify_all();
-  if wake {
-    (drawn.window.waker)();
   }
 }
 
@@ -566,6 +653,12 @@ pub(crate) struct ThreadedEngine {
   sync_next: bool,
   /// No frame was drawn on the window's surface yet: the next waits for it longer ([`FIRST_FRAME_TIMEOUT`]).
   first_frame: bool,
+  /// The window's layer and its display's refreshes, from its first frame until its surface is released.
+  #[cfg(target_os = "macos")]
+  view: Option<macos::View>,
+  /// Whether a frame is shown with the size this thread's transaction gives the window.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  transaction: crate::app::window_layer::WindowTransaction,
 }
 
 impl ThreadedEngine {
@@ -598,6 +691,10 @@ impl ThreadedEngine {
       transparent: None,
       sync_next: true,
       first_frame: true,
+      #[cfg(target_os = "macos")]
+      view: None,
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      transaction: Default::default(),
     }
   }
 
@@ -608,6 +705,20 @@ impl ThreadedEngine {
     display: DisplayHandle<'_>,
     #[cfg(feature = "screenshot")] capture: Option<RenderFrameCapture>,
   ) -> bool {
+    // The transaction has a frame of the window: the next is drawn once it ended, and is asked for again until then.
+    #[cfg(all(target_os = "macos", feature = "wgpu"))]
+    let ui_presents = {
+      use crate::app::window_layer::Shown;
+      let shown = self.shown();
+      if shown == Shown::Later {
+        #[cfg(feature = "screenshot")]
+        if let Some(capture) = capture {
+          capture.target.fail("the window was given another size");
+        }
+        return false;
+      }
+      shown == Shown::WithTheWindow && self.sync_next && !self.first_frame
+    };
     // The frame before is drawn first: one frame of a window at a time.
     if !self.window.wait(SYNC_TIMEOUT, |state| state.drawn == state.given) {
       #[cfg(feature = "screenshot")]
@@ -620,8 +731,19 @@ impl ThreadedEngine {
       self.window.lock().deferred = true;
       return false;
     }
+    #[cfg(target_os = "macos")]
+    if let Some(main) = objc2::MainThreadMarker::new() {
+      let view = self
+        .view
+        .get_or_insert_with(|| macos::View::new(window, &self.window, main));
+      view.frame_handed_over();
+    }
     let frame = Frame {
       list: list.clone(),
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      layer: self.view.as_ref().and_then(macos::View::layer),
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      ui_presents,
       handles: Handles {
         window: window.as_raw(),
         display: display.as_raw(),
@@ -635,6 +757,12 @@ impl ThreadedEngine {
       let mut state = self.window.lock();
       state.given += 1;
       state.pending = false;
+      // What the window waits for from here is this frame's place on the display, not the one before's.
+      state.awaiting_slot = false;
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      {
+        state.ui_presents = ui_presents;
+      }
       state.given
     };
     send(Job::Frame(self.id, Box::new(frame)));
@@ -645,9 +773,57 @@ impl ThreadedEngine {
         SYNC_TIMEOUT
       };
       let drawn = self.window.wait(timeout, |state| state.drawn >= given);
+      #[cfg(all(target_os = "macos", feature = "wgpu"))]
+      self.present_here();
       return !drawn || self.window.lock().last_rendered;
     }
     true
+  }
+}
+
+#[cfg(target_os = "macos")]
+impl ThreadedEngine {
+  /// How the frame about to be handed over is shown, in this thread's transaction or by itself.
+  #[cfg(feature = "wgpu")]
+  fn shown(&mut self) -> crate::app::window_layer::Shown {
+    // A test is not on the main thread, and has no layer.
+    #[cfg(test)]
+    if let Some(shown) = tests::shown() {
+      return shown;
+    }
+    let layer = self.view.as_ref().and_then(macos::View::layer);
+    layer.map_or(crate::app::window_layer::Shown::Apart, |layer| {
+      self.transaction.shown(layer.object(), self.sync_next)
+    })
+  }
+
+  /// Presents the frame this thread waited for, where the engine left that to it: in this thread's transaction,
+  /// which gives the window the size the frame was drawn for. One not drawn in time is presented where it is drawn.
+  #[cfg(feature = "wgpu")]
+  fn present_here(&mut self) {
+    let present = {
+      let mut state = self.window.lock();
+      state.ui_presents = false;
+      state.present.take()
+    };
+    if let Some(present) = present {
+      present();
+      if let Some(layer) = self.view.as_ref().and_then(macos::View::layer) {
+        self.transaction.presented(layer.object());
+      }
+    }
+  }
+
+  /// The engine let go of the window's surface: its layer is taken out of the view, and its display is listened to
+  /// no more.
+  fn let_view_go(&mut self) {
+    // The view was made on the main thread, where the window is let go of too.
+    if let Some(view) = self.view.take()
+      && let Some(main) = objc2::MainThreadMarker::new()
+    {
+      self.window.lock().paced = false;
+      view.remove(main);
+    }
   }
 }
 
@@ -660,6 +836,8 @@ impl Drop for ThreadedEngine {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
       self.window.wait(RELEASE_TIMEOUT, |state| state.removed)
     }));
+    #[cfg(target_os = "macos")]
+    self.let_view_go();
   }
 }
 
@@ -741,6 +919,8 @@ impl RenderEngine for ThreadedEngine {
     };
     send(Job::Release(self.id));
     self.window.wait(RELEASE_TIMEOUT, |state| state.released >= asked);
+    #[cfg(target_os = "macos")]
+    self.let_view_go();
     self.sync_next = true;
     self.first_frame = true;
   }

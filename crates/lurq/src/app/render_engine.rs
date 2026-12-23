@@ -97,6 +97,24 @@ pub trait RenderEngine {
   /// The engine draws a window of lurq's own tooling (DevTools), not one of the app's: it runs none of the app's
   /// additions to its frames (a `WgpuFrameExtension`). Told once, as the tree is given the engine.
   fn draws_tooling(&mut self) {}
+  /// The window's Metal layer, told before each frame by lurq's render thread on macOS: an engine that was moved
+  /// there makes its surface of it, for the window's view may be asked for a layer on the main thread alone. It is
+  /// the same one until the window's surface is released ([`release_window_surface`](Self::release_window_surface)).
+  /// An engine that draws on the UI thread is told none, and makes its surface of the window's handle.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  fn set_window_layer(&mut self, _layer: &crate::app::window_layer::WindowLayer) {}
+  /// On macOS, told before a frame the UI thread waits for: where the frame is of another size than the one before,
+  /// the engine does not present it, and leaves that to [`take_present`](Self::take_present). The UI thread presents
+  /// it with the window's new size, in one transaction of Core Animation's, which is a thread's own; presented
+  /// apart, the frame is seen stretched to the size before or after it.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  fn leave_present(&mut self) {}
+  /// The present of the frame just rendered, where the engine left it
+  /// ([`leave_present`](Self::leave_present)). It is run once, before the engine renders again.
+  #[cfg(all(target_os = "macos", feature = "wgpu"))]
+  fn take_present(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
+    None
+  }
   /// Includes culled canvases, which still need queued drawing and readbacks.
   #[cfg(feature = "canvas")]
   fn prepare_canvases(&mut self, canvases: &[crate::canvas::CanvasHandle]) {
