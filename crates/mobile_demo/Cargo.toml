@@ -15,8 +15,8 @@ http = ["lurq/http"]
 probe = ["lurq/perf_profile"]
 
 [dependencies]
-lurq = { version = "=0.85.1", path = "../lurq", default-features = false, features = ["winit", "wgpu", "router", "media"] }
+lurq = { version = "=0.85.2", path = "../lurq", default-features = false, features = ["winit", "wgpu", "router", "media"] }
 
 # Android's emoji are graphs of shapes, which `canvas` brings the painter for.
 [target.'cfg(target_os = "android")'.dependencies]
-lurq = { version = "=0.85.1", path = "../lurq", default-features = false, features = ["canvas"] }
+lurq = { version = "=0.85.2", path = "../lurq", default-features = false, features = ["canvas"] }

@@ -56,6 +56,9 @@ Two things in the manifest, both as the demo has them:
 
 ## What is not done
 
+- **What is typed gets into the log, passwords too.** winit warns, through `tracing`, of every text the keyboard sends,
+  with the text in it. An app that writes its log anywhere should leave out the target `winit`. `GameActivity` logs
+  the same from Java at debug level.
 - **The action key of the keyboard** ("Send", "Search", "Next", and Return in an input of one line) does nothing:
   winit 0.30 drops it. In an input of several lines Return is a line break, and arrives; its key says so, whatever
   `return_key` asks for.

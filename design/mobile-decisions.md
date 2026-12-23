@@ -8,6 +8,17 @@ is in [design-system-plan.md](design-system-plan.md#7-phases-27--components).
 Each entry: **the question**, **the decision**, **why**, and its **state** (proposed, decided, in work on a branch,
 built, dropped). When a decision is replaced, the old entry stays and says what replaced it.
 
+## 2026-12-23
+
+### Android is taken into lurq, as an experimental platform
+
+- **Question.** An outside contributor brought Android to lurq: a window in an activity (PR #429) and the software
+  keyboard (PR #430, a draft on top of it). Android was out of the design system's first scope, and `js-bindings.md`
+  said it was not planned. Is it taken into lurq, and what do the docs promise?
+- **Decision (Ivan, 2026-12-23).** Android is taken into lurq, and the docs call it **experimental**. iOS stays
+  supported. The contributor updates the docs in PR #429.
+- **State.** Decided. The PRs are open, and their reviews ask for fixes before a merge.
+
 ## 2026-12-07
 
 ### Right to left on a phone: the stack, a row's actions and the edge that goes back
@@ -424,4 +435,5 @@ built, dropped). When a decision is replaced, the old entry stays and says what 
 
 - **Decision (plan, goal).** Android, iPad and tablet components, and finished native themes for every platform, are
   not in the design system's first scope; iOS is, with one iOS-looking skin as the proof that a theme can go that far.
+  Android as a platform of lurq was taken in on 2026-12-23 (see the top of this file).
 - **Open question (plan, 12).** Does lurq ship a native-looking iOS theme itself, or leave it to apps?
