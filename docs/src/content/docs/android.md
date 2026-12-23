@@ -1,0 +1,59 @@
+---
+title: Android
+description: Run a lurq app in an Android activity, what the shell does there, and what it does not do yet.
+---
+
+The `winit` shell with the `wgpu` renderer runs the same component tree in an activity of Android as in a desktop
+window. It is young: it was run in an emulator of Android 16 and on no phone, and the list of what is missing is
+below.
+
+`crates/mobile_demo/android` is a complete example: the Gradle project around the demo's library, and the script that
+builds it.
+
+## Setting up
+
+1. Install the NDK and add the targets: `rustup target add aarch64-linux-android x86_64-linux-android`.
+2. Depend on lurq with `default-features = false` and the features you need, `winit` and `wgpu` among them:
+   `file_dialog`, a default one, does not build for Android. `winit` turns on its `GameActivity` by itself.
+3. Make the app a library (`crate-type = ["cdylib"]`) with an `android_main`:
+
+   ```rust
+   #[cfg(target_os = "android")]
+   #[unsafe(no_mangle)]
+   fn android_main(activity: lurq::app::winit_shell::AndroidApp) {
+     window().run_in(activity);
+   }
+   ```
+
+4. Make a Gradle project whose activity extends `com.google.androidgamesdk.GameActivity`, from
+   `androidx.games:games-activity:4.4.0`, and loads the library. The version matters: `android-activity` builds the
+   C++ of that one.
+5. Pack `libc++_shared.so` of the NDK beside the library.
+
+Two things in the manifest, both as the demo has them:
+
+- `android:enableOnBackInvokedCallback="false"`. Without it an app that targets Android 16 is not given the Back key,
+  and the system ends the activity.
+- Every change of the configuration in `android:configChanges`. For one that is not named the system ends the activity
+  and starts another in the same process, which winit 0.30 does not survive.
+
+## What the shell does
+
+- **The surface.** The system takes it while the app is in the background. The engine lets go of it, nothing is drawn,
+  and the first frame after the return makes it again.
+- **The safe area.** `ctx.safe_area()` has the system's bars, the camera's cutout and the keyboard, and an input the
+  keyboard would cover is scrolled into view.
+- **Fonts.** The system's are loaded from `/system/fonts`; Roboto and the Noto families are the generic ones.
+- **Touch, momentum, the coarse pointer and Android's back** are the same code as on iOS and in the browser.
+
+## What is not done
+
+- **Typing.** The keyboard comes up for a focused input, and its text does not arrive.
+- **Back with nothing left to go back to** does nothing; Android would put the app in the background.
+- **The end of the activity.** winit 0.30 ignores it, and the app hangs when the system ends the activity
+  ([winit #4303](https://github.com/rust-windowing/winit/issues/4303)).
+- **The clipboard, links, haptics, the file dialog, the settings of the system** (text size, contrast, reduced
+  motion), **sound and video of `lurq::media`**.
+- **A screen reader.**
+- **An emulator's Vulkan driver** may end a debug build at the names wgpu gives its objects. `WGPU_DEBUG=0` in the
+  environment before the app starts avoids it.

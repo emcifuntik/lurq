@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <!-- Without `enableOnBackInvokedCallback` Android 16 ends the activity on Back and gives the app no key. -->
+  <application
+    android:label="lurq demo"
+    android:theme="@style/Demo"
+    android:enableOnBackInvokedCallback="false">
+    <!-- The changes the window takes itself. For any other the system ends the activity and starts it anew, which
+         winit 0.30 does not survive: rust-windowing/winit#4303. -->
+    <activity
+      android:name=".MainActivity"
+      android:exported="true"
+      android:launchMode="singleTask"
+      android:windowSoftInputMode="adjustResize"
+      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|density|uiMode|navigation|fontScale|locale|layoutDirection">
+      <meta-data android:name="android.app.lib_name" android:value="mobile_demo"/>
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN"/>
+        <category android:name="android.intent.category.LAUNCHER"/>
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>

@@ -3930,7 +3930,11 @@ pub(crate) fn load_platform_fonts(font_system: &mut FontSystem) {
     font_system.db_mut().load_fonts_dir(root.join("System/Library/Fonts"));
   }
 
-  #[cfg(not(any(target_os = "windows", target_os = "ios")))]
+  // fontdb looks into no folder on Android.
+  #[cfg(target_os = "android")]
+  font_system.db_mut().load_fonts_dir("/system/fonts");
+
+  #[cfg(not(any(target_os = "windows", target_os = "ios", target_os = "android")))]
   {
     let _ = font_system;
   }

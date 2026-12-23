@@ -25,6 +25,6 @@ workspace="$SRCROOT/../../.."
 cd "$workspace"
 env -i HOME="$HOME" PATH="$HOME/.cargo/bin:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin" \
   DEVELOPER_DIR="$DEVELOPER_DIR" IPHONEOS_DEPLOYMENT_TARGET="$IPHONEOS_DEPLOYMENT_TARGET" \
-  cargo rustc -p mobile_demo --release --target "$triple" ${CARGO_FEATURES:+--features "$CARGO_FEATURES"} "$@"
+  cargo rustc -p mobile_demo --bin mobile_demo --release --target "$triple" ${CARGO_FEATURES:+--features "$CARGO_FEATURES"} "$@"
 
 cp "target/$triple/release/mobile_demo" "$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
