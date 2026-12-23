@@ -119,16 +119,16 @@ pub struct WinitWindow {
   on_size_changed: Option<SizeChangedFn>,
 }
 
-/// The windows draw on lurq's render thread on Windows (`Tree::set_render_thread`), unless the app said otherwise
-/// ([`WinitWindow::with_render_thread`]) or `LURQ_RENDER_THREAD` is `0`. Elsewhere they draw on the UI thread: macOS
-/// and iOS ask for their views on the main thread when a surface is made of them, which the render thread does not
-/// do yet.
+/// The windows draw on lurq's render thread on Windows and macOS (`Tree::set_render_thread`), unless the app said
+/// otherwise ([`WinitWindow::with_render_thread`]) or `LURQ_RENDER_THREAD` is `0`. Elsewhere they draw on the UI
+/// thread: iOS asks for its views on the main thread when a surface is made of them, which the render thread does
+/// for macOS alone.
 fn draw_on_render_thread(tree: &mut Tree, wanted: bool) {
-  #[cfg(target_os = "windows")]
+  #[cfg(any(target_os = "windows", target_os = "macos"))]
   if wanted && std::env::var_os("LURQ_RENDER_THREAD").is_none_or(|value| value != "0") {
     tree.set_render_thread(true);
   }
-  #[cfg(not(target_os = "windows"))]
+  #[cfg(not(any(target_os = "windows", target_os = "macos")))]
   let _ = (tree, wanted);
 }
 
@@ -149,10 +149,10 @@ impl WinitWindow {
     }
   }
 
-  /// Whether the windows draw on lurq's render thread, on by default where there is one (Windows): the UI thread
-  /// lays a frame out and hands it over, and the render thread encodes, submits and presents it while the UI thread
-  /// goes on to the next input. `false` keeps them on the UI thread, for an app whose own render engine or frame
-  /// extension must stay there. `LURQ_RENDER_THREAD=0` turns it off as well, for a build that did not.
+  /// Whether the windows draw on lurq's render thread, on by default where there is one (Windows and macOS): the
+  /// UI thread lays a frame out and hands it over, and the render thread encodes, submits and presents it while the
+  /// UI thread goes on to the next input. `false` keeps them on the UI thread, for an app whose own render engine or
+  /// frame extension must stay there. `LURQ_RENDER_THREAD=0` turns it off as well, for a build that did not.
   pub fn with_render_thread(mut self, on: bool) -> Self {
     self.render_thread = on;
     self
@@ -814,6 +814,11 @@ impl ManagedWindow {
     let Some(window) = &self.window else {
       return false;
     };
+    // winit tells no size of a window whose surface the system has taken.
+    #[cfg(target_os = "android")]
+    if !android::has_surface() {
+      return false;
+    }
 
     let size = surface_size(window);
     let minimized = window.is_minimized();
@@ -2476,6 +2481,16 @@ impl WinitHandler {
       if self.secondaries.iter().any(|secondary| secondary.index() == index) {
         continue;
       }
+      // An activity has one window, and winit gives every window of it the same id and the same native window.
+      if cfg!(target_os = "android") {
+        if self.main.tree.secondary_window(index).is_some() {
+          tracing::warn!("lurq: an app of Android has one window; another one is closed as it opens");
+          if self.main.tree.close_secondary_window(index) {
+            self.main.request_redraw();
+          }
+        }
+        continue;
+      }
 
       let Some(secondary) = self.main.tree.secondary_window(index) else {
         continue;
@@ -2661,7 +2676,10 @@ impl ApplicationHandler for WinitHandler {
   fn suspended(&mut self, _event_loop: &ActiveEventLoop) {
     android::set_has_surface(false);
     self.main.tree.release_window_surface();
+    // The app's handle of the window points at what the system takes back.
+    self.main.tree.window().set_parent(None);
     self.main.frames.settle();
+    self.main.frames.set_shown(false, &mut self.main.tree);
   }
 
   fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -2670,6 +2688,9 @@ impl ApplicationHandler for WinitHandler {
     self.main.create_window(event_loop, &mut self.app);
     #[cfg(target_os = "android")]
     {
+      let parent = (self.main.window.as_ref()).and_then(crate::app::window::parent::ParentWindow::of);
+      self.main.tree.window().set_parent(parent);
+      self.main.frames.set_shown(true, &mut self.main.tree);
       self.main.tree.request_redraw();
       self.main.request_redraw();
     }
@@ -2851,6 +2872,15 @@ impl ApplicationHandler for WinitHandler {
       self.main.check_redraw();
     }
     self.main.tick();
+    // The bars and the keyboard come and go with no event of winit's: a window that draws nothing would keep the
+    // padding it has.
+    #[cfg(target_os = "android")]
+    if android::has_surface()
+      && let Some(window) = &self.main.window
+      && self.main.tree.window().info().safe_area != android::safe_area(window.scale_factor())
+    {
+      self.main.tree.request_redraw();
+    }
     // What the person set for the whole system, read again each turn: it is a few calls, and the loop turns
     // when the app comes back from the settings or from the control centre, where it is changed.
     #[cfg(target_os = "ios")]

@@ -162,13 +162,13 @@ fn button(label: &str, icon: &str) -> Button {
 }
 
 /// Set while a Load, Save or Export dialog of this process is open.
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 static FILE_DIALOG_OPEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Load, and with a capture Save (a lurq recording file) and Export for the
 /// Firefox Profiler. Each asks for its file on a thread of its own, so the
 /// dialog does not hold up DevTools' passes.
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn files(row: Row, state: &ProfilerState, signal: &Signal<ProfilerState>) -> Row {
   let on_thread = |run: fn(Signal<ProfilerState>)| {
     let signal = signal.clone();
@@ -209,14 +209,14 @@ fn files(row: Row, state: &ProfilerState, signal: &Signal<ProfilerState>) -> Row
   row
 }
 
-/// iOS has no file dialog (`rfd` has no backend for it); the converters stay
+/// iOS and Android have no file dialog (`rfd` has no backend for them); the converters stay
 /// available as `ProfileReport::to_recording_file` and `to_firefox_profile`.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn files(row: Row, _state: &ProfilerState, _signal: &Signal<ProfilerState>) -> Row {
   row
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn load_from_file(signal: Signal<ProfilerState>) {
   let Some(path) = rfd::FileDialog::new()
     .add_filter("lurq recording", &["json"])
@@ -234,7 +234,7 @@ fn load_from_file(signal: Signal<ProfilerState>) {
 }
 
 /// Writes the capture as a lurq recording file, or for the Firefox Profiler.
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 fn save_to_file(signal: Signal<ProfilerState>, firefox: bool) {
   let (filter, file_name) = if firefox {
     ("Firefox Profiler profile", "lurq-firefox-profile.json")

@@ -333,6 +333,13 @@ struct CvMetalTexture {
   ptr: CVMetalTextureRef,
 }
 
+// SAFETY: a `CVMetalTexture` is a CoreFoundation object, whose retain count is atomic, so it may be released on
+// another thread than the one that made it. It is only held here, to be released once: its Metal texture is read
+// where it is made, and wgpu retains that texture apart. The engine that holds it is moved whole
+// (`RenderEngine::take_send`), never shared.
+#[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
+unsafe impl Send for CvMetalTexture {}
+
 #[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
 impl Drop for CvMetalTexture {
   fn drop(&mut self) {
@@ -509,6 +516,11 @@ pub struct WgpuRenderEngine {
   /// surface is.
   #[cfg(windows)]
   composition: Option<crate::app::composition::WindowComposition>,
+  /// The window's layer, where this draws on a thread that may not ask the window for one: its surface is made of it.
+  #[cfg(target_os = "macos")]
+  window_layer: Option<crate::app::window_layer::WindowLayer>,
+  #[cfg(target_os = "macos")]
+  resizing: Resizing,
   /// The errors of the app's own calls on the device that no extension was told of yet.
   untold: app_errors::Untold,
   /// Whether the device is lost: the card was reset or taken away.
@@ -1134,6 +1146,10 @@ impl WgpuRenderEngine {
       transparent: false,
       #[cfg(windows)]
       composition: None,
+      #[cfg(target_os = "macos")]
+      window_layer: None,
+      #[cfg(target_os = "macos")]
+      resizing: Resizing::default(),
       untold: app_errors::Untold::default(),
       lost: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
       device_wait: 0,
@@ -1549,6 +1565,12 @@ impl WgpuRenderEngine {
     }
     #[cfg(not(windows))]
     let _ = drawing;
+    #[cfg(target_os = "macos")]
+    if let Some(layer) = &self.window_layer {
+      let target = wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer.as_ptr());
+      // SAFETY: a live `CAMetalLayer`, which the surface holds.
+      return unsafe { self.instance.as_ref().unwrap().create_surface_unsafe(target) }.unwrap();
+    }
     let handles = WindowDisplayPair { window, display };
     let surface_target = unsafe { wgpu::SurfaceTargetUnsafe::from_display_and_window(&handles, &handles) }.unwrap();
     unsafe { self.instance.as_ref().unwrap().create_surface_unsafe(surface_target) }.unwrap()
@@ -1602,8 +1624,11 @@ impl WgpuRenderEngine {
     }
   }
 
-  /// Tells the compositor of the swap chain wgpu set on the visual as it configured the surface.
+  /// Tells the compositor what wgpu changed as it configured the surface: the swap chain it set on the visual, and on
+  /// macOS the layer's settings.
   fn surface_configured(&self) {
+    #[cfg(target_os = "macos")]
+    crate::app::window_layer::commit_layer_changes();
     #[cfg(windows)]
     if let Some(composition) = &self.composition
       && let Err(error) = composition.commit()
@@ -1675,17 +1700,78 @@ impl WgpuRenderEngine {
       .is_some_and(|config| (config.width, config.height) != (self.width, self.height))
   }
 
+  /// Whether the frame about to be drawn is shown with the window's new size, in the transaction that gives the
+  /// window that size (`WindowTransaction`): on the main thread as the transaction says, on the render thread where
+  /// its present is left to the main thread (`RenderEngine::leave_present`). Tells the layer. `None` where the
+  /// frame is to be drawn later.
+  #[cfg(target_os = "macos")]
+  fn show_with_the_window(&mut self) -> Option<bool> {
+    use crate::app::window_layer::Shown;
+    let left = std::mem::take(&mut self.resizing.leave_present);
+    // One that was left and not taken goes, and its drawable with it: wgpu gives no other while it is out.
+    self.resizing.present = None;
+    let resized = self.surface_size_pending();
+    let resizing = &mut self.resizing;
+    resizing.with_window = false;
+    // SAFETY: the layer is asked for its size and told how it presents, which wgpu asks it at each acquire; nothing
+    // else of the surface is touched.
+    if let Some(surface) = &self.surface
+      && let Some(surface) = unsafe { surface.as_hal::<wgpu::hal::api::Metal>() }
+    {
+      let layer = surface.render_layer().lock();
+      let with_window = match resizing.transaction.shown(&layer, resized) {
+        // The window is not on the screen before its first frame, which has no size to be shown with.
+        _ if !resizing.has_shown => false,
+        Shown::Apart => left,
+        Shown::WithTheWindow => true,
+        Shown::Later => return None,
+      };
+      resizing.with_window = with_window;
+      if layer.presentsWithTransaction() != with_window {
+        layer.setPresentsWithTransaction(with_window);
+      }
+    }
+    resizing.settled = if resizing.with_window {
+      0
+    } else {
+      resizing.settled.saturating_add(1)
+    };
+    Some(resizing.with_window)
+  }
+
+  /// How many frames may wait for the display: see [`SURFACE_FRAME_LATENCY`]. A frame that is shown with the window's
+  /// new size waits for the transaction it is in beside the one on the screen, and with one more drawable the next
+  /// is not held up by the two. A window whose content moves draws other frames between two sizes, and the surface is
+  /// not configured again for each: it goes back once the size stays.
+  fn frame_latency(&self) -> u32 {
+    #[cfg(target_os = "macos")]
+    if self.resizing.settled < Resizing::SETTLED {
+      return SURFACE_FRAME_LATENCY + 1;
+    }
+    SURFACE_FRAME_LATENCY
+  }
+
   /// Reconfigures the surface once for however many `resize` calls arrived since the last frame.
   fn apply_pending_surface_size(&mut self) {
-    if !self.surface_size_pending() {
+    let resized = self.surface_size_pending();
+    let latency = self.frame_latency();
+    let another_latency = self
+      .surface_config
+      .as_ref()
+      .is_some_and(|config| config.desired_maximum_frame_latency != latency);
+    if !resized && !another_latency {
       return;
     }
     if let (Some(config), Some(device), Some(surface)) = (&mut self.surface_config, &self.device, &self.surface) {
       config.width = self.width;
       config.height = self.height;
+      config.desired_maximum_frame_latency = latency;
       surface.configure(device, config);
     }
     self.surface_configured();
+    if !resized {
+      return;
+    }
     // A window of another size has other pixels behind its glass.
     if let Some(compositor) = self.layer_compositor.as_mut() {
       compositor.forget_backdrops();
@@ -2585,6 +2671,21 @@ mod extension_tests {
 }
 
 impl RenderEngine for WgpuRenderEngine {
+  #[cfg(target_os = "macos")]
+  fn set_window_layer(&mut self, layer: &crate::app::window_layer::WindowLayer) {
+    self.window_layer = Some(layer.clone());
+  }
+
+  #[cfg(target_os = "macos")]
+  fn leave_present(&mut self) {
+    self.resizing.leave_present = true;
+  }
+
+  #[cfg(target_os = "macos")]
+  fn take_present(&mut self) -> Option<Box<dyn FnOnce() + Send>> {
+    self.resizing.present.take()
+  }
+
   // In a browser the engine holds the page canvas's surface in an `Rc` and is not `Send`: it draws where it is made,
   // as the trait's default says, and a browser has no render thread of lurq's.
   #[cfg(not(target_arch = "wasm32"))]
@@ -2668,6 +2769,18 @@ impl RenderEngine for WgpuRenderEngine {
       }
       return false;
     }
+    #[cfg(target_os = "macos")]
+    let left_to_ui = {
+      let left = self.resizing.leave_present;
+      let Some(with_window) = self.show_with_the_window() else {
+        #[cfg(feature = "screenshot")]
+        if let Some(capture) = self.pending_frame_capture.take() {
+          capture.target.fail("the window was given another size");
+        }
+        return false;
+      };
+      with_window && left
+    };
     self.apply_pending_surface_size();
     let _init_dur = profile_elapsed!(_init_start);
     #[cfg(feature = "perf_profile")]
@@ -4161,6 +4274,24 @@ impl RenderEngine for WgpuRenderEngine {
     if self.device_is_lost() {
       output.texture().destroy();
     }
+    #[cfg(target_os = "macos")]
+    {
+      let on_screen = matches!(output, FrameTarget::Surface(_));
+      self.resizing.has_shown |= on_screen;
+      if on_screen && self.resizing.with_window && !left_to_ui {
+        self.resizing.presented_in_transaction(surface);
+      }
+      if left_to_ui {
+        let queue = queue.clone();
+        self.resizing.present = Some(Box::new(move || {
+          let _own = app_errors::OwnWork::begin();
+          output.present(&queue);
+        }));
+      } else {
+        output.present(queue);
+      }
+    }
+    #[cfg(not(target_os = "macos"))]
     output.present(queue);
     let _present_dur = profile_elapsed!(_present_start);
     #[cfg(feature = "perf_profile")]
@@ -4252,6 +4383,11 @@ impl RenderEngine for WgpuRenderEngine {
     {
       self.composition = None;
     }
+    #[cfg(target_os = "macos")]
+    {
+      self.window_layer = None;
+      self.resizing = Resizing::default();
+    }
     self.frame_slot_waited = false;
   }
 
@@ -4267,6 +4403,49 @@ impl RenderEngine for WgpuRenderEngine {
   #[cfg(feature = "perf_profile")]
   fn layer_profile(&self) -> Option<crate::app::profile_types::LayerProfile> {
     Some(self.last_layer_profile)
+  }
+}
+
+/// How the frames of a window being resized are shown on macOS: see `WgpuRenderEngine::show_with_the_window`.
+#[cfg(target_os = "macos")]
+struct Resizing {
+  transaction: crate::app::window_layer::WindowTransaction,
+  /// A frame was presented on the surface.
+  has_shown: bool,
+  /// How many frames were drawn since the last that was shown with a new size.
+  settled: u32,
+  /// The frame being drawn is shown with the window's new size.
+  with_window: bool,
+  /// The next frame's present is left to who asked for it.
+  leave_present: bool,
+  /// The present that was left.
+  present: Option<Box<dyn FnOnce() + Send>>,
+}
+
+#[cfg(target_os = "macos")]
+impl Default for Resizing {
+  fn default() -> Self {
+    Self {
+      transaction: Default::default(),
+      has_shown: false,
+      settled: Self::SETTLED,
+      with_window: false,
+      leave_present: false,
+      present: None,
+    }
+  }
+}
+
+#[cfg(target_os = "macos")]
+impl Resizing {
+  /// How many frames of one size say that the window is not being resized any more.
+  const SETTLED: u32 = 30;
+
+  fn presented_in_transaction(&mut self, surface: &wgpu::Surface<'_>) {
+    // SAFETY: the layer is asked for its size.
+    if let Some(surface) = unsafe { surface.as_hal::<wgpu::hal::api::Metal>() } {
+      self.transaction.presented(&surface.render_layer().lock());
+    }
   }
 }
 

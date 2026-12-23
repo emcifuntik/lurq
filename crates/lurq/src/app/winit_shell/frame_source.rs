@@ -42,6 +42,12 @@ impl FrameSource {
     self.pacing.handle_event(event);
   }
 
+  /// The system gave the window a surface to be seen in, or took it. winit has no event for it on Android.
+  #[cfg(target_os = "android")]
+  pub(super) fn set_shown(&mut self, shown: bool, tree: &mut Tree) {
+    self.pacing.set_occluded(!shown, tree);
+  }
+
   /// Asks for a frame, once until it starts.
   pub(super) fn request(&mut self, window: &Window) {
     if self.pending {
