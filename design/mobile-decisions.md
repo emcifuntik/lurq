@@ -10,13 +10,13 @@ built, dropped). When a decision is replaced, the old entry stays and says what 
 
 ## 2026-12-23
 
-### Android is taken into lurq, and is experimental together with iOS
+### Android is taken into lurq, as an experimental platform
 
 - **Question.** An outside contributor brought Android to lurq: a window in an activity (PR #429) and the software
   keyboard (PR #430, a draft on top of it). Android was out of the design system's first scope, and `js-bindings.md`
   said it was not planned. Is it taken into lurq, and what do the docs promise?
-- **Decision (Ivan, 2026-12-23).** Android is taken into lurq. The docs call both **iOS and Android experimental**;
-  iOS was written as supported until now. The contributor updates the docs in PR #429.
+- **Decision (Ivan, 2026-12-23).** Android is taken into lurq, and the docs call it **experimental**. iOS stays
+  supported. The contributor updates the docs in PR #429.
 - **State.** Decided. The PRs are open, and their reviews ask for fixes before a merge.
 
 ## 2026-12-07
