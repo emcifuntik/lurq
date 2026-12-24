@@ -78,7 +78,9 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
 - Where a field is, the DevTools protocol says and not the script: a frame of another site is a session of its own, and
   where it stands is asked of the one around it.
 - The browser shows a `<datalist>` wherever a field has one, so a field has none while it is typed in.
-- What is drawn (`crates/lurq_browser/src/over/`) is beside the page in the tree. What closes unanswered is refused there
+- A press on the field closes what it opened. It is taken over the field, for the page would open it again.
+- What is drawn (`crates/lurq_browser/src/over/`) is beside the page in the tree, on top of it in a `Stack`: in a row a
+  press on it went to the page too. What closes unanswered is refused there
   and then, not when its component is let go of, or the page's scripts would stand still meanwhile.
 - Nobody can answer for a page in no view, so there all is refused at once. Only the dialogs of its scripts wait, where
   an agent has the page on its desk and may answer them.

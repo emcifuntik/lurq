@@ -7,6 +7,7 @@ use std::{
 };
 
 use lurq::{
+  app::component::DevtoolsInspectable,
   core::Signal,
   images::{CardFrame, CardFrames, CardSurface, ImageData, NativeImageData, card_frames_adapter},
 };
@@ -62,10 +63,16 @@ fn is_on_a_screen(window: isize) -> bool {
   }
 }
 
+/// What lurq draws the page's frames from.
+#[derive(Clone)]
+pub(crate) struct Picture(pub ImageData);
+
+impl DevtoolsInspectable for Picture {}
+
 pub(crate) struct Sink {
   pub shown_in: Mutex<Option<ShownIn>>,
   pub frames: Mutex<Option<CardFrames>>,
-  pub picture: Signal<Option<ImageData>>,
+  pub picture: Signal<Option<Picture>>,
 }
 
 impl Sink {
@@ -135,8 +142,8 @@ impl FrameSink for Sink {
     *frames = Some(new.clone());
     drop(frames);
     let (width, height) = frame.size;
-    self
-      .picture
-      .set(Some(NativeImageData::from_card_frames(width, height, new).image_data()));
+    self.picture.set(Some(Picture(
+      NativeImageData::from_card_frames(width, height, new).image_data(),
+    )));
   }
 }

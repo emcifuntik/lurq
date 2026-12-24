@@ -13,7 +13,7 @@ use lurq::{
       MouseEvent, PointerKind, ScrollEvent, TextComposer, TouchEvent,
     },
   },
-  components::{self, Row},
+  components::{self, Row, Stack},
   core::{ElementRect, ElementRef, VisibilityObserver, VisibilityOptions},
   node::{CursorIcon, Element, dimension::Dimension},
   raw_window_handle::RawWindowHandle,
@@ -22,7 +22,7 @@ use lurq_browser_engine::{Button, Dragged, Finger, FrameSink, InWindow, Input, K
 
 use crate::{
   WebPage, over,
-  sink::{ShownIn, ViewId},
+  sink::{Picture, ShownIn, ViewId},
 };
 
 const DOUBLE: (Duration, i32) = (Duration::from_millis(500), 4);
@@ -209,7 +209,7 @@ impl Component for WebViewHost {
       .ref_element(self.area.clone())
       .width(Dimension::Pct(100.0))
       .height(Dimension::Pct(100.0))
-      .cursor(page.0.said.cursor.get())
+      .cursor(cursor(page.0.said.cursor.get()))
       .describe("a11y_role", "document")
       .describe("a11y_name", page.title().get())
       .focusable(true)
@@ -241,7 +241,8 @@ impl Component for WebViewHost {
       .on_file_drag_leave(move || left.drag((0.0, 0.0), Dragged::Leave))
       .on_file_drop(move |event: FileDropEvent| dropped.drag((event.x, event.y), Dragged::Drop));
     let full = Dimension::Pct(100.0);
-    Row::new()
+    // Of a stack: what is over the page takes its presses from it.
+    Stack::new()
       .width(full)
       .height(full)
       .child(area)
@@ -266,7 +267,7 @@ impl Component for Pixels {
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
     let full = Dimension::Pct(100.0);
     match ctx.props::<WebView>().page.0.sink.picture.get() {
-      Some(picture) => Element::from(components::Image::new(picture).width(full).height(full)),
+      Some(Picture(picture)) => Element::from(components::Image::new(picture).width(full).height(full)),
       None => Row::new().width(full).height(full).into(),
     }
   }
@@ -441,7 +442,10 @@ impl To {
   }
 }
 
-pub fn cursor(number: u32) -> CursorIcon {
+/// `IDC_ARROW`.
+pub(crate) const ARROW: u32 = 32512;
+
+fn cursor(number: u32) -> CursorIcon {
   match number {
     0 => CursorIcon::None,
     32513 => CursorIcon::Text,

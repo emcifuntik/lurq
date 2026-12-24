@@ -8,9 +8,9 @@ use lurq::{
   node::{Element, dimension::Dimension},
   ui::{Button, EmptyState, MessageBox, MessageBoxRole, MessageBoxVariant, current_locale, icons},
 };
-use lurq_browser_engine::Life;
 
 use super::{Place, layer};
+use crate::Life;
 
 pub(super) struct RestHost {
   asks: Signal<bool>,

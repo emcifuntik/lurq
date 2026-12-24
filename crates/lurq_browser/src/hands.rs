@@ -6,7 +6,10 @@ use std::{
   time::{Duration, Instant},
 };
 
-use lurq::core::Signal;
+use lurq::{
+  app::component::{DevtoolsFormatter, DevtoolsInspectable},
+  core::Signal,
+};
 use lurq_browser_engine::StaysAwake;
 
 use crate::{WebPage, tell};
@@ -24,6 +27,12 @@ pub enum AtWork {
   Person,
   /// The agent asks this of the person, in words of its own, and waits as above.
   Asks(String),
+}
+
+impl DevtoolsInspectable for AtWork {
+  fn inspect(&self, formatter: &mut DevtoolsFormatter<'_>) {
+    formatter.value_debug(self);
+  }
 }
 
 /// The hands in a page: those of a person, told by the view, and an agent's.

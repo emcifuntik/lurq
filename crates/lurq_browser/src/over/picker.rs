@@ -112,12 +112,19 @@ impl Component for OpenPicker {
       asked: Arc::clone(&open.asked),
       close: Arc::new(open.closer()),
     };
-    let field = open.field(of.at, &self.field);
+    let (dismissed, color) = (give.clone(), self.color.clone());
+    let is_color = of.kind == PickerKind::Color;
+    // The color is given as it is when the picker is closed.
+    let dismiss = move || match is_color {
+      true => dismissed.value(color.get_untracked().to_hex()),
+      false => (dismissed.close)(),
+    };
+    let field = open.closing_field(of.at, &self.field, dismiss.clone());
     let panel = match of.kind {
       PickerKind::Date | PickerKind::Week | PickerKind::DateTime => self.days(ctx, of, &give),
       PickerKind::Month => self.months(ctx, of, &give),
       PickerKind::Time => self.hours(ctx, of, &give),
-      PickerKind::Color => self.colors(of, &give),
+      PickerKind::Color => self.colors(of, dismiss),
     };
     layer().child(field).child(panel)
   }
@@ -278,18 +285,13 @@ impl OpenPicker {
     self.popover(content).on_dismiss(move || close()).into()
   }
 
-  /// The color is given as it is when the picker is closed.
-  fn colors(&self, of: &PickerFor, give: &Give) -> Element {
+  fn colors(&self, of: &PickerFor, dismiss: impl Fn() + Send + Sync + 'static) -> Element {
     let suggested = of.suggested.iter().filter_map(|color| Color::parse(color));
     let picker = ColorPicker::new(self.color.clone())
       .alpha(false)
       .bare(true)
       .swatches(suggested);
-    let (give, color) = (give.clone(), self.color.clone());
-    self
-      .popover(picker)
-      .on_dismiss(move || give.value(color.get_untracked().to_hex()))
-      .into()
+    self.popover(picker).on_dismiss(dismiss).into()
   }
 }
 

@@ -39,7 +39,7 @@ impl Component for OpenList {
     let What::List { at, items, chosen, .. } = &open.asked.what else {
       return layer();
     };
-    let field = open.field(*at, &self.field);
+    let field = open.closing_field(*at, &self.field, open.closer());
     let (asked, close) = (Arc::clone(&open.asked), open.closer());
     let width = (at[2] / open.place.page.scale()) as f32;
     let list = Listbox::controlled_optional(*chosen, options(items), |_: &Option<usize>| {})

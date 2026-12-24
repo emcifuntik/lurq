@@ -514,12 +514,21 @@ fn a_person_comes_first() {
   assert_eq!(page.at_work().get_untracked(), AtWork::Agent);
 
   // Taken over by the button over the page: nothing is done there, and all is still read.
+  page
+    .eval("downs = 0; addEventListener('mousedown', () => downs++, true)")
+    .wait()
+    .unwrap();
   stage.press_what_says("Take over");
   stage.until("it is the person's", |_| {
     (page.at_work().get_untracked() == AtWork::Person).then_some(())
   });
   let read = meanwhile(&desk, "read", json!({}));
   assert!(came(&mut stage, &read).0.is_ok());
+  assert_eq!(
+    page.eval("downs").wait().unwrap(),
+    0,
+    "the page under the button is pressed too"
+  );
   let refused = meanwhile(&desk, "click", json!({ "node": far }));
   let refused = came(&mut stage, &refused).0.unwrap_err();
   assert!(refused.contains("a person is working"), "{refused}");

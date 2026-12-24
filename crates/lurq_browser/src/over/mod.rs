@@ -17,6 +17,7 @@ use lurq::{
   app::{
     component::{Component, DevtoolsInspectable},
     ctx::Ctx,
+    events::MouseEvent,
   },
   components::Row,
   core::{ElementRef, Signal},
@@ -89,6 +90,8 @@ pub(crate) struct Asked<T> {
   number: u64,
   what: T,
 }
+
+impl<T> DevtoolsInspectable for Asked<T> {}
 
 /// Its clones are the same.
 #[derive(Clone)]
@@ -388,5 +391,14 @@ impl Open {
       )
       .hit_test(HitTestBehavior::None)
       .ref_element(at.clone())
+  }
+
+  /// The same, where a press on the field closes what it opened: the page would open it again.
+  fn closing_field(&self, at: [f64; 4], of: &ElementRef, close: impl Fn() + Send + Sync + 'static) -> Row {
+    let close = move |event: MouseEvent| {
+      event.prevent_default();
+      close();
+    };
+    self.field(at, of).hit_test(HitTestBehavior::Auto).on_mouse_down(close)
   }
 }

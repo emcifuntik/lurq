@@ -6,6 +6,7 @@ pub mod agent;
 #[doc = include_str!("../README.md")]
 mod readme {}
 mod hands;
+mod life;
 mod over;
 mod sink;
 mod view;
@@ -14,17 +15,17 @@ use std::sync::{Arc, Mutex};
 
 pub use hands::AtWork;
 use hands::Hands;
+pub use life::Life;
 use lurq::{
   core::{Signal, SignalValue},
   images::CardFramesWay,
-  node::CursorIcon,
 };
 pub use lurq_browser_engine::{
   Area, At, Cause, Cookie, Crash, Data, Dialog, End, EngineOptions, Entries, Entry, Error, Fault, FrameStats, Items,
-  Journal, JournalOptions, Lasts, Level, Life, ListItem, Listening, MenuFor, MenuItem, MenuKind, Modifiers, OnRequest,
-  Opens, Otherwise, PageOptions, Part, Pending, Permission, PickerFor, PickerKind, Profile, ProfileData, Question,
-  Reply, Request, Revive, Right, Rule, Rules, SameSite, Settle, Settled, SignIn, Site, Sites, Snapshot, Suggestion,
-  Unseen, Watch, What,
+  Journal, JournalOptions, Lasts, Level, ListItem, Listening, MenuFor, MenuItem, MenuKind, Modifiers, OnRequest, Opens,
+  Otherwise, PageOptions, Part, Pending, Permission, PickerFor, PickerKind, Profile, ProfileData, Question, Reply,
+  Request, Revive, Right, Rule, Rules, SameSite, Settle, Settled, SignIn, Site, Sites, Snapshot, Suggestion, Unseen,
+  Watch, What,
 };
 use lurq_browser_engine::{Engine, FrameSink, Input, Key, Page, PageEvent};
 use over::Over;
@@ -282,7 +283,8 @@ struct Said {
   back: Signal<bool>,
   forward: Signal<bool>,
   life: Signal<Life>,
-  cursor: Signal<CursorIcon>,
+  /// An `IDC_*` number.
+  cursor: Signal<u32>,
   close_wanted: Signal<bool>,
   full_screen: Signal<bool>,
   over: Over,
@@ -304,7 +306,7 @@ impl Said {
       back: Signal::new(false),
       forward: Signal::new(false),
       life: Signal::new(Life::Awake),
-      cursor: Signal::new(CursorIcon::Default),
+      cursor: Signal::new(view::ARROW),
       close_wanted: Signal::new(false),
       full_screen: Signal::new(false),
       over,
@@ -326,12 +328,13 @@ impl Said {
         tell(&self.back, back);
         tell(&self.forward, forward);
       }
-      PageEvent::Cursor(cursor) => tell(&self.cursor, view::cursor(cursor)),
+      PageEvent::Cursor(cursor) => tell(&self.cursor, cursor),
       PageEvent::CloseWanted => tell(&self.close_wanted, true),
       PageEvent::FullScreen(full) => tell(&self.full_screen, full),
       PageEvent::Life(life) => {
+        let life = life.into();
         if matches!(life, Life::Crashed(_) | Life::Failed(_)) {
-          tell(&self.cursor, CursorIcon::Default);
+          tell(&self.cursor, view::ARROW);
           tell(&self.full_screen, false);
           self.over.begin();
         }

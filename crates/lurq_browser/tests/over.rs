@@ -256,6 +256,40 @@ fn a_date_a_time_and_a_color_are_lurqs() {
   assert_eq!(drawn_by_the_system(), []);
 }
 
+/// As the browser's own do.
+#[test]
+fn a_press_on_its_field_closes_what_is_open() {
+  let mut f = open("over-again", "en", PageOptions::default());
+  // The arrow of the select; the little calendar, and what is written beside it; the color.
+  for (at, shown) in [
+    ((60.0, 35.0), "four"),
+    ((205.0, 75.0), "December 2026"),
+    ((205.0, 155.0), "Done"),
+    ((100.0, 195.0), "#336699"),
+  ] {
+    for again in [at, (40.0, at.1)] {
+      f.press(at.0, at.1);
+      f.shows(shown);
+      f.press(again.0, again.1);
+      f.is_gone(shown);
+      // Not opened again by the same press.
+      for _ in 0..15 {
+        f.stage.pass();
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(f.stage.says(shown).is_none(), "{shown} is open again");
+      }
+    }
+  }
+  assert_eq!(f.eval("said.length"), 0);
+  // The keys are the page's again.
+  f.press(205.0, 75.0);
+  f.shows("December 2026");
+  f.press(205.0, 75.0);
+  f.is_gone("December 2026");
+  f.stage.key("F4");
+  f.shows("December 2026");
+}
+
 #[test]
 fn a_dialog_is_lurqs_and_in_the_apps_language() {
   let mut f = open("over-dialogs", "uk", PageOptions::default());
