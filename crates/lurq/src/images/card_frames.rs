@@ -19,13 +19,13 @@ use std::{
   any::Any,
   sync::{
     Arc,
-    atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
   },
 };
 
 use parking_lot::{Mutex, RwLock};
 
-use super::YuvColors;
+use super::{CardCrop, CardFramesWay, CardLease, YuvColors, card_frame_parts::FoundWay};
 
 /// A texture of the card that holds frames, by the handle it is shared by
 /// (`IDXGIResource1::CreateSharedHandle`, or `ID3D12Device::CreateSharedHandle`).
@@ -58,16 +58,6 @@ impl CardSurface {
   fn same_kind(&self, other: &Self) -> bool {
     std::mem::discriminant(self) == std::mem::discriminant(other)
   }
-}
-
-/// The part of a texture that is the picture, in the texture's own pixels: a decoder's texture is as large as
-/// what it codes (1920 by 1088), and the picture a part of it (1920 by 1080).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CardCrop {
-  pub left: u32,
-  pub top: u32,
-  pub width: u32,
-  pub height: u32,
 }
 
 /// Where in a texture `wide` by `high` the part `min` to `max` of a picture is, both as parts of one: the picture
@@ -114,9 +104,6 @@ pub(crate) fn part_of(
   };
   (at(min), at(max))
 }
-
-/// What is let go of when the card has finished with a frame.
-pub type CardLease = Arc<dyn Any + Send + Sync>;
 
 /// A frame to show: the surface it is in, and what else is known of it.
 #[derive(Clone)]
@@ -177,18 +164,6 @@ impl CardFrame {
   }
 }
 
-/// How a video's frames come to the screen, as what draws them found when it opened them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CardFramesWay {
-  /// Drawn from where the decoder put them: nothing is copied.
-  Card,
-  /// The card that draws does not open the surfaces, and another does: the decoder is on another card. Each
-  /// frame is copied through memory to the card that draws.
-  Memory,
-  /// No card opens the surfaces, or they are not what they are said to be: nothing is drawn.
-  Nowhere,
-}
-
 /// The frames of a video that stay on the graphics card: a few textures, of which one holds the frame to show.
 ///
 /// Made into an image with [`NativeImageData::from_card_frames`](super::NativeImageData::from_card_frames),
@@ -205,9 +180,8 @@ struct State {
   shown: Mutex<Option<(u64, CardFrame)>>,
   count: AtomicU64,
   wakers: super::FrameWakers,
-  /// The way the frames come to the screen: nothing before they are opened, and then a [`CardFramesWay`] and
-  /// one.
-  way: AtomicU8,
+  /// The way the frames come to the screen, once they are opened.
+  way: FoundWay,
 }
 
 impl Drop for State {
@@ -265,7 +239,7 @@ impl CardFrames {
         shown: Mutex::new(None),
         count: AtomicU64::new(0),
         wakers: super::FrameWakers::default(),
-        way: AtomicU8::new(0),
+        way: FoundWay::default(),
       }),
     }
   }
@@ -320,22 +294,12 @@ impl CardFrames {
   /// ([`card_frames_adapter`]) to have the copy gone, and one that is told
   /// [`Nowhere`](CardFramesWay::Nowhere) gives its frames another way.
   pub fn way(&self) -> Option<CardFramesWay> {
-    match self.state.way.load(Ordering::Acquire) {
-      1 => Some(CardFramesWay::Card),
-      2 => Some(CardFramesWay::Memory),
-      3 => Some(CardFramesWay::Nowhere),
-      _ => None,
-    }
+    self.state.way.get()
   }
 
   /// What draws the frames says how it found them.
   pub(crate) fn found(&self, way: CardFramesWay) {
-    let way = match way {
-      CardFramesWay::Card => 1,
-      CardFramesWay::Memory => 2,
-      CardFramesWay::Nowhere => 3,
-    };
-    self.state.way.store(way, Ordering::Release);
+    self.state.way.set(way);
   }
 
   /// Whether `other` is these same frames.

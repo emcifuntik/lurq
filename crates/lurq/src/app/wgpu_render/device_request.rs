@@ -3,6 +3,20 @@
 use super::{WgpuBackends, WgpuFeatures, WgpuInstanceFlags, WgpuLimits, WgpuMemoryHints, default_backends};
 use crate::app::GraphicsCard;
 
+/// The device of `adapter` that `desc` describes. Every device the renderer draws with is asked for here, the one that
+/// takes the place of a lost one too: on Android it also reads the buffers a video's decoder writes, where the card's
+/// driver can.
+pub(super) async fn device_of(
+  adapter: &wgpu::Adapter,
+  desc: &wgpu::DeviceDescriptor<'_>,
+) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
+  #[cfg(all(target_os = "android", feature = "raster"))]
+  if let Some(made) = super::hardware_buffers::request(adapter, desc) {
+    return Ok(made);
+  }
+  adapter.request_device(desc).await
+}
+
 /// How a GPU device is asked for: among which backends, with which flags of wgpu's instance, with which
 /// optional features and limits, how its memory is asked of the card, and on which card.
 ///

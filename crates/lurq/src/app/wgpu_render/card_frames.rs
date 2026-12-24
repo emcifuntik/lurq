@@ -10,7 +10,7 @@
 //! Which frame is drawn is chosen once in each of the renderer's frames ([`Opened::pick`]): the newest one that
 //! is all written, by the decoder's fence where it has one, and the one before it until then. Nothing waits. The
 //! lease of a frame that is no longer drawn is kept until the card has done all the work that drew it
-//! ([`Leases`]).
+//! ([`Leases`](super::leases::Leases)).
 //!
 //! Under Vulkan the same holds: a texture Direct3D shares is given to Vulkan by its handle
 //! (`VK_KHR_external_memory_win32`), and drawn where it is; one NV12 texture on some cards alone
@@ -21,10 +21,7 @@
 //! copied through memory instead ([`Copied`]), and drawn the same way from textures of the renderer's own.
 
 use std::{
-  sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-  },
+  sync::atomic::{AtomicBool, Ordering},
   time::{Duration, Instant},
 };
 
@@ -44,31 +41,11 @@ use windows::Win32::{
   },
 };
 
-use super::card_copies::{Copied, Readers};
-use crate::images::{CardFrame, CardFrames, CardFramesWay, CardLease, CardSurface};
-
-/// The leases of frames that are drawn no more, kept until the card has finished the work that drew them.
-#[derive(Clone, Default)]
-pub(super) struct Leases {
-  kept: Arc<Mutex<Vec<CardLease>>>,
-}
-
-impl Leases {
-  fn keep(&self, lease: Option<CardLease>) {
-    if let Some(lease) = lease {
-      self.kept.lock().push(lease);
-    }
-  }
-
-  /// Lets go of what is kept once the card has done everything given to `queue` so far. Called after a frame
-  /// is submitted: what was kept while it was made was drawn by an earlier frame at the latest.
-  pub(super) fn let_go_after(&self, queue: &wgpu::Queue) {
-    let kept = std::mem::take(&mut *self.kept.lock());
-    if !kept.is_empty() {
-      queue.on_submitted_work_done(move || drop(kept));
-    }
-  }
-}
+use super::{
+  card_copies::{Copied, Readers},
+  leases::Leases,
+};
+use crate::images::{CardFrame, CardFrames, CardFramesWay, CardSurface};
 
 /// One of the surfaces of a video's frames, opened: its views, and what binds them for the pipeline.
 pub(super) struct Slot {

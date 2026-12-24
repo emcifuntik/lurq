@@ -342,6 +342,9 @@ libc = { version = "0.2", optional = true }
 winit = { version = "0.30", optional = true, features = ["android-game-activity"] }
 # winit's own, named for its version: the insets are not in 0.6.1, which winit takes too.
 android-activity = { version = "0.6.2", optional = true, default-features = false }
+# A decoder's buffer is read by a pass of Vulkan's own, which wgpu has no words for (`images::HardwareBufferFrames`).
+# The version wgpu-hal is built with; `std` for the reader of its shaders.
+ash = { version = "0.38", default-features = false, features = ["std"], optional = true }
 
 # iOS: the winit shell reaches UIKit for what winit leaves out (a display link, the status bar's tap).
 [target.'cfg(target_os = "ios")'.dependencies]
