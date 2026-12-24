@@ -98,7 +98,10 @@ impl FrameSource {
     if self.pacing.hidden() {
       return;
     }
-    match next_change(tree, now) {
+    let next = next_change(tree, now);
+    // What changes at once may name the time it was asked at, which is after `now`.
+    let now = now.max(Instant::now());
+    match next {
       Some(changes_at) if changes_at > now => tree.request_redraw_at(changes_at),
       Some(_) => link.set_running(true),
       None => {}

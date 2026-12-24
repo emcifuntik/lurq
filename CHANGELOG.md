@@ -3,6 +3,7 @@
 ## Unreleased
 
 Fixed:
+
 - **A page that takes the place of a video appears whole, and not only its first frame.** For half a second after a video has left the window its frames are still presented straight from the loop, and an animation or a transition that began with such a frame had its next one asked for by nothing: with the video gone the loop slept until the next input, the page as transparent as it starts. The next frame is asked for after that present too; on iOS, where the display's refreshes pace the frames, they go on for it, and it comes with the next one. A redraw asked for in the turn in which the half second ends is no longer left out either.
 
 ## 0.87.0 — 2026-12-25
