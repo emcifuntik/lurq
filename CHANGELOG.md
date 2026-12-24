@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+Added:
+
+- **`images::HardwareBufferFrames`: the frames of an app's own video decoder on Android are drawn from where the decoder left them.** Each is an `AHardwareBuffer`, as an `ImageReader` gives it, with the part of it that is the picture, its colors and a lease that is let go of once the graphics card has read it. The `wgpu` renderer reads it under Vulkan, through a sampler that converts its gray and color, into a texture that is drawn as any picture is; nothing goes through the program's memory. `images::hardware_buffer_frames_drawn()` says whether the device can, which is asked for with what it takes wherever lurq asks for one, after a lost one too. See [Android](docs/src/content/docs/android.md).
+
 ## 0.87.0 — 2026-12-25
 
 Added:
@@ -26,7 +32,6 @@ Fixed:
 Added:
 
 - **Android, as experimental: a window in an activity, `WinitWindow::run_in(AndroidApp)`.** The surface is let go in the background and made again after it, `ctx.safe_area()` has the system's bars, the cutout and the keyboard, and the system's fonts are loaded. The software keyboard types into a focused input, corrections and emoji included. What is not done is listed in [Android](docs/src/content/docs/android.md). `crates/mobile_demo` has a Gradle project for it, and is a library beside its binary for that.
-- **`images::HardwareBufferFrames`: the frames of an app's own video decoder on Android are drawn from where the decoder left them.** Each is an `AHardwareBuffer`, as an `ImageReader` gives it, with the part of it that is the picture, its colors and a lease that is let go of once the graphics card has read it. The `wgpu` renderer reads it under Vulkan, through a sampler that converts its gray and color, into a texture that is drawn as any picture is; nothing goes through the program's memory. `images::hardware_buffer_frames_drawn()` says whether the device can, which is asked for with what it takes wherever lurq asks for one, after a lost one too. See [Android](docs/src/content/docs/android.md).
 
 Fixed:
 

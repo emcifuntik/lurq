@@ -32,6 +32,11 @@ const WHOLE: vk::ImageSubresourceRange = vk::ImageSubresourceRange {
   layer_count: 1,
 };
 
+/// The uses of a buffer the card goes by (`AHardwareBuffer_UsageFlags`): a shader reads it, and what is in it is
+/// protected and never leaves the protected memory.
+const READ_BY_SHADERS: u64 = 1 << 8;
+const PROTECTED: u64 = 1 << 14;
+
 /// The device the renderer draws with, as Vulkan's.
 pub(super) struct Card {
   raw: ash::Device,
@@ -75,10 +80,14 @@ impl Card {
   }
 
   /// What the driver says of `buffer`. An error where it does not take it, or it is no frame of gray and color.
+  ///
+  /// A [`Said`] is had from here alone, so whatever is made with one is made for a buffer [`readable`] let through.
   pub(super) fn look_at(&self, buffer: &HardwareBuffer) -> Result<Said, String> {
+    readable(buffer.usage(), buffer.layers())?;
     let mut format = vk::AndroidHardwareBufferFormatPropertiesANDROID::default();
     let mut said = vk::AndroidHardwareBufferPropertiesANDROID::default().push_next(&mut format);
-    // SAFETY: the buffer is held for the call, and the device has the extension.
+    // SAFETY: the buffer is held for the call, and the device has the extension. The buffer is for a shader to read
+    // (`GPU_SAMPLED_IMAGE`), one of the uses by the card of which Vulkan wants at least one here.
     unsafe {
       self
         .buffers
@@ -125,6 +134,24 @@ impl Card {
       .map(|(index, _)| index)
       .ok_or_else(|| "the card has no memory of the kind asked for".to_owned())
   }
+}
+
+/// Whether a buffer of this `usage`, with so many `layers`, may be handed to Vulkan as the image that is made of it
+/// here: one picture a shader samples, in memory that is not protected. Vulkan takes it for granted that the image,
+/// its memory and the buffer agree in this, and says nothing where they do not.
+pub(super) fn readable(usage: u64, layers: u32) -> Result<(), String> {
+  if usage & READ_BY_SHADERS == 0 {
+    return Err("the buffer was not made for a shader to read (GPU_SAMPLED_IMAGE)".to_owned());
+  }
+  if usage & PROTECTED != 0 {
+    return Err("the buffer is protected (PROTECTED_CONTENT), and the device is not".to_owned());
+  }
+  if layers != 1 {
+    return Err(format!(
+      "the buffer has {layers} layers, and a frame is in one of one layer"
+    ));
+  }
+  Ok(())
 }
 
 /// Whether `format`, Vulkan's own name for a buffer's format, is one of gray and color, or there is no such name, as
@@ -508,7 +535,8 @@ impl Import {
       .usage(vk::ImageUsageFlags::SAMPLED)
       .push_next(&mut external)
       .push_next(&mut from);
-    // SAFETY: the format is the driver's own for this buffer.
+    // SAFETY: the format is the driver's own for this buffer, and the image is as the buffer is: of its size, of one
+    // layer, sampled and not protected, all of which `readable` made sure of before there was a `said`.
     let image = Owned::new(
       card,
       "image",
@@ -523,8 +551,10 @@ impl Import {
       .memory_type_index(card.memory_type(said.memory_types)?)
       .push_next(&mut imported)
       .push_next(&mut dedicated);
-    // SAFETY: the buffer is held, and the size and the type of the memory are what the driver said of it. Vulkan
-    // holds the buffer too from here on.
+    // SAFETY: the buffer is held, and the size and the type of the memory are what the driver said of it. The image
+    // the memory is for has the buffer's size and its one layer, is sampled as the buffer may be
+    // (`GPU_SAMPLED_IMAGE`), and neither is protected (`PROTECTED_CONTENT`): `readable`. Vulkan holds the buffer too
+    // from here on.
     let memory = Owned::new(
       card,
       "memory of the buffer",

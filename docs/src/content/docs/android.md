@@ -86,6 +86,8 @@ frames.show(HardwareBufferFrame::of(buffer).crop(crop).colors(YuvColors::BT709).
   for as long as the card reads: the reader has these to spare beside its decoder's.
 - **The colors** are the ones the frame says, BT.709 of the video range without a word. What the driver suggests for a
   buffer is not asked.
+- **The buffer** is of one layer, made to be sampled (`AImageReader_newWithUsage` with
+  `AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE`) and not protected.
 - **What cannot be read** draws nothing, and `frames.way()` is `CardFramesWay::Nowhere`.
 
 ## What is not done

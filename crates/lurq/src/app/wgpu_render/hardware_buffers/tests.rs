@@ -11,7 +11,8 @@ use std::{
 };
 
 use super::{
-  super::leases::Leases, Picture, Reader, announce, device::takes_hardware_buffers, picture::MAX_CONVERTERS_UNUSED,
+  super::leases::Leases, Picture, Reader, announce, card::readable, device::takes_hardware_buffers,
+  picture::MAX_CONVERTERS_UNUSED,
 };
 use crate::images::{
   CardCrop, CardFramesWay, HardwareBuffer, HardwareBufferFrame, HardwareBufferFrames, NativeImageData, YuvColors,
@@ -62,28 +63,33 @@ const RGBA: u32 = 1;
 const GRAY_AND_COLOR: u32 = 0x23;
 const WRITTEN_BY_THE_PROCESSOR: u64 = 3 << 4;
 const READ_BY_THE_CARD: u64 = 1 << 8;
+const PROTECTED: u64 = 1 << 14;
 
 fn allocated(format: u32, width: u32, height: u32) -> HardwareBuffer {
+  allocated_for(WRITTEN_BY_THE_PROCESSOR | READ_BY_THE_CARD, 1, format, (width, height))
+    .unwrap_or_else(|| panic!("a buffer of the format {format}"))
+}
+
+/// `None` where the system has no such buffer to give.
+fn allocated_for(usage: u64, layers: u32, format: u32, (width, height): (u32, u32)) -> Option<HardwareBuffer> {
   let described = Described {
     width,
     height,
-    layers: 1,
+    layers,
     format,
-    usage: WRITTEN_BY_THE_PROCESSOR | READ_BY_THE_CARD,
+    usage,
     stride: 0,
     reserved: 0,
     reserved_too: 0,
   };
   let mut buffer = std::ptr::null_mut();
   unsafe {
-    assert_eq!(
-      AHardwareBuffer_allocate(&described, &mut buffer),
-      0,
-      "a buffer of the format {format}"
-    );
+    if AHardwareBuffer_allocate(&described, &mut buffer) != 0 {
+      return None;
+    }
     let held = HardwareBuffer::retain(buffer);
     AHardwareBuffer_release(buffer);
-    held
+    Some(held)
   }
 }
 
@@ -547,8 +553,25 @@ fn nothing_is_left_of_streams_that_are_gone() {
   assert!(most <= before + 6 * 4 + 2 * 2 + 5 * 5, "{most} objects at once");
 }
 
-/// A buffer of red, green and blue is no frame of gray and color, and a part outside the buffer no part of it:
-/// nothing is drawn, the app is told, and the next frame that can be drawn is.
+/// Vulkan is asked nothing of a buffer its rules leave out, whatever a system gives.
+#[test]
+fn a_buffer_is_read_only_when_it_is_one_open_picture_a_shader_may_read() {
+  let decoder = WRITTEN_BY_THE_PROCESSOR | READ_BY_THE_CARD;
+  assert_eq!(readable(decoder, 1), Ok(()));
+  for (usage, layers, named) in [
+    (WRITTEN_BY_THE_PROCESSOR, 1, "GPU_SAMPLED_IMAGE"),
+    (decoder | PROTECTED, 1, "PROTECTED_CONTENT"),
+    (decoder, 2, "2 layers"),
+    (decoder, 0, "0 layers"),
+  ] {
+    let refused = readable(usage, layers).expect_err(named);
+    assert!(refused.contains(named), "{refused}");
+  }
+}
+
+/// A buffer of red, green and blue is no frame of gray and color, a part outside the buffer no part of it, and one
+/// that no shader may read, is protected or has two layers is not handed to Vulkan: nothing is drawn, the app is
+/// told, and the next frame that can be drawn is.
 #[test]
 fn what_cannot_be_read_draws_nothing_and_is_told() {
   let Some(mut bench) = Bench::new() else { return };
@@ -558,10 +581,25 @@ fn what_cannot_be_read_draws_nothing_and_is_told() {
   let returned = Returned::default();
   let frames = HardwareBufferFrames::new();
   let mut picture = Picture::new(&frames, (width, height), &bench.leases);
-  let wrong = [
+  let mut wrong = vec![
     HardwareBufferFrame::of(allocated(RGBA, width, height)),
     HardwareBufferFrame::of(good.clone()).crop(whole(width, height + 2)),
   ];
+  let read = WRITTEN_BY_THE_PROCESSOR | READ_BY_THE_CARD;
+  for (what, usage, layers) in [
+    ("no shader may read", WRITTEN_BY_THE_PROCESSOR, 1),
+    ("is protected", READ_BY_THE_CARD | PROTECTED, 1),
+    ("has two layers", read, 2),
+  ] {
+    // Not every system has each of them to give.
+    let Some(buffer) = allocated_for(usage, layers, GRAY_AND_COLOR, (width, height)) else {
+      eprintln!("no buffer here that {what}");
+      continue;
+    };
+    assert_eq!((buffer.usage() & usage, buffer.layers()), (usage, layers));
+    wrong.push(HardwareBufferFrame::of(buffer));
+  }
+  let shown = wrong.len();
   for wrong in wrong {
     frames.show(wrong.lease(Lease(returned.clone())));
     bench.frame(&mut picture);
@@ -573,7 +611,7 @@ fn what_cannot_be_read_draws_nothing_and_is_told() {
     assert_eq!(frames.way(), Some(CardFramesWay::Card));
     bench.assert_drawn(&picture, (width, height), 9, YuvColors::BT709);
   }
-  assert_eq!(returned.count(), 2, "a frame that is not drawn is given back too");
+  assert_eq!(returned.count(), shown, "a frame that is not drawn is given back too");
 
   // A device that does not take the buffers, as one the app gave.
   let mut picture = Picture::new(&frames, (width, height), &bench.leases);

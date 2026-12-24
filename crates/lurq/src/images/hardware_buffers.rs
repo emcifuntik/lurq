@@ -99,6 +99,18 @@ impl HardwareBuffer {
     self.described().format
   }
 
+  /// What the buffer may be used for (`AHardwareBuffer_UsageFlags`).
+  #[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
+  pub(crate) fn usage(&self) -> u64 {
+    self.described().usage
+  }
+
+  /// How many pictures of its size the buffer has.
+  #[cfg_attr(not(feature = "wgpu"), allow(dead_code))]
+  pub(crate) fn layers(&self) -> u32 {
+    self.described().layers
+  }
+
   fn described(&self) -> Description {
     let mut description = Description::default();
     // SAFETY: the buffer is held by this, and the description is one the system writes whole.
