@@ -212,6 +212,8 @@ impl LayoutEngine {
     );
     let output = TextInputOutput {
       caret_positions: layout.positions(),
+      // The token layout has carets of its own on them.
+      empty_rows: Default::default(),
       size: constraints.constrain(preferred),
       text_width: layout.size.width,
       text_height: layout.size.height,

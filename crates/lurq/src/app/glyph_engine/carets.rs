@@ -5,7 +5,7 @@
 //! highlight and copied text index the glyphs on screen, whatever fonts the
 //! spans use and wherever they wrap.
 
-use cosmic_text::Buffer;
+use cosmic_text::{Align, Buffer};
 
 use crate::node::text_selection::{CaretIndex, CaretPosition, CaretPositions, glyph_carets};
 
@@ -13,10 +13,14 @@ use crate::node::text_selection::{CaretIndex, CaretPosition, CaretPositions, gly
 /// which is at the right of a row aligned there and in the middle of a centered one. A buffer of no width has
 /// every row at its left. Every way the carets of a buffer are built asks this, so that they agree.
 pub(super) fn empty_row_x(buffer: &Buffer, line: usize) -> f32 {
-  let width = buffer.size().0.filter(|width| width.is_finite());
-  match (width, buffer.lines.get(line).and_then(|line| line.align())) {
-    (Some(width), Some(cosmic_text::Align::Right | cosmic_text::Align::End)) => width,
-    (Some(width), Some(cosmic_text::Align::Center)) => width * 0.5,
+  aligned_empty_row_x(buffer.size().0, buffer.lines.get(line).and_then(|line| line.align()))
+}
+
+/// [`empty_row_x`] of a row aligned to `align` in a buffer `width` wide.
+pub(super) fn aligned_empty_row_x(width: Option<f32>, align: Option<Align>) -> f32 {
+  match (width.filter(|width| width.is_finite()), align) {
+    (Some(width), Some(Align::Right | Align::End)) => width,
+    (Some(width), Some(Align::Center)) => width * 0.5,
     _ => 0.0,
   }
 }

@@ -605,15 +605,33 @@ impl TextInputState {
   }
 }
 
+/// Where the caret at `caret` shows on the empty row after the line break a multiline `text` ends with; `None` where
+/// it is not on that row. The layout has no such row: the caret position it gives for the end of the text is on the
+/// row the break ends, after its last glyph, where a selection of the row ends.
+pub(super) fn trailing_row_caret(
+  inner: &TextInputInner,
+  text: &str,
+  caret: usize,
+  line_height: f32,
+) -> Option<(f32, f32)> {
+  // A mask draws a mark in place of the break.
+  let on_row = inner.overflow == TextInputOverflow::Multiline
+    && inner.mask.is_none()
+    && caret == text.len()
+    && trailing_break_len(text) > 0;
+  on_row.then(|| {
+    (
+      inner.empty_rows.x,
+      trailing_break_row_y(&inner.caret_positions, text, line_height),
+    )
+  })
+}
+
 /// Where the caret at `caret` shows in the laid-out text, as
-/// `sync_caret_metrics_to_position` puts it: the end of a multiline value
-/// that ends with a line break is on the empty row after it.
+/// `sync_caret_metrics_to_position` puts it.
 fn shown_caret_point(inner: &TextInputInner, value: &str, caret: usize) -> (f32, f32) {
-  if inner.overflow == TextInputOverflow::Multiline && caret == value.len() && trailing_break_len(value) > 0 {
-    return (
-      0.0,
-      trailing_break_row_y(&inner.caret_positions, value, inner.caret_height),
-    );
+  if let Some(point) = trailing_row_caret(inner, value, caret, inner.caret_height) {
+    return point;
   }
   let x = caret_x_for_index(&inner.caret_positions, caret);
   let y = caret_y_for_index(&inner.caret_positions, caret).unwrap_or(inner.caret_y);

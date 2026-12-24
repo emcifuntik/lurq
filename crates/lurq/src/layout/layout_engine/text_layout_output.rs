@@ -159,6 +159,7 @@ impl TextOutput {
 pub(crate) struct TextInputOutput {
   pub(super) token_layout: Option<Arc<super::input_token_layout::TokenLayout>>,
   pub(super) caret_positions: CaretPositions,
+  pub(super) empty_rows: crate::node::node_kind::EmptyRows,
   /// The box the text is laid out in: the input's box inside `padding`.
   pub(super) size: Size,
   /// Width of the laid-out text, which bounds horizontal scrolling.
@@ -180,7 +181,7 @@ impl TextInputOutput {
   fn apply(&self, state: &TextInputState) {
     crate::node::node_kind::note_text_state_write();
     state.set_token_layout(self.token_layout.clone());
-    state.set_caret_positions(self.caret_positions.clone());
+    state.set_caret_positions(self.caret_positions.clone(), self.empty_rows);
     state.set_caret_height(self.line_height);
     state.set_text_band(self.text_band);
     state.sync_caret_metrics_to_position(self.line_height);

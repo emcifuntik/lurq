@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Fixed:
+
+- **The caret after Enter at the end of a multiline input stands at the start of the new row.** It went down a row and kept the x of the end of the row before, until the next letter was typed. It stands where the row's text would start now: at the left, in the middle of a centered input and at the right of one that is aligned there or runs right to left. ArrowUp from that row goes to the side the caret is at (#437).
+- **A press on the empty row a multiline input's text ends with puts the caret on it.** It went to the row above, and only the keyboard reached the last row; a drag onto it selects up to the end of the text now. `TextInputController::caret_point` of the end of such a text is on that row too: it was a row higher, and so was a list hung from it.
+
 ## 0.86.0 — 2026-12-23
 
 Added:

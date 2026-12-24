@@ -1,4 +1,4 @@
-use super::*;
+use super::{editing::trailing_row_caret, *};
 
 impl TextInputState {
   pub(crate) fn copy_runtime_state_from(&self, old: &Self, layout_signature_matches: bool) {
@@ -27,6 +27,7 @@ impl TextInputState {
     let old_caret_height = old_inner.caret_height;
     let old_text_band = old_inner.text_band;
     let old_caret_positions = old_inner.caret_positions.clone();
+    let old_empty_rows = old_inner.empty_rows;
     let old_scroll_x = old_inner.scroll_x;
     let old_scroll = old_inner.scroll.clone();
     let old_follow_caret = old_inner.follow_caret;
@@ -61,6 +62,7 @@ impl TextInputState {
     inner.caret_height = old_caret_height;
     inner.text_band = old_text_band;
     inner.caret_positions = old_caret_positions;
+    inner.empty_rows = old_empty_rows;
     inner.scroll_x = old_scroll_x;
     inner.scroll = old_scroll;
     inner.follow_caret = old_follow_caret;
@@ -95,20 +97,8 @@ impl TextInputState {
       None => (value, inner.caret),
     };
     let caret = clamp_to_char_boundary(&text, caret);
-    if inner.overflow == TextInputOverflow::Multiline
-      && caret == text.len()
-      && trailing_break_len(&text[..caret]) > 0
-      && inner.token_layout.is_none()
-    {
-      // The row after the break has no glyph: its caret is where the layout put one for it, at the side the
-      // text is aligned to, and at the left where the layout has none.
-      inner.caret_x = inner
-        .caret_positions
-        .iter()
-        .filter(|position| position.index == text.len())
-        .last()
-        .map_or(0.0, |position| position.x);
-      inner.caret_y = trailing_break_row_y(&inner.caret_positions, &text, line_height);
+    if let Some(point) = trailing_row_caret(&inner, &text, caret, line_height) {
+      (inner.caret_x, inner.caret_y) = point;
       return;
     }
     inner.caret_x = caret_x_for_index(&inner.caret_positions, caret);
@@ -170,8 +160,10 @@ impl TextInputState {
     inner.text_band.unwrap_or((0.0, inner.caret_height))
   }
 
-  pub(crate) fn set_caret_positions(&self, positions: CaretPositions) {
-    self.inner.lock().caret_positions = positions;
+  pub(crate) fn set_caret_positions(&self, positions: CaretPositions, empty_rows: EmptyRows) {
+    let mut inner = self.inner.lock();
+    inner.caret_positions = positions;
+    inner.empty_rows = empty_rows;
   }
 
   pub(crate) fn set_scroll_x(&self, scroll_x: f32) {

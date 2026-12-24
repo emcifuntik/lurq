@@ -1,5 +1,8 @@
 use super::*;
-use crate::node::text_selection::{trailing_break_len, trailing_break_row_y};
+use crate::node::{
+  node_kind::EmptyRows,
+  text_selection::{trailing_break_len, trailing_break_row_y},
+};
 
 impl LayoutEngine {
   pub(super) fn layout_text_input(
@@ -78,8 +81,9 @@ impl LayoutEngine {
       .max(explicit_multiline_height(text, line_height));
     // Text layout ends at the row a final line break ends; the caret after it sits on the empty row below, which
     // the input must hold too. Counting line breaks alone misses the rows a paragraph wrapped into.
-    if multiline && trailing_break_len(&caret_source) > 0 {
-      let empty_row = trailing_break_row_y(&caret_positions, &caret_source, line_height);
+    let trailing_y = (multiline && trailing_break_len(&caret_source) > 0)
+      .then(|| trailing_break_row_y(&caret_positions, &caret_source, line_height));
+    if let Some(empty_row) = trailing_y {
       text_height = text_height.max(empty_row + line_height);
     }
     let preferred = if multiline {
@@ -94,6 +98,10 @@ impl LayoutEngine {
     let output = TextInputOutput {
       token_layout: None,
       caret_positions,
+      empty_rows: EmptyRows {
+        x: GlyphEngine::empty_row_x(style, caret_width),
+        trailing_y,
+      },
       size,
       text_width: text_result.size.width,
       text_height,
