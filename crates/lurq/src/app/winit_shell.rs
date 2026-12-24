@@ -46,6 +46,8 @@ mod editor_sync;
 #[cfg(test)]
 mod editor_sync_tests;
 mod file_drag;
+#[cfg(all(test, feature = "raster"))]
+mod frame_after_video_tests;
 mod frame_pacing;
 #[cfg(test)]
 mod frame_pacing_tests;
@@ -1182,6 +1184,24 @@ impl ManagedWindow {
     !self.frames.hidden()
       && self.has_continuous_redraw_video_recently(now)
       && (self.tree.has_continuous_redraw_video() || self.tree.needs_redraw())
+  }
+
+  /// Asks for the next frame of what runs, at the end of a turn, and returns whether winit is to be asked for a
+  /// redraw ([`Self::check_redraw`]). What [`Self::tick`] asked for is not enough when a video plays or has just
+  /// left the window, and nothing wakes the loop again:
+  ///
+  /// - the frame a turn presents directly (`drawn_directly`) may be the one an animation starts with, after the
+  ///   tick saw none run: the frame that follows it is asked for here;
+  /// - the tick leaves a redraw to the direct present, and by the time of that the video may have been gone for too
+  ///   long to be presented for.
+  ///
+  /// While a video plays winit is not asked: the next turn presents, or waits until the window can be seen.
+  fn redraw_left(&mut self, drawn_directly: bool, now: Instant) -> bool {
+    if drawn_directly {
+      let window = self.window.as_ref();
+      self.frames.request_timeline_frame(&mut self.tree, window, now);
+    }
+    self.tree.needs_redraw() && !self.has_continuous_redraw_video_recently(now)
   }
 
   fn has_continuous_redraw_video_recently(&mut self, now: Instant) -> bool {
@@ -2947,7 +2967,8 @@ impl ApplicationHandler for WinitHandler {
     let mut present = Duration::ZERO;
     let mut post_present = Duration::ZERO;
     let main_frame_due = self.main.take_frame_due();
-    if main_has_continuous_video || main_has_interactive_drag || main_frame_due {
+    let main_drawn_directly = main_has_continuous_video || main_has_interactive_drag || main_frame_due;
+    if main_drawn_directly {
       let stage_started_at = Instant::now();
       let presented = self.main.present_now(&mut self.app, false);
       present = stage_started_at.elapsed();
@@ -2990,6 +3011,12 @@ impl ApplicationHandler for WinitHandler {
     let sync_secondary = stage_started_at.elapsed();
 
     let stage_started_at = Instant::now();
+    // The last word of the main window before the loop sleeps. The other windows need none: they are drawn before
+    // they are ticked, and their tick asks for a redraw whether a video plays or not.
+    let now = Instant::now();
+    if self.main.redraw_left(main_drawn_directly, now) {
+      self.main.check_redraw();
+    }
     let secondary_needs_polling = self.secondaries.iter().any(|secondary_window| {
       self
         .main

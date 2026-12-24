@@ -44,7 +44,7 @@ const SPINNER: (f32, f32) = (20.0, 20.0);
 /// How many vblanks of a 0.6 s wall-clock run may go without a frame because the machine held the loop back.
 const MACHINE_SKIPS: u128 = 2;
 
-struct TestSurface;
+pub(super) struct TestSurface;
 
 impl HasWindowHandle for TestSurface {
   fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
