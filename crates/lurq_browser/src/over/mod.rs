@@ -6,10 +6,11 @@ mod menu;
 mod picker;
 mod question;
 mod rest;
+mod work;
 
 use std::sync::{
   Arc, Mutex,
-  atomic::{AtomicBool, AtomicU64, Ordering},
+  atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
 };
 
 use lurq::{
@@ -99,6 +100,8 @@ pub(crate) struct Over {
   /// The dialogs of the page's scripts since it was loaded, and whether there are to be no more.
   dialogs: Arc<AtomicU64>,
   is_quiet: Arc<AtomicBool>,
+  /// The desks whose agents may answer those dialogs.
+  desks: Arc<AtomicUsize>,
 }
 
 fn is_suggesting(shown: &Option<Arc<Asked<What>>>) -> bool {
@@ -118,6 +121,23 @@ impl Over {
       questions: Signal::new(Vec::new()),
       dialogs: Arc::default(),
       is_quiet: Arc::default(),
+      desks: Arc::default(),
+    }
+  }
+
+  /// Whether an agent answers it, where no person can.
+  pub fn is_agents(&self, request: &Request) -> bool {
+    matches!(request, Request::Dialog { .. }) && self.desks.load(Ordering::Relaxed) > 0
+  }
+
+  pub fn is_at_a_desk(&self) {
+    self.desks.fetch_add(1, Ordering::Relaxed);
+  }
+
+  /// `is_seen` is whether a person can answer what the agent did not.
+  pub fn leaves_a_desk(&self, is_seen: bool) {
+    if self.desks.fetch_sub(1, Ordering::Relaxed) == 1 && !is_seen {
+      while self.answer_dialog(false, None) {}
     }
   }
 
@@ -224,14 +244,36 @@ impl Over {
     }
   }
 
-  fn be_quiet(&self) {
+  /// The dialog of the page's scripts that is seen, as an agent is told of it.
+  pub fn dialog(&self) -> Option<serde_json::Value> {
+    self.questions.with_untracked(|all| all.first()?.what.told())
+  }
+
+  /// Whether there was one to answer.
+  pub fn answer_dialog(&self, accept: bool, text: Option<&str>) -> bool {
+    let first = self.questions.with_untracked(|all| all.first().cloned());
+    let is_answered = first.as_ref().is_some_and(|asked| asked.what.answer(accept, text));
+    if let Some(asked) = first.filter(|_| is_answered) {
+      self.answered(asked.number);
+    }
+    is_answered
+  }
+
+  pub fn be_quiet(&self) {
     self.is_quiet.store(true, Ordering::Relaxed);
   }
 
-  /// Refuses all that is open: the page is another, or nobody sees it any more.
+  /// Refuses all that is open: the page is another.
   pub fn clear(&self) {
     self.open(None);
     self.leave_only(|_| false);
+  }
+
+  /// No view shows it any more: only an agent can still answer.
+  pub fn is_unseen(&self) {
+    let has_agent = self.desks.load(Ordering::Relaxed) > 0;
+    self.open(None);
+    self.leave_only(|asked| has_agent && asked.what.is_dialog());
   }
 
   /// Another page is loaded in its place.
@@ -272,16 +314,18 @@ fn layer() -> Row {
 }
 
 /// Beside the page and not in it: what is pressed here would go on to the page.
-pub(crate) fn mount(ctx: &mut Ctx, page: &WebPage, anchor: &ElementRef) -> [Element; 3] {
+pub(crate) fn mount(ctx: &mut Ctx, page: &WebPage, anchor: &ElementRef, shows_agent: bool) -> Vec<Element> {
   let place = Place {
     page: page.clone(),
     anchor: anchor.clone(),
   };
-  [
+  let work = shows_agent.then(|| ctx.mount_keyed::<work::WorkHost>("work", place.clone()));
+  let over = [
     ctx.mount::<rest::RestHost>(place.clone()),
     ctx.mount::<BesideHost>(place.clone()),
     ctx.mount::<question::QuestionHost>(place),
-  ]
+  ];
+  work.into_iter().chain(over).collect()
 }
 
 pub(crate) struct BesideHost;

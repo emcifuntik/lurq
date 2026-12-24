@@ -185,6 +185,40 @@ impl Wanted {
     }
   }
 
+  /// Of a dialog of the page's scripts, what an agent may answer; of what is the person's alone, that it waits.
+  pub(super) fn told(&self) -> Option<serde_json::Value> {
+    Some(match &self.ask {
+      Ask::Dialog {
+        kind, text, suggested, ..
+      } => {
+        let kind = match kind {
+          Kind::Alert => "alert",
+          Kind::Confirm => "confirm",
+          Kind::Prompt => "prompt",
+          Kind::Leave => "leave the page, with what is unsaved in it",
+        };
+        serde_json::json!({ "dialog": kind, "text": text, "suggested": suggested })
+      }
+      Ask::SignIn { .. } => serde_json::json!("the person to sign in"),
+      Ask::Certificate { .. } => serde_json::json!("the person to say whether the site is to be trusted"),
+      Ask::Right { .. } => serde_json::json!("the person to allow the site what it asks for"),
+      Ask::Files(_) => serde_json::json!("the person to choose files"),
+    })
+  }
+
+  /// Whether it is an agent's to answer.
+  pub(super) fn answer(&self, accept: bool, text: Option<&str>) -> bool {
+    let Ask::Dialog { reply, suggested, .. } = &self.ask else {
+      return false;
+    };
+    if accept {
+      reply.give(text.unwrap_or(suggested).to_owned());
+    } else {
+      drop(reply.take());
+    }
+    true
+  }
+
   pub(super) fn is_dialog(&self) -> bool {
     matches!(self.ask, Ask::Dialog { .. })
   }

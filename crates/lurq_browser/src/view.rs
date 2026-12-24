@@ -35,6 +35,7 @@ const TRAVEL: f32 = 1.2;
 pub struct WebView {
   page: WebPage,
   captures_keys: bool,
+  shows_agent: bool,
 }
 
 impl WebView {
@@ -42,7 +43,15 @@ impl WebView {
     Self {
       page: page.clone(),
       captures_keys: true,
+      shows_agent: true,
     }
+  }
+
+  /// Whether it is shown over the page that an agent works there, with the button by which a person takes it over. An
+  /// app that shows it elsewhere goes by `WebPage::at_work`.
+  pub fn shows_agent(mut self, shows: bool) -> Self {
+    self.shows_agent = shows;
+    self
   }
 
   /// Whether the focused page takes every key of the window, the app's shortcuts too. It does unless told.
@@ -76,7 +85,7 @@ pub struct WebViewHost {
 fn leave(page: &WebPage, view: ViewId) {
   let left = page.0.sink.shown_in.lock().unwrap().take_if(|shown| shown.by == view);
   if left.is_some() {
-    page.0.over.clear();
+    page.0.over.is_unseen();
   }
   page.0.page.look();
 }
@@ -105,6 +114,7 @@ impl Component for WebViewHost {
     );
     let into = Arc::clone(&shown);
     let composer = TextComposer::new(&area, move |event| {
+      into.lock().unwrap().0.hands.person_is_in();
       let input = match event {
         ImeEvent::Preedit { text, .. } => Input::Composition(text),
         ImeEvent::Commit(text) => Input::Text(text),
@@ -133,7 +143,11 @@ impl Component for WebViewHost {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let WebView { page, captures_keys } = ctx.props::<WebView>().clone();
+    let WebView {
+      page,
+      captures_keys,
+      shows_agent,
+    } = ctx.props::<WebView>().clone();
     let to = To {
       page: page.clone(),
       area: self.area.clone(),
@@ -208,7 +222,7 @@ impl Component for WebViewHost {
       .width(full)
       .height(full)
       .child(area)
-      .with_children(over::mount(ctx, &page, &self.area))
+      .with_children(over::mount(ctx, &page, &self.area, shows_agent))
   }
 }
 
@@ -278,6 +292,7 @@ impl To {
       MouseButton::Middle => Button::Middle,
       _ => return,
     };
+    self.page.0.hands.person_is_in();
     let at = self.point((event.x, event.y));
     let mut hand = self.hand.lock().unwrap();
     let near = |a: i32, b: i32| (a - b).abs() <= DOUBLE.1;
@@ -314,6 +329,7 @@ impl To {
   }
 
   fn touch(&self, event: &TouchEvent, what: Finger) {
+    self.page.0.hands.person_is_in();
     // The page makes its own clicks and scrolling of it.
     event.prevent_default();
     let (x, y) = self.point((event.x, event.y));
@@ -361,6 +377,7 @@ impl To {
     let by = if event.notched { NOTCH.1 / NOTCH.0 } else { TRAVEL };
     let (x, y) = ((event.delta_x * by).round() as i32, (event.delta_y * by).round() as i32);
     if (x, y) != (0, 0) {
+      self.page.0.hands.person_is_in();
       let modifiers = Modifiers {
         shift: event.shift,
         ctrl: event.ctrl,
@@ -383,6 +400,7 @@ impl To {
       return;
     }
     event.prevent_default();
+    self.page.0.hands.person_is_in();
     self.page.0.page.input(Input::Key(Key {
       key: event.key.clone(),
       code: event.code.clone(),

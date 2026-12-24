@@ -172,31 +172,63 @@ were seen, for an agent to work in. `page.memory()` is what its processes take.
 
 ## An agent
 
-With the feature `mcp`, the page's tools are served by the app's own MCP server, beside lurq's:
+A `Desk` has the pages an agent works in, and the tools it has there. The app puts its pages on it, and may let the agent
+open more:
+
+```rust,no_run
+# fn desk(browser: &lurq_browser::Browser, page: &lurq_browser::WebPage) -> lurq_browser::agent::Desk {
+use std::sync::Arc;
+
+use lurq_browser::{PageOptions, agent::{AgentOptions, Desk}};
+
+let opens = browser.clone();
+let desk = Desk::new(AgentOptions {
+  // Asked before each use of a tool.
+  on_use: Arc::new(|wanted| {
+    if wanted.address.starts_with("http://localhost") {
+      wanted.reply.allow();
+    }
+  }),
+  // A page with no window. The app may as well show it.
+  opens: Some(Arc::new(move |wanted| {
+    wanted.reply.give(opens.open(&wanted.address, PageOptions::default()));
+  })),
+  ..Default::default()
+});
+desk.put(page);
+# desk
+# }
+```
+
+An agent loop of the app's own gives `desk.tools()` to its model (a name, what it does, the JSON Schema of what it takes),
+and runs what the model calls with `desk.call(name, args).await`: JSON, a picture, or what went wrong in words. It needs
+no runtime of any kind. With the feature `mcp` the same tools are served by the app's own MCP server, beside lurq's:
 
 ```rust,no_run
 # #[cfg(feature = "mcp")]
-fn serve(tree: &mut lurq::app::Tree, page: &lurq_browser::WebPage) {
-  use std::sync::Arc;
-
+fn serve(tree: &mut lurq::app::Tree, desk: &lurq_browser::agent::Desk) {
   use lurq::mcp::{McpConfig, Scope};
-  use lurq_browser::agent::{self, AgentOptions};
+  use lurq_browser::agent;
 
-  let options = AgentOptions {
-    on_use: Arc::new(|wanted| {
-      if wanted.address.starts_with("http://localhost") {
-        wanted.reply.allow();
-      }
-    }),
-    ..Default::default()
-  };
   let mut config = McpConfig::new().scopes([Scope::Observe, Scope::custom(agent::SCOPE)]);
-  for tool in agent::tools(page, &options) {
+  for tool in desk.mcp_tools() {
     config = config.tool(tool);
   }
   tree.enable_mcp(config);
 }
 ```
+
+- **An act is answered once the page settled**: nothing loads, what the act asked of the network came, and the page
+  stands still (`AgentOptions::settle`). The answer says where the page is now, which pages it opened, what it waits for,
+  and that it is still busy where the limit came first. An app may do the same: `page.watch()`, then the act, then
+  `settled(Settle::default())`.
+- **A person comes first.** While they press and type in a page, the agent's acts there wait (`rest`, `patience`), and it
+  is told that they were there. The page's view says that an agent works in it, with a button to take it over;
+  `page.take_over()`, `page.give_back()` and the signal `page.at_work()` are the same for a button of the app's.
+  `WebView::shows_agent(false)` leaves it all to the app.
+- **What is the person's to do, the agent asks of them**: to sign in, to decide. Its words are shown over the page with
+  "Done". The dialogs of a page's scripts it answers itself; what a site wants to be allowed it does not.
+- **It works in pages nobody sees**: they are kept awake while it does.
 
 An agent has no scripts, cookies, storage or DevTools protocol unless it is given them (`Tool::Script`, `Tool::Cookies`,
 `Tool::Storage`, `Tool::Cdp`, of the scope `agent::FULL`): each reads the profile's sign-ins. `AgentOptions::by(&rules, ask)`

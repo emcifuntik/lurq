@@ -46,7 +46,7 @@ impl JournalOptions {
     }
   }
 
-  pub(crate) fn is_on(&self) -> bool {
+  pub fn is_on(&self) -> bool {
     self.console || self.errors || self.network
   }
 }

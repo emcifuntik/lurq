@@ -18,7 +18,7 @@ use lurq::{
 };
 use lurq_browser::{
   Browser, EngineOptions, JournalOptions, Opens, PageOptions, Profile, Request, Rules, Unseen, WebPage, WebView,
-  agent::{self, AgentOptions, Tool},
+  agent::{self, AgentOptions, Desk, Tool},
 };
 
 #[derive(Clone)]
@@ -27,6 +27,7 @@ struct World {
   profile: Profile,
   rules: Rules,
   windows: WindowOpener,
+  desk: Option<Desk>,
   away: bool,
 }
 
@@ -38,10 +39,39 @@ struct Shown {
 
 impl World {
   fn shown(&self, page: impl FnOnce(&Browser, PageOptions) -> WebPage) -> Shown {
+    let page = page(&self.browser, self.options());
+    // Every page is the agent's to work in, a window a page opened too.
+    if let Some(desk) = &self.desk {
+      desk.put(&page);
+    }
     Shown {
-      page: page(&self.browser, self.options()),
+      page,
       world: self.clone(),
     }
+  }
+
+  /// The agent's own windows are as the others, and close as it closes their pages.
+  fn agents(&self) -> AgentOptions {
+    let world = self.clone();
+    let mut options = AgentOptions::by(&self.rules, |question, page| {
+      if let Some(page) = page {
+        page.ask(question);
+      }
+    });
+    options.tools = Tool::ALL.to_vec();
+    if self.away {
+      options.on_use = Arc::new(|wanted| wanted.reply.allow());
+    }
+    options.opens = Some(Arc::new(move |wanted| {
+      let world = World {
+        desk: Some(wanted.desk.clone()),
+        ..world.clone()
+      };
+      let shown = world.shown(|browser, options| browser.open(&wanted.address, options));
+      wanted.reply.give(shown.page.clone());
+      world.open(shown, 1100, 760);
+    }));
+    options
   }
 
   /// A page's windows are windows of lurq, each with a page of the same options. What a site may do is remembered.
@@ -86,19 +116,28 @@ impl PartialEq for Shown {
 
 impl DevtoolsInspectable for Shown {}
 
-struct Window;
+struct Window(Shown);
+
+/// A page whose window a person closed is the agent's no more.
+impl Drop for Window {
+  fn drop(&mut self) {
+    if let Some(desk) = &self.0.world.desk {
+      desk.take(&self.0.page);
+    }
+  }
+}
 
 impl Component for Window {
   type Props = Shown;
 
   fn create(ctx: &mut Ctx) -> Self {
-    let (window, page) = (ctx.window(), ctx.props::<Shown>().page.clone());
-    ctx.watch(page.close_wanted(), move |wanted| {
+    let (window, shown) = (ctx.window(), ctx.props::<Shown>().clone());
+    ctx.watch(shown.page.close_wanted(), move |wanted| {
       if *wanted {
         window.close();
       }
     });
-    Self
+    Self(shown)
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
@@ -200,32 +239,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Profile::default()
   };
   let mut app = App::new();
-  let world = World {
+  let mut world = World {
     browser,
     profile,
     rules: Rules::default(),
     windows: app.window_opener(),
+    desk: None,
     away: has("--away"),
   };
+  let desk = has("--mcp").then(|| Desk::new(world.agents()));
+  world.desk = desk.clone();
   let address = address_of(addresses.first().map_or("https://example.com", String::as_str));
   let shown = world.shown(|browser, options| browser.open(&address, options));
 
   let mut tree = Tree::new();
   tree.set_render_engine_factory(|| Box::new(WgpuRenderEngine::new()));
-  if has("--mcp") {
+  if let Some(desk) = desk {
     let mut config = McpConfig::new().app_name("lurq-browser").scopes([
       Scope::Observe,
       Scope::Interact,
       Scope::custom(agent::SCOPE),
       Scope::custom(agent::FULL),
     ]);
-    let asked = shown.page.clone();
-    let mut options = AgentOptions::by(&world.rules, move |question| asked.ask(question));
-    options.tools = Tool::ALL.to_vec();
-    if has("--away") {
-      options.on_use = Arc::new(|wanted| wanted.reply.allow());
-    }
-    for tool in agent::tools(&shown.page, &options) {
+    for tool in desk.mcp_tools() {
       config = config.tool(tool);
     }
     let mcp = tree.enable_mcp(config);

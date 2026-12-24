@@ -11,6 +11,7 @@ mod life;
 mod pending;
 mod request;
 mod rules;
+mod settle;
 mod site;
 mod win;
 
@@ -26,8 +27,9 @@ pub use request::{
 };
 pub use rules::{Lasts, Otherwise, Question, Right, Rule, Rules, Sites};
 use serde_json::Value;
+pub use settle::{Settle, Settled};
 pub use site::Site;
-pub use win::{Engine, Lease, Page};
+pub use win::{Engine, Lease, Page, StaysAwake, Watch};
 
 /// The page looks at it anew after `Page::look`.
 pub trait FrameSink: Send + Sync + 'static {
@@ -133,6 +135,8 @@ pub enum PageEvent {
   Address(String),
   Title(String),
   Loading(bool),
+  /// Another document is in the page, and its scripts are about to run.
+  Document,
   History {
     back: bool,
     forward: bool,

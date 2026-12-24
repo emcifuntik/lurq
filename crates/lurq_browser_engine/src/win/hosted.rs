@@ -25,7 +25,9 @@ use super::{
   kept,
   plan::Plan,
   profile::{anchor, close_later},
-  sessions, turns,
+  sessions,
+  settling::Traffic,
+  turns,
 };
 use crate::{CdpResult, Error, PageEvent, Profile, What, input::Input};
 
@@ -52,6 +54,7 @@ pub(super) struct Hosted {
   /// What is dragged over the page from outside.
   pub(super) brought: RefCell<Value>,
   pub(super) alive: Alive,
+  pub(super) traffic: Traffic,
 }
 
 pub(super) fn close(id: u64) {
@@ -142,6 +145,7 @@ impl Hosted {
       fingers: RefCell::default(),
       brought: RefCell::default(),
       alive: Alive::default(),
+      traffic: Traffic::default(),
     })
   }
 

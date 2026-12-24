@@ -114,6 +114,7 @@ impl Hosted {
     if let Some(address) = self.plan.going.take() {
       *self.plan.at.borrow_mut() = Some(address);
     }
+    self.plan.say(PageEvent::Document);
     let was_stuck = self.alive.stuck.replace(false);
     if self.alive.fallen.take().is_some() {
       self.plan.is_open(self);
@@ -196,16 +197,7 @@ impl Hosted {
     self.cdp("Runtime.evaluate", &json!({ "expression": "0" }), move |_| {
       answered.set(false);
     });
-    let id = self.id;
-    turns::after(PATIENCE, move || {
-      // One that asks whether to be left is not held by itself, and what was ended would be its next script.
-      if held.get()
-        && !kept::waits(id)
-        && let Some(page) = Host::page(id)
-      {
-        page.cdp("Runtime.terminateExecution", &json!({}), |_| {});
-      }
-    });
+    end_script(self.id, held);
   }
 
   /// Whether it goes anywhere.
@@ -259,6 +251,10 @@ impl Hosted {
     }
   }
 
+  pub(super) fn is_loading(&self) -> bool {
+    self.alive.loading.get()
+  }
+
   fn is_seen(&self) -> bool {
     self.plan.seen.get() == Some(true)
   }
@@ -304,7 +300,7 @@ impl Hosted {
 
   fn sleeps_after(&self) -> Option<Duration> {
     match self.plan.of.options.unseen {
-      Unseen::Asleep { after } if !self.is_seen() => Some(after),
+      Unseen::Asleep { after } if !self.is_seen() && !self.plan.is_held_awake() => Some(after),
       _ => None,
     }
   }
@@ -405,6 +401,22 @@ impl Hosted {
       asked.answer(Err(refused(error)));
     }
   }
+}
+
+/// Ends what holds the page for too long.
+fn end_script(id: u64, held: Rc<Cell<bool>>) {
+  turns::after(PATIENCE, move || {
+    let Some(page) = Host::page(id).filter(|_| held.get()) else {
+      return;
+    };
+    match kept::stands_still(id) {
+      None => page.cdp("Runtime.terminateExecution", &json!({}), |_| {}),
+      // One dialog after another, each refused at once.
+      Some(since) if since < PATIENCE / 2 => end_script(id, held),
+      // One that asks whether to be left is not held by itself, and what was ended would be its next script.
+      Some(_) => {}
+    }
+  });
 }
 
 impl Host {

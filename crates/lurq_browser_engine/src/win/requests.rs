@@ -13,7 +13,7 @@ use windows::core::{HSTRING, Interface, Result};
 
 use super::{
   hosted::{OnEvent, text},
-  kept::{Kept, Later, asker, reply},
+  kept::{Kept, Later, asker, awaited, reply},
 };
 use crate::{OnRequest, Opens, PageEvent, Permission, Profile, Reply, Request};
 
@@ -71,7 +71,7 @@ fn windows(id: u64, view: &ICoreWebView2, profile: &Profile, on_request: &OnRequ
       let address = text(|out| wanted.Uri(out)).unwrap_or_default();
       let (page, there, profile, size) = (page.clone(), HSTRING::from(&address), profile.clone(), size(&wanted));
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(id, move |opens: Option<Opens>| match opens {
+      let reply = awaited(id, move |opens: Option<Opens>| match opens {
         Some(Opens::Here) => {
           let _ = page.Navigate(&there);
         }
@@ -188,7 +188,7 @@ fn navigations(id: u64, view: &ICoreWebView2, on_request: &OnRequest, on_event: 
     }
     let said = Arc::new(Mutex::new(Said::Nothing));
     let (told, allowed, page, again) = (Arc::clone(&said), Rc::clone(&allowed), page.clone(), address.clone());
-    let later = reply(id, move |answer: Option<()>| {
+    let later = awaited(id, move |answer: Option<()>| {
       if answer.is_some() {
         *allowed.borrow_mut() = Some(again.clone());
         let _ = unsafe { page.Navigate(&HSTRING::from(&again)) };

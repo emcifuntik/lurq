@@ -17,7 +17,7 @@ use windows::{
 
 use super::{
   hosted::text,
-  kept::{Later, asker, reply},
+  kept::{Later, asker, awaited, reply},
   sessions::{Call, call, hear},
 };
 use crate::{Dialog, Fault, MenuFor, MenuItem, MenuKind, OnRequest, Request, SignIn};
@@ -41,7 +41,7 @@ fn dialogs(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> 
       let (address, said) = (text(|out| wanted.Uri(out)), text(|out| wanted.Message(out)));
       let suggested = text(|out| wanted.DefaultText(out));
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(id, move |typed: Option<String>| {
+      let reply = awaited(id, move |typed: Option<String>| {
         let _later = later;
         if let Some(typed) = typed {
           let _ = wanted.SetResultText(&HSTRING::from(typed));
@@ -86,7 +86,7 @@ fn sign_ins(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()>
     unsafe {
       let (address, challenge) = (text(|out| wanted.Uri(out)), text(|out| wanted.Challenge(out)));
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(id, move |given: Option<SignIn>| {
+      let reply = awaited(id, move |given: Option<SignIn>| {
         let _later = later;
         let _ = match given {
           Some(given) => wanted.Response().and_then(|response| {
@@ -125,7 +125,7 @@ fn certificates(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result
         text(|out| certificate.Issuer(out)),
       );
       let later = Later(wanted.GetDeferral()?);
-      let reply = reply(id, move |allowed: Option<()>| {
+      let reply = awaited(id, move |allowed: Option<()>| {
         let _later = later;
         let _ = wanted.SetAction(match allowed {
           Some(()) => COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW,

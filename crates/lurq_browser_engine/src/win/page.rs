@@ -1,6 +1,11 @@
 use std::{
+  collections::HashSet,
   rc::Rc,
-  sync::{Arc, Mutex},
+  sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+  },
+  time::Duration,
 };
 
 use serde_json::Value;
@@ -10,10 +15,13 @@ use super::{
   capture::Bell,
   data,
   hosted::{Hosted, close, evaluate},
+  kept,
   plan::Way,
+  settling::settled,
+  turns,
 };
 use crate::{
-  Area, Error, FrameStats, Items, Journal, Pending,
+  Area, Error, FrameStats, Items, Journal, Pending, Settle, Settled,
   input::Input,
   pending::{Promise, pending},
 };
@@ -59,6 +67,8 @@ pub(super) struct Opened {
   pub(super) bell: Arc<Bell>,
   pub(super) state: Arc<Mutex<State>>,
   pub(super) journal: Journal,
+  /// Of `StaysAwake`.
+  pub(super) held: Arc<AtomicUsize>,
 }
 
 impl Drop for Opened {
@@ -229,6 +239,42 @@ impl Page {
     self.ask(move |page, answer| data::change_page_storage(&page.view, area, changes, answer))
   }
 
+  /// Watches what comes of what is done from here on: `page.watch()`, then the act, then `settled`.
+  pub fn watch(&self) -> Watch {
+    let (promise, before) = pending();
+    self.tell(Box::new(move |page| promise.keep(page.map(|page| page.watch()))));
+    Watch {
+      page: self.clone(),
+      before,
+    }
+  }
+
+  /// Neither hides nor sleeps until this is dropped, though nobody sees it.
+  pub fn stay_awake(&self) -> StaysAwake {
+    self.0.held.fetch_add(1, Ordering::Relaxed);
+    self.with(Hosted::look);
+    StaysAwake(self.clone())
+  }
+
+  /// Whether its scripts stand still until the app answers: a dialog of theirs, a window they open, a sign-in.
+  pub fn stands_still(&self) -> Pending<bool> {
+    let (promise, answer) = pending();
+    self.tell(Box::new(move |page| {
+      promise.keep(page.map(|page| kept::stands_still(page.id).is_some()));
+    }));
+    answer
+  }
+
+  /// A while, told by the browser's thread: a clock for work that has no runtime.
+  pub fn after(&self, delay: Duration) -> Pending<()> {
+    let (promise, over) = pending();
+    self
+      .0
+      .thread
+      .run(move || turns::after(delay, move || promise.keep(Ok(()))));
+    over
+  }
+
   pub fn journal(&self) -> &Journal {
     &self.0.journal
   }
@@ -241,6 +287,44 @@ impl Page {
         plan.hears(event, told);
       }
     });
+  }
+}
+
+#[must_use]
+pub struct StaysAwake(Page);
+
+impl Drop for StaysAwake {
+  fn drop(&mut self) {
+    let page = &self.0.0;
+    page.held.fetch_sub(1, Ordering::Relaxed);
+    let id = page.id;
+    page.thread.run(move || {
+      if let Some(page) = Host::page(id) {
+        page.look();
+      }
+    });
+  }
+}
+
+/// What goes on in a page since an act.
+pub struct Watch {
+  page: Page,
+  before: Pending<HashSet<(String, String)>>,
+}
+
+impl Watch {
+  /// Once the page settled, or the limit came.
+  pub fn settled(self, settle: Settle) -> Pending<Settled> {
+    let (promise, answer) = pending();
+    let page = self.page;
+    self.before.then(move |before| match before {
+      Ok(before) => page.tell(Box::new(move |page| match page {
+        Ok(page) => settled(page.id, before, settle, promise),
+        Err(error) => promise.keep(Err(error)),
+      })),
+      Err(error) => promise.keep(Err(error)),
+    });
+    answer
   }
 }
 

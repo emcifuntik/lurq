@@ -11,6 +11,26 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-24
 
+### An agent has a desk of pages, waits until a page settles, and gives way to a person
+
+- **Question.** The sixth stage of [browser.md](browser.md). An agent's tools were of one page, answered before anything
+  came of what it did, and pressed on while a person's hand was in the same page.
+- **Decision (Ivan: "Так, далі"; Claude chose the forms).**
+  - **`Desk`** has the pages an agent works in: those the app puts on it, and those the agent opens where the app lets it
+    (`AgentOptions::opens`). A tool names its page, and need not where there is one. The desk keeps open only what the
+    agent opened; a page of the app's ends as before.
+  - **An act is answered once the page settled**: nothing loads, no request the act began is under way, and nothing in
+    the document changes for a while. What was under way before does not count, or a page that polls would never settle.
+    That the limit came first, or that a dialog waits, is said in the answer.
+  - **A person comes first, with no button.** While they press and type in a page the agent's acts there wait, and it is
+    told that they were there. A person may also take a page over for as long as they like, and give it back. An agent
+    may ask something of them (to sign in), and waits for "Done".
+  - Who is at work is shown over the page (`AtWork`), in the locale's words; an app may show it itself.
+  - The tools are the desk's and not MCP's: `Desk::call` runs one for an agent loop of the app's own. The feature `mcp`
+    serves the same ones.
+- **In lurq.** A custom MCP tool may answer with a picture (`McpTool::async_output`).
+- **State.** Built on `feat/browser`, with the tests in `crates/lurq_browser/tests/agent.rs`.
+
 ### What a page opens is drawn by lurq
 
 - **Question.** A page opens much that is not in it: the list of a `<select>`, a calendar, a choice of color, an `alert`, a

@@ -78,14 +78,19 @@ pub(super) fn hand_over(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -
   ])
 }
 
+/// The world of our own in a frame: it is one for as long as the document is.
+pub(super) async fn world(view: &ICoreWebView2, session: &str, frame: &str) -> Option<Value> {
+  let of = json!({ "frameId": frame, "worldName": WORLD });
+  let mut made = ask(view, session, "Page.createIsolatedWorld", &of).await.ok()?;
+  Some(made["executionContextId"].take())
+}
+
 /// Has the script of a frame be heard. A binding for all that is to come would need `Runtime.enable`, which keeps all a
 /// page writes to its console, and which a page can tell.
 async fn listen(view: ICoreWebView2, session: String, frame: String) {
-  let world = json!({ "frameId": frame, "worldName": WORLD });
-  let Ok(made) = ask(&view, &session, "Page.createIsolatedWorld", &world).await else {
+  let Some(context) = world(&view, &session, &frame).await else {
     return;
   };
-  let context = &made["executionContextId"];
   let bind = json!({ "name": ASK, "executionContextId": context });
   let late = json!({ "expression": "globalThis.lurqLate?.()", "contextId": context });
   let _ = ask(&view, &session, "Runtime.addBinding", &bind).await;

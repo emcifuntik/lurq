@@ -18,6 +18,7 @@ mod profile;
 mod requests;
 mod seat;
 mod sessions;
+mod settling;
 mod shown;
 mod turns;
 mod wants;
@@ -38,8 +39,8 @@ use std::{
 pub use capture::Lease;
 use capture::{Bell, Laid};
 use hosted::{Hosted, OnEvent};
-pub use page::Page;
 use page::{Opened, State};
+pub use page::{Page, StaysAwake, Watch};
 use plan::{Making, Plan};
 use webview2_com::{
   CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, Microsoft::Web::WebView2::Win32::*,
@@ -254,6 +255,7 @@ impl Engine {
       bell: Arc::clone(&bell),
       state: Arc::new(Mutex::new(State::Opening(Vec::new()))),
       journal: Journal::new(options.journal.clone()),
+      held: Arc::default(),
     }));
     let making = Making {
       id,
@@ -263,6 +265,7 @@ impl Engine {
       on_event,
       journal: page.0.journal.clone(),
       state: Arc::clone(&page.0.state),
+      held: Arc::clone(&page.0.held),
     };
     self.0.run(move || {
       let plan = Plan::new(making, address);

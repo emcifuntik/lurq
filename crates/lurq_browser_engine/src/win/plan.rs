@@ -3,7 +3,10 @@
 use std::{
   cell::{Cell, OnceCell, RefCell},
   rc::Rc,
-  sync::{Arc, Mutex},
+  sync::{
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
+  },
   time::{Duration, Instant},
 };
 
@@ -40,6 +43,7 @@ pub(super) struct Making {
   pub(super) on_event: OnEvent,
   pub(super) state: Arc<Mutex<State>>,
   pub(super) journal: Journal,
+  pub(super) held: Arc<AtomicUsize>,
 }
 
 /// Stays while the pages in it come and go.
@@ -88,8 +92,12 @@ impl Plan {
     (self.of.on_event)(event);
   }
 
+  pub(super) fn is_held_awake(&self) -> bool {
+    self.of.held.load(Ordering::Relaxed) > 0
+  }
+
   pub(super) fn is_to_hide(&self) -> bool {
-    self.seen.get() == Some(false) && self.of.options.unseen != Unseen::Awake
+    self.seen.get() == Some(false) && self.of.options.unseen != Unseen::Awake && !self.is_held_awake()
   }
 
   pub(super) fn hears(&self, event: String, told: impl Fn(Value) + 'static) {

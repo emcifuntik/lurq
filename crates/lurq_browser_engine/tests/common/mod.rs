@@ -68,7 +68,7 @@ pub fn site_with(pages: &'static [(&'static str, &'static str)]) -> String {
           return;
         }
         let path = String::from_utf8_lossy(&asked[..read])
-          .split(' ')
+          .split([' ', '?'])
           .nth(1)
           .unwrap_or_default()
           .to_owned();
@@ -81,6 +81,10 @@ pub fn site_with(pages: &'static [(&'static str, &'static str)]) -> String {
             method.len()
           );
           return;
+        }
+        // "/after-700" answers so many milliseconds late.
+        if let Some(late) = path.strip_prefix("/after-").and_then(|late| late.parse().ok()) {
+          std::thread::sleep(Duration::from_millis(late));
         }
         let body = pages.iter().find(|(at, _)| *at == path).map_or("ok", |(_, body)| *body);
         // "person:word"

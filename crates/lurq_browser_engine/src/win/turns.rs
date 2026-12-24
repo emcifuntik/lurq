@@ -15,6 +15,8 @@ use windows::{
   core::Result,
 };
 
+use crate::{Pending, pending::pending};
+
 type Work = (Option<DispatcherQueueTimer>, Box<dyn FnOnce()>);
 
 thread_local! {
@@ -99,6 +101,13 @@ pub(super) fn after(delay: Duration, work: impl FnOnce() + 'static) {
     timer.Start()
   };
   let _ = begin();
+}
+
+/// A while, for work that waits.
+pub(super) fn pause(delay: Duration) -> Pending<()> {
+  let (promise, over) = pending();
+  after(delay, move || promise.keep(Ok(())));
+  over
 }
 
 /// Lets go of all that waits, and of what it holds of WebView2's: let go of as the thread ends, a page ends the whole

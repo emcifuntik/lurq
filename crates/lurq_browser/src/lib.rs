@@ -1,17 +1,19 @@
 //! A page of the installed Chromium as a lurq component.
 #![cfg(windows)]
 
-#[cfg(feature = "mcp")]
 pub mod agent;
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 mod readme {}
+mod hands;
 mod over;
 mod sink;
 mod view;
 
 use std::sync::Arc;
 
+pub use hands::AtWork;
+use hands::Hands;
 use lurq::{
   core::{Signal, SignalValue},
   images::CardFramesWay,
@@ -19,11 +21,12 @@ use lurq::{
 };
 pub use lurq_browser_engine::{
   Area, At, Cause, Cookie, Crash, Data, Dialog, End, EngineOptions, Entries, Entry, Error, Fault, FrameStats, Items,
-  Journal, JournalOptions, Lasts, Level, Life, ListItem, Listening, MenuFor, MenuItem, MenuKind, OnRequest, Opens,
-  Otherwise, PageOptions, Part, Pending, Permission, PickerFor, PickerKind, Profile, ProfileData, Question, Reply,
-  Request, Revive, Right, Rule, Rules, SameSite, SignIn, Site, Sites, Snapshot, Suggestion, Unseen, What,
+  Journal, JournalOptions, Lasts, Level, Life, ListItem, Listening, MenuFor, MenuItem, MenuKind, Modifiers, OnRequest,
+  Opens, Otherwise, PageOptions, Part, Pending, Permission, PickerFor, PickerKind, Profile, ProfileData, Question,
+  Reply, Request, Revive, Right, Rule, Rules, SameSite, Settle, Settled, SignIn, Site, Sites, Snapshot, Suggestion,
+  Unseen, Watch, What,
 };
-use lurq_browser_engine::{Engine, FrameSink, Page, PageEvent};
+use lurq_browser_engine::{Engine, FrameSink, Input, Key, Page, PageEvent};
 use over::Over;
 use sink::Sink;
 pub use view::{WebView, WebViewHost};
@@ -68,7 +71,7 @@ impl Browser {
     options.on_request = Arc::new(move |request| {
       let left = asks(request)?;
       // Where nobody can answer, a page is not to wait.
-      match shown.is_in_a_view() {
+      match shown.is_in_a_view() || drawn.is_agents(&left) {
         true => drawn.show(left),
         false => Some(left),
       }
@@ -85,6 +88,7 @@ impl Browser {
       said,
       data,
       over,
+      hands: Hands::new(),
     }))
   }
 }
@@ -107,6 +111,7 @@ struct Opened {
   said: Said,
   data: ProfileData,
   over: Over,
+  hands: Hands,
 }
 
 impl PartialEq for WebPage {
@@ -162,7 +167,8 @@ impl WebPage {
     &self.0.said.forward
   }
 
-  /// A script closed its window, as a sign-in does once it is done: whoever shows the page lets it go.
+  /// A script closed its window, as a sign-in does once it is done, or an agent the page it opened: whoever shows the
+  /// page lets it go.
   pub fn close_wanted(&self) -> &Signal<bool> {
     &self.0.said.close_wanted
   }
@@ -244,6 +250,23 @@ impl WebPage {
     (left + x as f32 / scale, top + y as f32 / scale)
   }
 
+  /// Watches what comes of what is done from here on: `page.watch()`, then the act, then `settled`.
+  pub fn watch(&self) -> Watch {
+    self.0.page.watch()
+  }
+
+  /// `Enter`, or `a` with `KeyA` for its place on the keyboard.
+  pub fn press_key(&self, key: &str, code: &str, modifiers: Modifiers) {
+    for down in [true, false] {
+      self.0.page.input(Input::Key(Key {
+        key: key.to_owned(),
+        code: code.to_owned(),
+        down,
+        modifiers,
+      }));
+    }
+  }
+
   pub fn frame_stats(&self) -> FrameStats {
     self.0.page.frame_stats()
   }
@@ -292,10 +315,11 @@ impl Said {
       PageEvent::Title(title) => tell(&self.title, title),
       PageEvent::Loading(loading) => {
         if loading {
-          self.over.begin();
+          self.over.clear();
         }
         tell(&self.loading, loading);
       }
+      PageEvent::Document => self.over.begin(),
       PageEvent::History { back, forward } => {
         tell(&self.back, back);
         tell(&self.forward, forward);

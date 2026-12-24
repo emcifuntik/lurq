@@ -37,7 +37,8 @@ driven by a person and an agent at once. Windows alone (WebView2); elsewhere the
    for once, for this run, or always. They answer what is decided; what is not, they give back as one question,
    however many times the page asks meanwhile. The app keeps the lasting ones where it keeps its settings. The engine
    says nothing to a person; the words over a page are of lurq's locale (`Locale::web`).
-6. **An agent has no way of its own.** Its tools are calls an app can make, each of a right the app gives.
+6. **An agent has no way of its own.** Its tools are calls an app can make, each of a right the app gives, in the pages
+   the app put on its `Desk`. The tools are the desk's; MCP only serves them.
 
 ### Answers and threads
 
@@ -78,7 +79,23 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
 - The browser shows a `<datalist>` wherever a field has one, so a field has none while it is typed in.
 - What is drawn (`crates/lurq_browser/src/over/`) is beside the page in the tree. What closes unanswered is refused there
   and then, not when its component is let go of, or the page's scripts would stand still meanwhile.
-- Nobody can answer for a page in no view, so there all is refused at once.
+- Nobody can answer for a page in no view, so there all is refused at once. Only the dialogs of its scripts wait, where
+  an agent has the page on its desk and may answer them.
+
+### An agent at its desk
+
+- **An act is watched, done, and answered once the page settled** (`win/settling.rs`): no request that began since is under
+  way, nothing loads, and the document stands still for a while. The document is asked in the world of `win/fields.js`, so
+  the page sees nothing of it. A page that changes all the time (a clock) counts as settled after a second and a half.
+- What holds the page ends the wait: a dialog, a script that never ends. No act waits for what cannot come, and none is
+  owed an answer for ever.
+- **A person's hand is known by the view**, which their presses, keys and fingers go through; the agent's go through the
+  DevTools protocol. So the agent needs to be told nothing, and neither do they.
+- `AtWork` is who works in the page. The agent never takes it from a person: it turns only what is nobody's
+  (`Hands::turn`).
+- **The desk keeps open only the pages the agent opened**, until it closes them or the app takes them. The app's own are
+  held weakly.
+- A page read is its accessibility tree, in the order of the page (`agent/outline.rs`), and that of its frames.
 
 ### The platform's border
 
@@ -95,7 +112,7 @@ only module that names WebView2; another system is a module beside it with the s
 | 4 | The page's place on the screen, an input method; touch, a pen, dragged files; the menu | built |
 | 5 | Its life: a page's process that crashed, the browser's that did, pages nobody sees asleep, limits | built |
 | 5½ | All a page opens drawn by lurq: lists, suggestions, pickers, dialogs, sign-ins, rights, a crash | built |
-| 6 | An agent on many pages, a person who takes over, waiting for the page to settle | |
+| 6 | An agent on many pages, a person who takes over, waiting for the page to settle | built |
 | 7 | Accessibility | |
 | 8 | Release: a workflow on Windows, a page of the docs, a page of the gallery, the crates published | |
 
@@ -109,9 +126,11 @@ macOS comes after: it has no engine of the system's that gives its frames.
   page is on the screen), `win/plan.rs` (what a page is made again of), `win/alive.rs` (it falls, comes back, hides,
   sleeps), `win/asked.rs` (what is owed an answer), `win/capture.rs` (its frames),
   `win/wants.rs` (dialogs, files, sign-ins, the menu), `win/fields.rs` (lists and pickers),
-  `win/requests.rs` (the other requests), `win/profile.rs`, `win/data.rs`, `win/journal.rs`.
-- `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component, `over/` (what is drawn over it); `agent.rs` (feature `mcp`) has
-  the tools for an agent. `examples/browser.rs` is a small browser.
+  `win/settling.rs` (when an act is over), `win/requests.rs` (the other requests), `win/profile.rs`, `win/data.rs`,
+  `win/journal.rs`.
+- `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component, `over/` (what is drawn over it), `hands.rs` (who works
+  in a page), `agent/` (`desk.rs` its pages and calls, `tools.rs` what it is told of them, `acts.rs`, `reads.rs`, `signs.rs`,
+  and `mcp.rs` with the feature `mcp`). `examples/browser.rs` is a small browser.
 
 ## Commands
 
@@ -206,4 +225,7 @@ it in every run that is not theirs.
 - The page is not in lurq's accessibility tree.
 - A page asleep gives its memory back only where Windows needs it. None is closed to be loaded anew when it is wanted.
 - A frame of another site that hangs is not told of: WebView2 speaks of the page's own process.
+- An agent does not read a frame of another site: it has a session of its own. It presses there by the picture (`x`, `y`)
+  and types where the caret is.
+- An agent drags nothing, and gives a page no file.
 - macOS is not begun: it has no WebView2.
