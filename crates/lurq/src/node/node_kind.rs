@@ -32,7 +32,7 @@ pub(crate) mod text_input;
 
 pub(crate) use checkbox::CheckboxState;
 pub(crate) use slider::{SliderAxis, SliderChangeHandler, SliderPartRect, SliderState, SliderThumb};
-pub(crate) use text_input::{InputHistory, TextInputState, WeakTextInputState};
+pub(crate) use text_input::{EmptyRows, InputHistory, TextInputState, WeakTextInputState};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextInputOverflow {
