@@ -385,5 +385,7 @@ fn a_page_that_crashed_says_so_and_is_loaded_again() {
   assert!(matches!(f.page.life().get_untracked(), Life::Crashed(_)));
   f.stage.press_what_says("Load again");
   f.is_gone("This page crashed");
-  assert_eq!(f.eval("said.length"), 0);
+  f.until("it is loaded anew", |f| {
+    f.page.eval("said.length").wait() == Ok(json!(0))
+  });
 }

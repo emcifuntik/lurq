@@ -325,7 +325,7 @@ fn a_page_nobody_sees_any_more_is_hidden() {
   let (goes_on, other) = open(Unseen::Awake);
   // One never shown is as if it were seen.
   assert_eq!(state(&hides), "visible");
-  assert!(draws(&hides));
+  assert!(within(5000, || draws(&hides)));
   for size in [Some((800, 600)), None] {
     shown.set(&hides, size);
     other.set(&goes_on, size);
@@ -342,11 +342,11 @@ fn a_page_nobody_sees_any_more_is_hidden() {
   assert!(within(3000, || state(&hides) == "hidden"));
   std::thread::sleep(Duration::from_millis(500));
   assert!(!draws(&hides));
-  assert!(state(&goes_on) == "visible" && draws(&goes_on));
+  assert!(state(&goes_on) == "visible" && within(5000, || draws(&goes_on)));
 
   shown.set(&hides, Some((640, 480)));
   assert!(within(3000, || state(&hides) == "visible"));
-  assert!(draws(&hides));
+  assert!(within(5000, || draws(&hides)));
   assert_eq!(eval(&hides, "[innerWidth, innerHeight]"), json!([640, 480]));
 }
 

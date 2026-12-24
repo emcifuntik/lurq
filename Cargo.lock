@@ -2326,6 +2326,7 @@ dependencies = [
  "lurq_browser_engine",
  "serde_json",
  "windows",
+ "windows-core",
 ]
 
 [[package]]

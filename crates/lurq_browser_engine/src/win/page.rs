@@ -18,6 +18,7 @@ use super::{
   kept,
   plan::Way,
   settling::settled,
+  spoken::Spoken,
   turns,
 };
 use crate::{
@@ -69,6 +70,7 @@ pub(super) struct Opened {
   pub(super) journal: Journal,
   /// Of `StaysAwake`.
   pub(super) held: Arc<AtomicUsize>,
+  pub(super) spoken: Arc<Spoken>,
 }
 
 impl Drop for Opened {

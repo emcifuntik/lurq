@@ -170,6 +170,13 @@ crashed is answered with `Error::Crashed`, and what is asked after waits until t
 that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever showed goes on as if it
 were seen, for an agent to work in. `page.memory()` is what its processes take.
 
+## What reads the screen
+
+What reads the screen through UI Automation, as Narrator does, finds a page in the window that shows it, with its
+headings, links, fields and text, as it finds one in Edge: it reads the page, presses and writes in it, and is told where
+the focus goes. There is nothing to turn on, and the browser makes this tree only once a tool asks. A page that no window
+shows is not found.
+
 ## An agent
 
 A `Desk` has the pages an agent works in, and the tools it has there. The app puts its pages on it, and may let the agent

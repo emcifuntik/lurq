@@ -10,7 +10,7 @@ mod over;
 mod sink;
 mod view;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub use hands::AtWork;
 use hands::Hands;
@@ -89,6 +89,7 @@ impl Browser {
       data,
       over,
       hands: Hands::new(),
+      stands: Mutex::default(),
     }))
   }
 }
@@ -112,6 +113,7 @@ struct Opened {
   data: ProfileData,
   over: Over,
   hands: Hands,
+  stands: Mutex<Option<view::Stands>>,
 }
 
 impl PartialEq for WebPage {

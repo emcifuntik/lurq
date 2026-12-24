@@ -261,6 +261,7 @@ impl Hosted {
 
   /// Someone came to see it, or the last went.
   pub(super) fn look(self: &Rc<Self>) {
+    self.settle();
     if self.is_seen() {
       self.wake();
     }

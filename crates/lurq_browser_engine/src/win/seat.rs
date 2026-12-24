@@ -1,15 +1,17 @@
-use std::cell::Cell;
+use std::{cell::Cell, sync::Arc};
 
 use windows::{
   Win32::{
     Foundation::HWND,
     UI::WindowsAndMessaging::{
-      CreateWindowExW, DestroyWindow, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WS_EX_NOACTIVATE,
-      WS_EX_TOOLWINDOW, WS_POPUP,
+      DestroyWindow, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+      WS_POPUP,
     },
   },
-  core::{Result, w},
+  core::Result,
 };
+
+use super::spoken::Spoken;
 
 /// A window never shown, kept where the page is on the screen: what WebView2 opens by itself, a `<select>`'s list among
 /// them, is placed by its parent window.
@@ -19,11 +21,9 @@ pub(super) struct Seat {
 }
 
 impl Seat {
-  pub(super) fn new() -> Result<Self> {
-    let styles = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-    let window = unsafe { CreateWindowExW(styles, w!("STATIC"), None, WS_POPUP, 0, 0, 1, 1, None, None, None, None)? };
+  pub(super) fn new(spoken: &Arc<Spoken>) -> Result<Self> {
     Ok(Self {
-      window,
+      window: spoken.seat(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WS_POPUP)?,
       at: Cell::new((0, 0)),
     })
   }

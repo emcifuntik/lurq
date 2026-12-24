@@ -163,6 +163,7 @@ impl Hosted {
 
   pub(super) fn lay(&self, ((width, height), scale): Laid) -> Result<()> {
     self.scale.set(scale);
+    *self.plan.of.spoken.size.lock().unwrap() = (width, height);
     if let Some(root) = self.plan.root() {
       root.SetSize(Vector2 {
         X: width as f32,
@@ -286,8 +287,9 @@ impl Hosted {
     let _ = unsafe { self.controller.NotifyParentWindowPositionChanged() };
   }
 
-  /// Before what may open a window of the system's.
-  fn settle(&self) {
+  /// Has the browser know where on the screen the page is: what opens a window of the system's goes by it, and what
+  /// reads the screen.
+  pub(super) fn settle(&self) {
     if let Some(place) = self.plan.of.sink.place()
       && self.plan.seat().is_some_and(|seat| seat.go(place))
     {

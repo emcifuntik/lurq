@@ -11,6 +11,28 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-24
 
+### What reads the screen finds a page where it is shown, in the browser's own words
+
+- **Question.** The seventh stage of [browser.md](browser.md). A page is drawn by lurq as a picture, so what reads the
+  screen to a person (Narrator, NVDA) finds nothing in the app's window.
+- **Measured first (WebView2 159).** The browser tells UI Automation all of the page by itself, with its text, its
+  headings and its fields, but in a window of its own at the corner of the desktop: apart from the app's window, and
+  where nothing is drawn. The provider WebView2 gives an app for its own tree
+  (`ICoreWebView2CompositionController2::AutomationProvider`) names that window and nothing else, and knows no way up.
+- **Decision (Ivan: "Так, далі"; Claude chose the forms).** The page stands in the tree of the window that shows it, as
+  the browser tells it. It is not told again through lurq: a second telling of a document, its text and its caret would
+  be worse than the browser's and late.
+  - A view puts a window of one pixel into the app's, whose only work is to answer for the page. No input and no drawing
+    touches it.
+  - The window the browser hangs from (`Seat`) stays the browser thread's own, and says that its parent is the view's.
+    Made a child of the app's window it would do the same with less code, but Windows ties the input of the two threads
+    together then, so a browser that hangs would hang the app, and a window closed would end its pages.
+  - Where the page is on the screen is told at each move, not only before input.
+- **Apart from lurq's own accessibility**, which is on `feat/accessibility` and not merged: this needs nothing of it, and
+  stands beside it once it is.
+- **State.** Built on `feat/browser`, held by `crates/lurq_browser/tests/spoken.rs`, a client of UI Automation. Not yet heard
+  with a screen reader.
+
 ### An agent has a desk of pages, waits until a page settles, and gives way to a person
 
 - **Question.** The sixth stage of [browser.md](browser.md). An agent's tools were of one page, answered before anything

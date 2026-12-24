@@ -97,6 +97,20 @@ what a page says. No DevTools port. A cookie's value and a snapshot are never in
   held weakly.
 - A page read is its accessibility tree, in the order of the page (`agent/outline.rs`), and that of its frames.
 
+### What reads the screen
+
+- **The browser tells its page itself**, and better than lurq could tell it again: the text, the caret, tables, the focus.
+  `win/spoken.rs` only puts that where the page is seen.
+- Two windows answer UI Automation: one of a pixel in the app's window (`InWindow`, made by the view on the window's
+  thread), and the page's `Seat`, which the browser hangs from. Each names the other: the place says that the seat is
+  within it (`ProviderOptions_OverrideProvider`), the seat that its parent is the place. The browser's windows in the
+  seat UI Automation finds by itself.
+- The two must agree in both directions. Where only one said so, all the desktop was found in the app's window.
+- They are never made parent and child: Windows joins the input of two threads whose windows are, so a browser that hangs
+  would hang the app, and the app's window would take the page with it as it closes.
+- The seat goes where the page goes, at each move of the window (`win/shown.rs`), for the browser counts from it.
+- lurq's own elements over the page (its dialogs, its lists) are told by lurq's accessibility, not by this.
+
 ### The platform's border
 
 Public types name nothing of WebView2. `Frame` is the exception: how a texture is shared is the system's. `win/` is the
@@ -113,7 +127,7 @@ only module that names WebView2; another system is a module beside it with the s
 | 5 | Its life: a page's process that crashed, the browser's that did, pages nobody sees asleep, limits | built |
 | 5½ | All a page opens drawn by lurq: lists, suggestions, pickers, dialogs, sign-ins, rights, a crash | built |
 | 6 | An agent on many pages, a person who takes over, waiting for the page to settle | built |
-| 7 | Accessibility | |
+| 7 | Accessibility: a page is found by what reads the screen, in the window that shows it | built |
 | 8 | Release: a workflow on Windows, a page of the docs, a page of the gallery, the crates published | |
 
 macOS comes after: it has no engine of the system's that gives its frames.
@@ -126,8 +140,8 @@ macOS comes after: it has no engine of the system's that gives its frames.
   page is on the screen), `win/plan.rs` (what a page is made again of), `win/alive.rs` (it falls, comes back, hides,
   sleeps), `win/asked.rs` (what is owed an answer), `win/capture.rs` (its frames),
   `win/wants.rs` (dialogs, files, sign-ins, the menu), `win/fields.rs` (lists and pickers),
-  `win/settling.rs` (when an act is over), `win/requests.rs` (the other requests), `win/profile.rs`, `win/data.rs`,
-  `win/journal.rs`.
+  `win/settling.rs` (when an act is over), `win/spoken.rs` (a page for what reads the screen),
+  `win/requests.rs` (the other requests), `win/profile.rs`, `win/data.rs`, `win/journal.rs`.
 - `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component, `over/` (what is drawn over it), `hands.rs` (who works
   in a page), `agent/` (`desk.rs` its pages and calls, `tools.rs` what it is told of them, `acts.rs`, `reads.rs`, `signs.rs`,
   and `mcp.rs` with the feature `mcp`). `examples/browser.rs` is a small browser.
@@ -222,7 +236,13 @@ it in every run that is not theirs.
 - `showOpenFilePicker`, `print()` and a client's certificate still open windows of the system's: WebView2 and the DevTools
   protocol have no way to take them, or none is used yet.
 - That an address of another app is opened once allowed (`ShellExecuteW`) is held by no test, for it would open one.
-- The page is not in lurq's accessibility tree.
+- lurq's own accessibility is not merged (`feat/accessibility`), so what lurq draws over a page, an `alert` among it, is
+  not told yet. Neither is that the focus came to a page from the app's own controls, until it moves in the page: a page
+  believes that it has the focus always.
+- What is under the pointer or a finger is lurq's window for what reads the screen, not the page's element there
+  (`ElementFromPoint`).
+- A page was read by a client of UI Automation, and not yet heard with Narrator or NVDA. The browser's window is of
+  another program, and NVDA leaves out what is not in the window in front: it is to be tried.
 - A page asleep gives its memory back only where Windows needs it. None is closed to be loaded anew when it is wanted.
 - A frame of another site that hangs is not told of: WebView2 speaks of the page's own process.
 - An agent does not read a frame of another site: it has a session of its own. It presses there by the picture (`x`, `y`)

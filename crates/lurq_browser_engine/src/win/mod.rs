@@ -20,6 +20,7 @@ mod seat;
 mod sessions;
 mod settling;
 mod shown;
+mod spoken;
 mod turns;
 mod wants;
 
@@ -42,6 +43,7 @@ use hosted::{Hosted, OnEvent};
 use page::{Opened, State};
 pub use page::{Page, StaysAwake, Watch};
 use plan::{Making, Plan};
+pub use spoken::InWindow;
 use webview2_com::{
   CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, Microsoft::Web::WebView2::Win32::*,
 };
@@ -256,6 +258,7 @@ impl Engine {
       state: Arc::new(Mutex::new(State::Opening(Vec::new()))),
       journal: Journal::new(options.journal.clone()),
       held: Arc::default(),
+      spoken: Arc::default(),
     }));
     let making = Making {
       id,
@@ -266,6 +269,7 @@ impl Engine {
       journal: page.0.journal.clone(),
       state: Arc::clone(&page.0.state),
       held: Arc::clone(&page.0.held),
+      spoken: Arc::clone(&page.0.spoken),
     };
     self.0.run(move || {
       let plan = Plan::new(making, address);

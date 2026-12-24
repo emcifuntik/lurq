@@ -18,7 +18,7 @@ use lurq::{
   node::{CursorIcon, Element, dimension::Dimension},
   raw_window_handle::RawWindowHandle,
 };
-use lurq_browser_engine::{Button, Dragged, Finger, FrameSink, Input, Key, Modifiers, Mouse};
+use lurq_browser_engine::{Button, Dragged, Finger, FrameSink, InWindow, Input, Key, Modifiers, Mouse};
 
 use crate::{
   WebPage, over,
@@ -81,8 +81,17 @@ pub struct WebViewHost {
   hand: Arc<Mutex<Hand>>,
 }
 
+/// Where the page is found by what reads the screen: in the window of the view that shows it.
+pub(crate) struct Stands {
+  by: ViewId,
+  window: isize,
+  _in: InWindow,
+}
+
 /// The page is no longer in this view, and may be in another already.
 fn leave(page: &WebPage, view: ViewId) {
+  let stood = page.0.stands.lock().unwrap().take_if(|stands| stands.by == view);
+  drop(stood);
   let left = page.0.sink.shown_in.lock().unwrap().take_if(|shown| shown.by == view);
   if left.is_some() {
     page.0.over.is_unseen();
@@ -93,6 +102,17 @@ fn leave(page: &WebPage, view: ViewId) {
 impl Drop for WebViewHost {
   fn drop(&mut self) {
     leave(&self.shown.lock().unwrap(), self.view);
+  }
+}
+
+fn stand(page: &WebPage, by: ViewId, window: isize) {
+  let mut stands = page.0.stands.lock().unwrap();
+  if stands
+    .as_ref()
+    .is_none_or(|stands| (stands.by, stands.window) != (by, window))
+  {
+    let place = InWindow::new(&page.0.page, window);
+    *stands = place.map(|place| Stands { by, window, _in: place });
   }
 }
 
@@ -168,6 +188,7 @@ impl Component for WebViewHost {
           in_view: shown.is_none_or(|shown| shown.by != view || shown.in_view),
         });
         drop(shown);
+        stand(&watched, view, handle.hwnd.get());
         watched.0.page.look();
       }
     };
@@ -189,6 +210,8 @@ impl Component for WebViewHost {
       .width(Dimension::Pct(100.0))
       .height(Dimension::Pct(100.0))
       .cursor(page.0.said.cursor.get())
+      .describe("a11y_role", "document")
+      .describe("a11y_name", page.title().get())
       .focusable(true)
       .captures_keys(captures_keys && self.area.focus_signal().get())
       .start_drag_buttons(MouseButtonMask::ANY)

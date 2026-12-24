@@ -4,8 +4,8 @@ use windows::Win32::{
   UI::{
     Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
     WindowsAndMessaging::{
-      EVENT_OBJECT_CLOAKED, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_MINIMIZEEND,
-      EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GetAncestor, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
+      EVENT_OBJECT_CLOAKED, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
+      EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT, GetAncestor, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
     },
   },
 };
@@ -13,8 +13,8 @@ use windows::Win32::{
 use super::HOST;
 
 /// Has each page look whether it is seen when a window of this process is minimized, hidden, or left on another
-/// desktop, or comes back.
-pub(super) struct Windows([HWINEVENTHOOK; 3]);
+/// desktop, or comes back; and where it is when one is moved.
+pub(super) struct Windows([HWINEVENTHOOK; 4]);
 
 impl Windows {
   pub(super) fn watch() -> Self {
@@ -22,6 +22,7 @@ impl Windows {
       (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
       (EVENT_OBJECT_SHOW, EVENT_OBJECT_HIDE),
       (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+      (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
     ];
     Self(of.map(|(first, last)| unsafe {
       SetWinEventHook(
@@ -47,7 +48,7 @@ impl Drop for Windows {
 
 extern "system" fn told(
   _hook: HWINEVENTHOOK,
-  _event: u32,
+  event: u32,
   window: HWND,
   object: i32,
   _child: i32,
@@ -56,6 +57,17 @@ extern "system" fn told(
 ) {
   if object != OBJID_WINDOW.0 || unsafe { GetAncestor(window, GA_ROOT) } != window {
     return;
+  }
+  if event == EVENT_OBJECT_LOCATIONCHANGE {
+    let pages: Vec<_> = HOST.with(|host| {
+      let host = host.try_borrow().ok();
+      host
+        .iter()
+        .flat_map(|host| host.iter())
+        .flat_map(|host| host.pages.values().cloned())
+        .collect()
+    });
+    return pages.iter().for_each(|page| page.settle());
   }
   HOST.with(|host| {
     if let Ok(host) = host.try_borrow() {

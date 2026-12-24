@@ -30,7 +30,9 @@ use super::{
   profile::{close_later, controller},
   requests,
   seat::Seat,
-  sessions, wants,
+  sessions,
+  spoken::Spoken,
+  wants,
 };
 use crate::{Crash, Error, FrameSink, Journal, Life, PageEvent, PageOptions, Unseen};
 
@@ -44,6 +46,7 @@ pub(super) struct Making {
   pub(super) state: Arc<Mutex<State>>,
   pub(super) journal: Journal,
   pub(super) held: Arc<AtomicUsize>,
+  pub(super) spoken: Arc<Spoken>,
 }
 
 /// Stays while the pages in it come and go.
@@ -134,7 +137,7 @@ impl Plan {
     let item = GraphicsCaptureItem::CreateFromVisual(&root.cast::<Visual>()?)?;
     let stage = Stage {
       root,
-      seat: Seat::new()?,
+      seat: Seat::new(&self.of.spoken)?,
     };
     let (id, queue) = (self.of.id, DispatcherQueue::GetForCurrentThread()?);
     let seen = move |laid| {

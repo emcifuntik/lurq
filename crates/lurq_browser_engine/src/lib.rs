@@ -29,7 +29,7 @@ pub use rules::{Lasts, Otherwise, Question, Right, Rule, Rules, Sites};
 use serde_json::Value;
 pub use settle::{Settle, Settled};
 pub use site::Site;
-pub use win::{Engine, Lease, Page, StaysAwake, Watch};
+pub use win::{Engine, InWindow, Lease, Page, StaysAwake, Watch};
 
 /// The page looks at it anew after `Page::look`.
 pub trait FrameSink: Send + Sync + 'static {
