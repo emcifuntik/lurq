@@ -6,9 +6,17 @@ description = "Web pages in an app built on lurq, on the browser engine the syst
 license = "MIT"
 repository = "https://github.com/ivanzaida/lurq"
 homepage = "https://ivanzaida.github.io/lurq/"
+documentation = "https://docs.rs/lurq_browser"
 readme = "README.md"
-# Versioned with lurq, as lurq_js is. Not published yet: design/browser.md.
+keywords = ["browser", "webview", "webview2", "ui", "lurq"]
+categories = ["gui", "web-programming"]
+# Versioned with lurq, as lurq_js is. Taken out by the commit of the release that publishes it first: design/browser.md.
 publish = false
+
+[package.metadata.docs.rs]
+default-target = "x86_64-pc-windows-msvc"
+targets = []
+features = ["mcp"]
 
 [features]
 # The page's tools for an agent, served by lurq's own MCP server (`lurq_browser::agent`).

@@ -39,6 +39,7 @@ The docs are organized around the questions that come up while building:
 - [MCP Server](./mcp/) covers agent inspection, input, permissions, and custom tools.
 - [Resources And Media](./resources-media/) covers fonts, raw and decoded images, SVGs, resources, and Markdown.
 - [Canvas 2D](./canvas/) covers persistent drawing, gradients, shadows, blur, blend modes, layers, and GPU limits.
+- [Web pages](./browser/) covers pages of the web in an app on Windows: in its layout, with no window, their profiles and permissions, and an agent that works in them.
 - [Testing](./testing/) covers headless tests, feature-specific checks, and benchmarks.
 - [Text Pipeline Optimization](./text-pipeline-optimization/) summarizes the current implementation and links to dated benchmark reports.
 

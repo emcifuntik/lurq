@@ -43,6 +43,7 @@ export default defineConfig({
                         'resources-media',
                         'canvas',
                         'javascript',
+                        'browser',
                         'gpu-viewport',
                         'testing',
                         'text-pipeline-optimization',

@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal
+        run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
 
       - name: Validate crates
         run: |
@@ -48,6 +48,9 @@ jobs:
           cargo test -p lurq_js_macros
           cargo test -p lurq_js --features fetch,tokio,svg,markdown,storage --lib
           cargo check -p lurq_js --no-default-features
+          # For Windows alone: here they are empty, and publishing would check nothing of them.
+          cargo check -p lurq_browser_engine --target x86_64-pc-windows-msvc
+          cargo check -p lurq_browser --features mcp --target x86_64-pc-windows-msvc
 
       - name: Publish changed versions
         env:
@@ -92,9 +95,20 @@ jobs:
             exit 1
           }
 
+          # Its manifest says `publish = false`: a crate merged before the release that publishes it first.
+          is_held_back() {
+            local crate="$1"
+            cargo metadata --no-deps --format-version 1 \
+              | jq -e ".packages[] | select(.name == \"$crate\") | .publish == []" > /dev/null
+          }
+
           publish_if_needed() {
             local crate="$1"
             local version
+            if is_held_back "$crate"; then
+              echo "${crate} is not to be published yet; skipping."
+              return 0
+            fi
             version="$(crate_version "$crate")"
             if crate_version_exists "$crate" "$version"; then
               echo "${crate} ${version} is already published; skipping."
@@ -117,3 +131,6 @@ jobs:
           # lurq_js is built against the lurq of its version, published just before it.
           publish_if_needed lurq_js_macros
           publish_if_needed lurq_js
+          # As lurq_js is.
+          publish_if_needed lurq_browser_engine
+          publish_if_needed lurq_browser

@@ -6,8 +6,16 @@ description = "The browser under lurq_browser: pages of the engine the system ha
 license = "MIT"
 repository = "https://github.com/ivanzaida/lurq"
 homepage = "https://ivanzaida.github.io/lurq/"
-# Not published yet: design/browser.md.
+documentation = "https://docs.rs/lurq_browser_engine"
+readme = "README.md"
+keywords = ["browser", "webview", "webview2", "ui", "lurq"]
+categories = ["gui", "web-programming"]
+# Taken out by the commit of the release that publishes it first: design/browser.md.
 publish = false
+
+[package.metadata.docs.rs]
+default-target = "x86_64-pc-windows-msvc"
+targets = []
 
 [dependencies]
 serde_json = "1"
@@ -32,6 +40,7 @@ windows = { version = "0.62", features = [
   "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Dxgi",
   "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_System_Com",
   "Win32_System_LibraryLoader",

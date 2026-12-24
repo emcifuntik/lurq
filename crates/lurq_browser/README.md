@@ -7,7 +7,17 @@ window at all, driven by a person and an agent at once.
 - **No frame is copied.** lurq draws from the texture Windows drew the page into.
 - **The app decides.** Profiles, permissions, downloads and what an agent may do are options, with safe defaults.
 
-Windows only, and a prototype: see what it lacks in [design/browser.md](https://github.com/ivanzaida/lurq/blob/master/design/browser.md).
+For Windows: made and tried on Windows 11, and not tried on Windows 10 yet. Elsewhere the crate is empty, so an app for more systems takes it for Windows alone:
+
+```toml
+[target.'cfg(windows)'.dependencies]
+lurq_browser = "0.87.0"
+```
+
+It has lurq's version, and goes with the lurq of that version. WebView2 is a part of Windows 11, and of nearly every
+Windows 10; where it is missing a page says so (`Life::Failed`). The [guide](https://ivanzaida.github.io/lurq/browser/)
+has the same and more, and [design/browser.md](https://github.com/ivanzaida/lurq/blob/master/design/browser.md) what is
+still missing.
 
 ## A page
 

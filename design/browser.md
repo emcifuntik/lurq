@@ -1,7 +1,8 @@
 # The browser: `lurq_browser` and `lurq_browser_engine`
 
 Pages of the browser engine the system has, in an app built on lurq: in its layout, in a window, or with no window,
-driven by a person and an agent at once. Windows alone (WebView2); elsewhere the crates are empty. The decisions are in
+driven by a person and an agent at once. Windows alone (WebView2); elsewhere the crates are empty. For who takes it there
+is a guide, `docs/src/content/docs/browser.md`, and a page of the gallery, `/engine/web-view`. The decisions are in
 [decisions.md](decisions.md), 2026-12-23.
 
 ## What it is made of
@@ -128,9 +129,20 @@ only module that names WebView2; another system is a module beside it with the s
 | 5½ | All a page opens drawn by lurq: lists, suggestions, pickers, dialogs, sign-ins, rights, a crash | built |
 | 6 | An agent on many pages, a person who takes over, waiting for the page to settle | built |
 | 7 | Accessibility: a page is found by what reads the screen, in the window that shows it | built |
-| 8 | Release: a workflow on Windows, a page of the docs, a page of the gallery, the crates published | |
+| 8 | Release: a workflow on Windows, a page of the docs, a page of the gallery; the crates published | built, not published |
 
 macOS comes after: it has no engine of the system's that gives its frames.
+
+### To release it
+
+The crates have lurq's version and go out with a release of lurq. In the commit that raises the version:
+
+1. The version in both manifests, and in `lurq_browser` of what it needs: `lurq` and `lurq_browser_engine`.
+2. `publish = false` out of both manifests. Until then `publish-crates.yml` skips them.
+3. The version in `docs/src/content/docs/browser.md` and `crates/lurq_browser/README.md`, where it is not 0.87.0.
+
+`lurq-browser.yml` runs with that pull request. Its job `pages` runs a real browser on a machine with no graphics card,
+where nothing of this was tried before: look at what it says, and take `continue-on-error` out once it passes.
 
 ## Layout
 
@@ -248,4 +260,5 @@ it in every run that is not theirs.
 - An agent does not read a frame of another site: it has a session of its own. It presses there by the picture (`x`, `y`)
   and types where the caret is.
 - An agent drags nothing, and gives a page no file.
+- Windows 10 was never tried. The capture of a visual is there since its version 1903.
 - macOS is not begun: it has no WebView2.

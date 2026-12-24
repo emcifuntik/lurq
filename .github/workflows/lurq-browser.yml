@@ -1,0 +1,133 @@
+name: lurq_browser
+
+# The web pages of an app (design/browser.md): two crates for Windows, outside the workspace's default members, so they
+# are named here.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    # A pull request is checked only where it changes the version of a crate lurq publishes: these are the manifests
+    # that say it, and the job `version` tells whether one of them does.
+    paths:
+      - "crates/lurq/Cargo.toml"
+      - "crates/lurq_macros/Cargo.toml"
+      - "crates/lurq_browser/Cargo.toml"
+      - "crates/lurq_browser_engine/Cargo.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lurq-browser-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # The manifests of the crates lurq publishes, whose versions a release changes.
+  CRATES: crates/lurq/Cargo.toml crates/lurq_macros/Cargo.toml crates/lurq_browser/Cargo.toml crates/lurq_browser_engine/Cargo.toml
+
+jobs:
+  version:
+    # On a pull request: whether it changes the version of a crate lurq publishes. The checks are for those, and a pull
+    # request that changes no version runs nothing here; a push to master and a run by hand run them as before.
+    runs-on: ubuntu-latest
+    outputs:
+      bumped: ${{ steps.bumped.outputs.bumped }}
+    steps:
+      - name: Checkout repository
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: A version changed
+        id: bumped
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The diff is read whole first: with pipefail, a grep that stops at the first line would fail the diff it
+          # cut short.
+          changed="$(git diff "$BASE...$HEAD" -- $CRATES)"
+          if grep -qE '^[+-]version = ' <<< "$changed"; then
+            echo "bumped=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No crate's version changes: nothing to check."
+            echo "bumped=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: version
+    if: needs.version.outputs.bumped == 'true'
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: lurq-browser-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Each by itself
+        # Built together, each has what the other asks of the crates both use.
+        run: |
+          cargo check -p lurq_browser_engine
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo check -p lurq_browser
+
+      - name: What needs no browser, and the README's code
+        run: |
+          cargo test -p lurq_browser_engine -p lurq_browser --features lurq_browser/mcp --lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test -p lurq_browser --features mcp --doc
+
+      - name: Clippy
+        run: cargo clippy -p lurq_browser -p lurq_browser_engine --features lurq_browser/mcp --all-targets
+
+  pages:
+    # The tests over real pages, by the WebView2 of the machine. It has no graphics card, and they were never run on such
+    # a one before: until they are seen to pass there, a failure here does not fail the run.
+    needs: version
+    if: needs.version.outputs.bumped == 'true'
+    continue-on-error: true
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Rust stable
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: lurq-browser-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+
+      - name: Over real pages
+        # Two at a time: each has a browser of its own.
+        run: cargo test -p lurq_browser_engine -p lurq_browser --features lurq_browser/mcp --no-fail-fast --tests -- --test-threads=2

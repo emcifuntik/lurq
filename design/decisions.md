@@ -11,6 +11,27 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-24
 
+### `lurq_browser` is released with the next lurq, and a merge alone publishes nothing
+
+- **Question.** The eighth stage of [browser.md](browser.md). `publish-crates.yml` publishes each crate it names whose
+  version crates.io has not, at every push to `master`. `lurq_browser` is built on what lurq has gained on the same
+  branch, so against the lurq that is out (0.86.0) it does not compile, and a merge would fail there.
+- **Decision (Ivan, 2026-12-24: "Етап 8: реліз"; Claude chose the forms).**
+  - `lurq_browser_engine` and `lurq_browser` have lurq's version, as `lurq_js` has, and are published after lurq in the
+    same run.
+  - The workflow names them now, and skips a crate whose manifest says `publish = false`. Both say it until the release:
+    its commit takes the two lines out with the version raised. So merging the branch publishes nothing, and nothing has
+    to be remembered but that.
+  - They are for Windows and are published from Linux, which would check two empty crates: the workflow checks them for
+    `x86_64-pc-windows-msvc` first. docs.rs builds them for the same target.
+  - `lurq-browser.yml` checks them on Windows, when the other crates' checks run: with a release, on `master`, and by
+    hand. The tests over a real browser are a job of their own that does not fail the run until it was seen to pass on
+    GitHub's machines, which have no graphics card.
+  - The gallery has the page on Windows; elsewhere the page says that there is no browser there yet.
+- **Not decided.** When the release is, and its number. The docs name 0.87.0, for lurq gained features since 0.86.0.
+- **State.** Built on `feat/browser`; the steps of the release are in [browser.md](browser.md#to-release-it). Pushing,
+  merging and publishing are Ivan's word.
+
 ### What reads the screen finds a page where it is shown, in the browser's own words
 
 - **Question.** The seventh stage of [browser.md](browser.md). A page is drawn by lurq as a picture, so what reads the
@@ -146,8 +167,8 @@ dropped). When a decision is replaced, the old entry stays and says what replace
   `lurq_js`, they are outside the workspace's default members and have lurq's version.
 - **Why.** It brings no browser now, so nothing holds it to a pace of its own; and what it wants of lurq (an input
   method's text for an element that is no text input) is made in one change with it.
-- **State.** In work on `feat/browser`. `publish = false`: whether and when the crates are published is not decided, and
-  `publish-crates.yml` does not name them. Rules, layout and what is missing: [browser.md](browser.md).
+- **State.** Built on `feat/browser`. The crates go out with a release of lurq: the decision of 2026-12-24.
+  Rules, layout and what is missing: [browser.md](browser.md).
 
 ### How `lurq_browser` is built up
 

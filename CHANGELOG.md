@@ -4,6 +4,7 @@
 
 Added:
 
+- **Web pages in an app on Windows: the crates `lurq_browser` and `lurq_browser_engine`** (decided 2026-12-23, `design/browser.md`). `WebView` shows a page of the Edge engine Windows has in lurq's layout, with no frame copied and nothing shipped; a page may as well have no window. What it opens (menus, lists, pickers, dialogs, permissions) lurq draws in the app's theme and language. Profiles, cookies and storage, a page's log, rules for sites, pages that outlive a crash, and a desk of tools for an agent, over MCP too. Guide: [Web pages](https://ivanzaida.github.io/lurq/browser/).
 - **An element that is no text input takes composed text: `events::TextComposer` and `.composes_into(&composer)`.** What an input method composes (Japanese, Chinese, Korean) reached lurq's own text inputs alone, so an editor an app draws itself, a terminal or a page of `lurq_browser` never got it. While such an element has the focus the window lets an input method compose, with its candidate window at the caret the app says (`set_caret`), and what is composed and committed is told to the app.
 - **A touch says whether a finger or a pen made it: `TouchEvent::pointer_kind`**, as a `MouseEvent` does.
 - **`ui::Listbox::on_choose` is told of each option a person chooses, the one chosen already too**, as a calendar's is: what closes a popup that holds the list. `on_change` is told of changes alone.
