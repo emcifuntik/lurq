@@ -1270,6 +1270,11 @@ impl GlyphEngine {
     positions
   }
 
+  /// Where a row with no glyph has its caret in text of `style` laid out in `max_width`.
+  pub(crate) fn empty_row_x(style: &TextStyle, max_width: f32) -> f32 {
+    carets::aligned_empty_row_x(text_buffer_width(max_width), Some(style.text_align.to_cosmic()))
+  }
+
   fn compute_caret_positions(&mut self, text: &str, style: &TextStyle, max_width: f32, wrap: bool) -> CaretPositions {
     #[cfg(feature = "perf_profile")]
     let buffer_start = Instant::now();

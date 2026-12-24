@@ -18,6 +18,8 @@ Fixed:
 - **An element that takes every key (`captures_keys`) is not told of the keys an input method took**, as no other element is, and is told that the others came while text was composed (`KeyboardEvent::composing`).
 - **A tree an app drives by itself knows its window.** `WindowHandle::raw_window_handle` was `None` in any window no shell of lurq's made, so what goes by it (a page of `lurq_browser`) was never shown there. It is the window of the surface `Tree::pass` is given.
 - **A window asked for on another thread is opened at once.** `WindowOpener::open` (and `open_with`) queued the window and woke no one, so an idle app opened it at its next event: a press, a timer, the pointer over a window. It wakes the loop now, as a `Signal` set on another thread does.
+- **The caret after Enter at the end of a multiline input stands at the start of the new row.** It went down a row and kept the x of the end of the row before, until the next letter was typed. It stands where the row's text would start now: at the left, in the middle of a centered input and at the right of one that is aligned there or runs right to left. ArrowUp from that row goes to the side the caret is at (#437).
+- **A press on the empty row a multiline input's text ends with puts the caret on it.** It went to the row above, and only the keyboard reached the last row; a drag onto it selects up to the end of the text now. `TextInputController::caret_point` of the end of such a text is on that row too: it was a row higher, and so was a list hung from it.
 
 ## 0.86.0 — 2026-12-23
 

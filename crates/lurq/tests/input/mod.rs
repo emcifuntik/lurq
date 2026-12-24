@@ -61,6 +61,7 @@ mod text_input {
   mod theme_caret;
   mod token_chips;
   mod tokens;
+  mod trailing_break;
   mod typing_updates_value;
   mod vertical_rows;
 }

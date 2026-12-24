@@ -69,18 +69,22 @@ impl TextInputState {
   /// height)`. A byte past what was laid out is placed at the end of it.
   pub(crate) fn controller_point(&self, byte: usize) -> (f32, f32, f32) {
     let inner = self.inner.lock();
-    let byte = byte.min(
-      inner
-        .caret_positions
-        .iter()
-        .map(|position| position.index)
-        .max()
-        .unwrap_or(0),
-    );
-    let x = caret_x_for_index(&inner.caret_positions, byte) - inner.scroll_x;
-    let y = caret_y_for_index(&inner.caret_positions, byte).unwrap_or(inner.caret_y) - inner.scroll_y();
+    let end = inner
+      .caret_positions
+      .iter()
+      .map(|position| position.index)
+      .max()
+      .unwrap_or(0);
+    let byte = byte.min(end);
+    let (x, y) = match inner.empty_rows.trailing_y {
+      Some(top) if byte == end => (inner.empty_rows.x, top),
+      _ => (
+        caret_x_for_index(&inner.caret_positions, byte),
+        caret_y_for_index(&inner.caret_positions, byte).unwrap_or(inner.caret_y),
+      ),
+    };
     let (top, height) = inner.text_band.unwrap_or((0.0, inner.caret_height));
-    (x, y + top, height)
+    (x - inner.scroll_x, y - inner.scroll_y() + top, height)
   }
 
   /// Where the selected text was drawn, a rectangle for each row, in the coordinates of [`Self::controller_point`].
