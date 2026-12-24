@@ -38,6 +38,8 @@ mod syntect_code;
 mod tabs;
 #[cfg(target_arch = "wasm32")]
 mod web;
+#[cfg(windows)]
+mod web_pages;
 
 use lurq::{
   app::{
@@ -300,6 +302,15 @@ fn run(mut app: App, route: String, engine: impl Fn() -> Box<dyn RenderEngine> +
   let window = {
     let (width, height) = size();
     window.with_size(width, height).with_min_size(320, 480)
+  };
+  // `--away`: past every monitor and never with the focus, for what drives the gallery beside a person at work.
+  #[cfg(windows)]
+  let window = match std::env::args().any(|arg| arg == "--away") {
+    true => window
+      .with_position(30000, 30000)
+      .with_start_without_focus(true)
+      .with_no_activate(true),
+    false => window,
   };
   #[cfg(all(feature = "perf_profile", not(target_arch = "wasm32")))]
   let window = match profile_log() {
