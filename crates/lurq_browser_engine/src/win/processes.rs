@@ -50,7 +50,9 @@ pub(super) fn shows(list: &ICoreWebView2ProcessExtendedInfoCollection, main: u32
       let process = list.GetValueAtIndex(index)?;
       let (mut number, mut any) = (0, Default::default());
       process.ProcessInfo()?.ProcessId(&mut number)?;
-      let frames = process.AssociatedFrameInfos()?.GetIterator()?;
+      // The iterator does not keep the list: let go of before it, the program goes down.
+      let list = process.AssociatedFrameInfos()?;
+      let frames = list.GetIterator()?;
       frames.HasCurrent(&mut any)?;
       while any.as_bool() {
         if is_in(frames.GetCurrent()?.cast()?, main)? {
