@@ -292,7 +292,7 @@ impl Tree {
       })
       .max()
       .and_then(|layer| host.children().get(layer + 1))
-      .and_then(|layer| autofocused(layer).or_else(|| first_focusable(layer)))
+      .and_then(|layer| autofocused(layer).or_else(|| first_stop(layer)))
   }
 
   /// Remembers what has the focus as the overlays that take it open in this
@@ -389,6 +389,26 @@ fn autofocused(node: &Node) -> Option<NodeId> {
     return Some(node.node_id());
   }
   node.children().iter().find_map(autofocused)
+}
+
+/// Where Tab would enter `node`: at its first stop, and of a group that is one stop at its entry, the option chosen
+/// already.
+fn first_stop(node: &Node) -> Option<NodeId> {
+  if takes_focus(node) {
+    return Some(node.node_id());
+  }
+  let entry = match node.focus_group_value() {
+    Some(group) if group.one_stop => entry_of(node),
+    _ => None,
+  };
+  entry.or_else(|| node.children().iter().find_map(first_stop))
+}
+
+fn entry_of(node: &Node) -> Option<NodeId> {
+  if node.is_focus_entry() && takes_focus(node) {
+    return Some(node.node_id());
+  }
+  node.children().iter().find_map(entry_of)
 }
 
 fn first_focusable(node: &Node) -> Option<NodeId> {

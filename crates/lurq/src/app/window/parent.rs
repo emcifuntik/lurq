@@ -22,8 +22,7 @@ impl ParentWindow {
     Self { window, display }
   }
 
-  /// The handles of a window the shell made, where the system gives them.
-  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  /// The handles of a window, where the system gives them.
   pub(crate) fn of(window: &(impl HasWindowHandle + HasDisplayHandle)) -> Option<Self> {
     Some(Self::new(
       window.window_handle().ok()?.as_raw(),

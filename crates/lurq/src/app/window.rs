@@ -644,8 +644,8 @@ impl Window {
     }
   }
 
-  /// The shell records the system's handles of the window it made, and clears them as the window goes.
-  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  /// The shell records the system's handles of the window it made, and clears them as the window goes; a tree its app
+  /// drives by itself records those of the surface it is given.
   pub(crate) fn set_parent(&self, parent: Option<parent::ParentWindow>) {
     self.inner.write().unwrap().parent = parent;
   }

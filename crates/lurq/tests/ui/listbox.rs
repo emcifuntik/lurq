@@ -10,8 +10,8 @@ use lurq::{
     events::MouseButton,
     theme::{Density, PaletteColor, ThemePalette},
   },
-  components::{Column, Row, SelectOption},
-  core::Signal,
+  components::{Column, Popup, Row, SelectOption},
+  core::{ElementRef, Signal},
   layout::{quad::QuadContent, text_style::FontWeight},
   node::color::Color,
   ui::{Button, Choice, FontFamily, Interaction, Listbox, ListboxPart, ListboxRenderer, ListboxView},
@@ -193,6 +193,54 @@ fn without_following_the_focus_space_and_enter_choose() {
   stage.key("ArrowDown");
   stage.key("Enter");
   assert_eq!(chosen.get(), "metal");
+}
+
+/// A popup that takes the focus is entered where Tab would enter it: at the chosen option, not the first.
+#[test]
+fn a_popup_is_entered_at_the_chosen_option() {
+  let (chosen, open, anchor) = (Signal::new("metal"), Signal::new(false), ElementRef::new());
+  let mut stage = Stage::new({
+    let open = open.clone();
+    move |_| {
+      let list = Listbox::new(chosen.clone(), renderers()).id("box");
+      Column::new()
+        .child(Button::new("Open").id("open").ref_element(anchor.clone()))
+        .child(Popup::new(anchor.clone(), list).open(open.clone()).takes_focus(true))
+        .into()
+    }
+  });
+  stage.key("Tab");
+  open.set(true);
+  stage.pass();
+  stage.pass();
+  assert_eq!(focused(&stage).as_deref(), Some("box-2"));
+}
+
+/// What closes a popup that holds the listbox hears of the option that is chosen already too, and of no arrow.
+#[test]
+fn on_choose_is_told_of_each_option_a_person_chooses() {
+  let (chosen, chose, changed) = (Signal::new("wgpu"), Arc::default(), Arc::default());
+  let mut stage = Stage::new({
+    let (chosen, chose, changed) = (chosen.clone(), Arc::clone(&chose), Arc::clone(&changed));
+    move |_| {
+      let (chose, changed): (Arc<Mutex<Vec<Id>>>, Arc<Mutex<Vec<Id>>>) = (Arc::clone(&chose), Arc::clone(&changed));
+      Listbox::new(chosen.clone(), renderers())
+        .follow_focus(false)
+        .on_change(move |next: &Id| changed.lock().unwrap().push(*next))
+        .on_choose(move |next: &Id| chose.lock().unwrap().push(*next))
+        .id("box")
+        .into()
+    }
+  });
+  stage.key("Tab");
+  stage.key("Enter");
+  assert_eq!(*chose.lock().unwrap(), ["wgpu"]);
+  stage.key("ArrowDown");
+  assert_eq!(chose.lock().unwrap().len(), 1, "an arrow moves the focus alone");
+  stage.click("box-1");
+  stage.click("box-1");
+  assert_eq!(*chose.lock().unwrap(), ["wgpu", "dx12", "dx12"]);
+  assert_eq!(*changed.lock().unwrap(), ["dx12"]);
 }
 
 /// A stage of a listbox of many, bound to `chosen`.

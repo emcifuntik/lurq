@@ -3329,6 +3329,11 @@ impl Tree {
 
   pub fn pass(&mut self, app: &mut App, surface: &(impl HasWindowHandle + HasDisplayHandle)) -> PassReport {
     self.replace_lost_render_engine();
+    // A window no shell of lurq's made is known by what the app draws into.
+    let window = crate::app::window::parent::ParentWindow::of(surface);
+    if window.is_some() && window != self.window.parent() {
+      self.window.set_parent(window);
+    }
     if let Some(engine) = &mut self.render_engine {
       // A frame the render thread could not draw, or after which its engine wants the next, is drawn again.
       if engine.redraw_pending() {

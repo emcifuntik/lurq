@@ -531,6 +531,13 @@ impl Component for ListboxPage {
         "Told the new choice after each press or key that changes it, and not for what is already chosen: the \
          value, the Option of an optional one, the whole set of a multiple one. A second is called after the first.",
       ),
+      (
+        "on_choose",
+        "Fn(&T)",
+        "",
+        "Told of each option a person chooses, by a press, Enter or Space, the one chosen already too: what closes a \
+         popup that holds the listbox.",
+      ),
       ("label", "&str", "", "What the listbox is called, to tooling."),
       (
         "invalid / disabled / full_width",
