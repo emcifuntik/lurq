@@ -10,6 +10,7 @@ mod text {
 mod clipboard_content;
 mod edit_commands;
 mod key_capture;
+mod text_composer;
 mod keys_first;
 mod paste;
 

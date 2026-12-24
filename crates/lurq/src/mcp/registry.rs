@@ -3,7 +3,7 @@
 
 use std::{future::Future, pin::Pin, sync::Arc};
 
-use super::{McpToolCtx, Scope};
+use super::{McpToolCtx, McpToolResult, Scope};
 
 /// Built-in tools, dispatched by the drain on the event-loop thread (except
 /// `Find` and `Logs`, which the server answers without an app roundtrip).
@@ -36,8 +36,9 @@ pub(crate) enum BuiltinTool {
 pub(crate) type SyncToolHandler =
   dyn Fn(&mut McpToolCtx<'_>, serde_json::Value) -> Result<serde_json::Value, String> + Send + Sync;
 
-pub(crate) type AsyncToolHandler =
-  dyn Fn(serde_json::Value) -> Pin<Box<dyn Future<Output = Result<serde_json::Value, String>> + Send>> + Send + Sync;
+pub(crate) type ToolAnswer = Pin<Box<dyn Future<Output = McpToolResult> + Send>>;
+
+pub(crate) type AsyncToolHandler = dyn Fn(serde_json::Value) -> ToolAnswer + Send + Sync;
 
 pub(crate) enum ToolKind {
   Builtin(BuiltinTool),

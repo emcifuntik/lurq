@@ -41,6 +41,7 @@ pub mod transform;
 pub mod virtualized_list;
 pub mod visibility;
 pub mod visual;
+pub mod web_view;
 pub mod zoom_scroll;
 
 /// What the engine's pages need of the tree before the gallery is mounted on it: the keyframes they run, which a

@@ -194,6 +194,7 @@ pub struct Listbox<T, V: ?Sized = T> {
   follow_focus: bool,
   checkboxes: bool,
   on_change: Vec<ChangeHandler<V>>,
+  on_choose: Vec<ChangeHandler<T>>,
   label: Option<Arc<str>>,
   description: Option<Arc<str>>,
   invalid: bool,
@@ -312,6 +313,7 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
       follow_focus: true,
       checkboxes: false,
       on_change: Vec::new(),
+      on_choose: Vec::new(),
       label: None,
       description: None,
       invalid: false,
@@ -356,6 +358,21 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
   /// ```
   pub fn on_change(mut self, handler: impl Fn(&V) + Send + Sync + 'static) -> Self {
     self.on_change.push(Arc::new(handler));
+    self
+  }
+
+  /// Called with the value of an option a person chooses, by a press, Enter or Space, whether or not it is what is
+  /// chosen already, as [`on_change`](Self::on_change) is not: what closes a popup that holds the listbox. Where the
+  /// choice [follows the focus](Self::follow_focus) the arrows choose too. A second handler is called after the first.
+  ///
+  /// ```
+  /// use lurq::{core::Signal, ui::Listbox};
+  ///
+  /// let (open, size) = (Signal::new(true), Signal::new(12));
+  /// let sizes = Listbox::new(size, [(12, "12"), (14, "14")]).follow_focus(false).on_choose(move |_| open.set(false));
+  /// ```
+  pub fn on_choose(mut self, handler: impl Fn(&T) + Send + Sync + 'static) -> Self {
+    self.on_choose.push(Arc::new(handler));
     self
   }
 
@@ -578,8 +595,11 @@ impl<T: Clone + PartialEq + Send + Sync + 'static, V: ?Sized + 'static> Listbox<
         let (leading, trailing) = option.adornments(&state);
         position += 1;
         let pick = (!disabled).then(|| {
-          let selection = selection.clone();
-          Arc::new(move |pick: Pick| selection.pick(index, pick)) as Arc<dyn Fn(Pick) + Send + Sync>
+          let (selection, on_choose) = (selection.clone(), self.on_choose.clone());
+          Arc::new(move |pick: Pick| {
+            selection.pick(index, pick);
+            on_choose.iter().for_each(|handler| handler(selection.id(index)));
+          }) as Arc<dyn Fn(Pick) + Send + Sync>
         });
         let select_all = (!disabled && many).then(|| {
           let selection = selection.clone();

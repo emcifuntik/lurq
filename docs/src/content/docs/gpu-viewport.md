@@ -433,6 +433,10 @@ The viewport takes input through the element's own handlers, as any element does
 - **Keys**: `.focusable(true)` and `on_key_down`, `on_key_up`, `on_focus`, `on_blur`. A game that wants every key,
   Tab and Escape too, builds the viewport with `.captures_keys(true)`
   ([Taking Every Key](../styling-events/#taking-every-key)).
+- **Composed text**, as of Japanese, Chinese and Korean: `.composes_into(&composer)`, with a
+  [`TextComposer`](https://docs.rs/lurq/latest/lurq/app/events/struct.TextComposer.html) made once in the component's
+  `create`, is told what an input method composes and commits while the viewport has the focus; `set_caret` says where its
+  candidate window goes.
 - **Fingers**: `on_tap`, `on_pan`, `on_pinch`, `on_rotate` and the other gestures
   ([Every Gesture](../styling-events/#every-gesture)).
 

@@ -507,6 +507,13 @@ impl<V: Picked> Calendar<V> {
     self
   }
 
+  /// Whether the day Tab would enter at, the chosen one or today, takes the focus as the calendar comes to be: in a
+  /// popup that opens on it, which the button of the month before would have otherwise.
+  pub fn autofocus(mut self, autofocus: bool) -> Self {
+    self.autofocus = autofocus;
+    self
+  }
+
   /// What stands under the months, across the panel, in the part `Footer`: the app's own buttons (Today, Clear), a
   /// line of what the days mean. What is in it is the app's, and is not in the focus group of the days: a button
   /// in it is a stop of Tab of its own. A second footer takes the place of the first.

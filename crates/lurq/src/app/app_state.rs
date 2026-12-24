@@ -125,6 +125,8 @@ impl WindowOptions {
 #[derive(Clone, Default)]
 pub struct WindowOpener {
   queue: std::sync::Arc<std::sync::Mutex<Vec<SecondaryWindowRequest>>>,
+  /// Wakes the loop that opens the windows, where another thread asks for one.
+  waker: std::sync::Arc<std::sync::OnceLock<crate::app::window::WindowWaker>>,
 }
 
 impl WindowOpener {
@@ -171,7 +173,7 @@ impl WindowOpener {
   where
     F: FnOnce(&mut App, &mut crate::app::Tree) + Send + 'static,
   {
-    self.queue.lock().unwrap().push(SecondaryWindowRequest {
+    self.push(SecondaryWindowRequest {
       title: options.title,
       width: options.width,
       height: options.height,
@@ -187,7 +189,7 @@ impl WindowOpener {
   where
     F: FnOnce(&mut App, &mut crate::app::Tree) + Send + 'static,
   {
-    self.queue.lock().unwrap().push(SecondaryWindowRequest {
+    self.push(SecondaryWindowRequest {
       title: title.into(),
       width,
       height,
@@ -197,6 +199,19 @@ impl WindowOpener {
       name: None,
       build: Box::new(build),
     });
+  }
+
+  fn push(&self, request: SecondaryWindowRequest) {
+    self.queue.lock().unwrap().push(request);
+    if let Some(wake) = self.waker.get() {
+      wake();
+    }
+  }
+
+  /// The windows are opened in the turns of the loop `window` is of.
+  #[cfg_attr(not(feature = "winit"), allow(dead_code))]
+  pub(crate) fn opened_by(&self, window: &crate::app::window::Window) {
+    self.waker.get_or_init(|| window.off_loop_waker());
   }
 
   pub(crate) fn take(&self) -> Vec<SecondaryWindowRequest> {
@@ -954,5 +969,32 @@ mod tests {
     assert_eq!(kept.folder().as_deref(), Some(folder.as_path()));
     assert!(folder.is_dir(), "the folder is made");
     let _ = std::fs::remove_dir_all(&folder);
+  }
+}
+
+#[cfg(test)]
+mod window_opener_tests {
+  use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+  };
+
+  use crate::app::{App, Tree};
+
+  #[test]
+  fn a_window_asked_for_on_another_thread_wakes_the_loop() {
+    let (mut app, mut tree) = (App::new(), Tree::new());
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let counted = wakes.clone();
+    tree.window().attach_shell(Arc::new(move || {
+      counted.fetch_add(1, Ordering::SeqCst);
+    }));
+    assert!(!tree.apply_secondary_window_requests(&mut app));
+    let (opener, before) = (app.window_opener(), wakes.load(Ordering::SeqCst));
+    std::thread::spawn(move || opener.open("Asked for", 200, 100, |_, _| {}))
+      .join()
+      .unwrap();
+    assert!(wakes.load(Ordering::SeqCst) > before);
+    assert!(tree.apply_secondary_window_requests(&mut app));
   }
 }

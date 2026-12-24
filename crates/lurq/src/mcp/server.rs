@@ -245,7 +245,7 @@ impl ServerHandler for McpService {
     }
 
     if let ToolKind::Async(handler) = &tool.kind {
-      let result = handler(args).await.map(McpToolOutput::Json);
+      let result = handler(args).await;
       return Ok(result_to_response(result));
     }
 

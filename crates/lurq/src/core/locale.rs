@@ -14,7 +14,7 @@ use parking_lot::RwLock;
 
 use super::{
   CommonWords, DataWords, DateLocale, DisplayWords, EditingWords, FieldWords, InputWords, KeyWords, MediaWords,
-  NavigationWords, Plural, PluralRule, Signal,
+  NavigationWords, Plural, PluralRule, Signal, WebWords,
 };
 
 /// The languages lurq has words for.
@@ -65,6 +65,8 @@ pub struct Locale {
   pub editing: EditingWords,
   /// What keys are called where they are written in words.
   pub keys: KeyWords,
+  /// What is said for a page of the web: who asks in its dialogs, what it wants to be allowed, that it crashed.
+  pub web: WebWords,
   /// Which form of a word the language puts after a number: what [`Locale::count`] says a [`Plural`] with.
   pub plural: PluralRule,
 }
@@ -83,6 +85,7 @@ impl Locale {
       data: DataWords::english(),
       editing: EditingWords::english(),
       keys: KeyWords::english(),
+      web: WebWords::english(),
       plural: PluralRule::OneOther,
     }
   }
@@ -105,6 +108,7 @@ impl Locale {
       data: DataWords::for_language(language),
       editing: EditingWords::for_language(language),
       keys: KeyWords::for_language(language),
+      web: WebWords::for_language(language),
       plural: PluralRule::for_language(language),
     }
   }

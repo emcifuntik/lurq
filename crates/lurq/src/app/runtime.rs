@@ -2646,6 +2646,7 @@ impl Tree {
     // User-requested windows (see `WindowOpener`): build each tree with the
     // caller's mount closure and register it open — the shell creates the OS
     // window on the next sync.
+    app.shared.window_opener.opened_by(self.window());
     for request in app.shared.window_opener.take() {
       let mut tree = Tree::new();
       (request.build)(app, &mut tree);
@@ -3328,6 +3329,11 @@ impl Tree {
 
   pub fn pass(&mut self, app: &mut App, surface: &(impl HasWindowHandle + HasDisplayHandle)) -> PassReport {
     self.replace_lost_render_engine();
+    // A window no shell of lurq's made is known by what the app draws into.
+    let window = crate::app::window::parent::ParentWindow::of(surface);
+    if window.is_some() && window != self.window.parent() {
+      self.window.set_parent(window);
+    }
     if let Some(engine) = &mut self.render_engine {
       // A frame the render thread could not draw, or after which its engine wants the next, is drawn again.
       if engine.redraw_pending() {
@@ -5222,7 +5228,9 @@ impl Tree {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
     }
-    if self.dispatch_captured_key(true, &key, &code, shift, ctrl, alt, meta) {
+    if !ime::is_input_methods(&key)
+      && self.dispatch_captured_key(true, &key, &code, shift, ctrl, alt, meta, self.is_composing())
+    {
       return;
     }
     if (key == "Escape" || code == "Escape") && self.end_autoscroll() {
@@ -5367,10 +5375,10 @@ impl Tree {
       crate::app::profile_support::frame_section!("ul:rebuild");
       self.rebuild_if_dirty();
     }
-    if self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta) {
+    let composing = self.is_composition_key_up(&key, &code);
+    if self.dispatch_captured_key(false, &key, &code, shift, ctrl, alt, meta, composing) {
       return;
     }
-    let composing = self.is_composition_key_up(&key, &code);
     let mut evt = KeyboardEvent {
       key,
       code,

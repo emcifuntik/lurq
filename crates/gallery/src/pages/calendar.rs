@@ -643,6 +643,12 @@ impl Component for CalendarPage {
         "Told of every choice, of what is chosen already too: what closes a picker. Adds.",
       ),
       (
+        "autofocus",
+        "bool",
+        "false",
+        "Whether the chosen day, or today, takes the focus as the calendar comes to be: in a popup that opens on it.",
+      ),
+      (
         "months",
         "usize",
         "1",

@@ -491,6 +491,10 @@ impl Tree {
           x: lx,
           y: ly,
           force,
+          pointer_kind: match self.touch_pointer.pen {
+            true => crate::app::events::PointerKind::Pen,
+            false => crate::app::events::PointerKind::Touch,
+          },
           target_id: *target,
           control: control.clone(),
         };

@@ -1685,6 +1685,14 @@ pub const PAGES: &[Page] = &[
     mount: |ctx| ctx.mount::<engine::gpu_viewport::GpuViewportPage>(()),
   },
   Page {
+    path: "/engine/web-view",
+    name: "Web View",
+    icon: Some("external-link"),
+    about: "engine primitive web view page browser webview webview2 edge chromium html url site agent cookies profile permission lurq_browser WebView WebPage Browser",
+    group: Group::Engine,
+    mount: |ctx| ctx.mount::<engine::web_view::WebViewPage>(()),
+  },
+  Page {
     path: "/engine/animation",
     name: "Animation",
     icon: Some("play-circle"),

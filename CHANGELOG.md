@@ -2,8 +2,22 @@
 
 ## Unreleased
 
+Added:
+
+- **Web pages in an app on Windows: the crates `lurq_browser` and `lurq_browser_engine`** (decided 2026-12-23, `design/browser.md`). `WebView` shows a page of the Edge engine Windows has in lurq's layout, with no frame copied and nothing shipped; a page may as well have no window. What it opens (menus, lists, pickers, dialogs, permissions) lurq draws in the app's theme and language. Profiles, cookies and storage, a page's log, rules for sites, pages that outlive a crash, and a desk of tools for an agent, over MCP too. Guide: [Web pages](https://ivanzaida.github.io/lurq/browser/).
+- **An element that is no text input takes composed text: `events::TextComposer` and `.composes_into(&composer)`.** What an input method composes (Japanese, Chinese, Korean) reached lurq's own text inputs alone, so an editor an app draws itself, a terminal or a page of `lurq_browser` never got it. While such an element has the focus the window lets an input method compose, with its candidate window at the caret the app says (`set_caret`), and what is composed and committed is told to the app.
+- **A touch says whether a finger or a pen made it: `TouchEvent::pointer_kind`**, as a `MouseEvent` does.
+- **`ui::Listbox::on_choose` is told of each option a person chooses, the one chosen already too**, as a calendar's is: what closes a popup that holds the list. `on_change` is told of changes alone.
+- **`ui::Calendar::autofocus`**: the day Tab would enter at takes the focus as the calendar comes to be, for a popup of the app's that opens on it.
+- **A custom MCP tool may answer with a picture: `McpTool::async_output`.** `async_handler` answers with JSON alone; a tool that draws had to give its picture as text, which no client shows.
+- **The locale has the words said for a page of the web: `Locale::web` (`WebWords`)**, in the eight languages lurq knows: who asks in a page's dialogs, what a site wants to be allowed, that a page crashed or does not respond. `lurq_browser` draws with them.
+
 Fixed:
 
+- **A popup that takes the focus is entered where Tab would enter it.** `Popup`, `Popover` and `Overlay` with `takes_focus` put it on the first element that takes one, so of a list, a radio group or a row of tabs on the first option, whichever was chosen. It goes to the chosen one, as Tab does.
+- **An element that takes every key (`captures_keys`) is not told of the keys an input method took**, as no other element is, and is told that the others came while text was composed (`KeyboardEvent::composing`).
+- **A tree an app drives by itself knows its window.** `WindowHandle::raw_window_handle` was `None` in any window no shell of lurq's made, so what goes by it (a page of `lurq_browser`) was never shown there. It is the window of the surface `Tree::pass` is given.
+- **A window asked for on another thread is opened at once.** `WindowOpener::open` (and `open_with`) queued the window and woke no one, so an idle app opened it at its next event: a press, a timer, the pointer over a window. It wakes the loop now, as a `Signal` set on another thread does.
 - **The caret after Enter at the end of a multiline input stands at the start of the new row.** It went down a row and kept the x of the end of the row before, until the next letter was typed. It stands where the row's text would start now: at the left, in the middle of a centered input and at the right of one that is aligned there or runs right to left. ArrowUp from that row goes to the side the caret is at (#437).
 - **A press on the empty row a multiline input's text ends with puts the caret on it.** It went to the row above, and only the keyboard reached the last row; a drag onto it selects up to the end of the text now. `TextInputController::caret_point` of the end of such a text is on that row too: it was a row higher, and so was a list hung from it.
 

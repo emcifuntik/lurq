@@ -1,4 +1,4 @@
-use super::EventControl;
+use super::{EventControl, PointerKind};
 use crate::core::NodeId;
 
 /// What a finger did: the handler the event is given to says which.
@@ -32,6 +32,8 @@ pub struct TouchEvent {
   pub y: f32,
   /// How hard the finger presses, from 0 to 1, where the screen measures it.
   pub force: Option<f32>,
+  /// A finger, or a pen: what landed last, where both are down.
+  pub pointer_kind: PointerKind,
   pub target_id: NodeId,
   pub(crate) control: EventControl,
 }

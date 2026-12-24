@@ -15,8 +15,8 @@ dates before it, and now is a part of it (`Locale::dates`).
   slider, the QR code, the transfer and the cascader), `common` (what many components say alike: "Close", "More",
   "No results", a count chosen), `fields`, `navigation` (windows, panels, tabs, pages, steps, notifications, the
   Mac's menu of the app), `data` (tables, filters, sums, charts), `editing` (find, rich text, code, the command
-  palette, Markdown's notes) and `keys`. A word of a new area adds a part, as `core/media_words.rs` does; a word
-  of an area that has one goes into it. English is the default, and the part has the languages lurq knows: `en`,
+  palette, Markdown's notes), `keys` and `web` (a page of the web: its dialogs, its rights, its crash). A word of a new
+  area adds a part, as `core/media_words.rs` does; a word of an area that has one goes into it. English is the default, and the part has the languages lurq knows: `en`,
   `uk`, `de`, `fr`, `es`, `pl`.
 - **A component takes its words from `ui::current_locale()`** where it is built. The app sets its locale once
   (`App::set_locale(Locale::for_tag("uk"))`), and what read it is rendered again when it changes. Outside a render
@@ -55,6 +55,12 @@ the component that made it on every write, whoever reads it. The skill `.claude/
 what the runtime does that makes them so, and a checklist for a component written or changed. Read it before writing
 such code, and go through its checklist before calling the work done. An app on lurq can copy the skill's folder into
 its own `.claude/skills/`.
+
+## The browser's crates have rules of their own
+
+`crates/lurq_browser` and `crates/lurq_browser_engine` show pages of the browser the system has. Read
+`design/browser.md` before working on them: no frame is copied, nothing an app may want otherwise is fixed in the code,
+a file is 600 lines at most, and comments say only what the code cannot.
 
 ## Decisions are written down
 

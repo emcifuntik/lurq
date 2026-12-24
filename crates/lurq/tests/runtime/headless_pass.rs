@@ -8,7 +8,9 @@ use lurq::{
   components::{Button, Column, Modal, Root},
   layout::render_list::RenderList,
 };
-use raw_window_handle::{DisplayHandle, WindowHandle};
+use raw_window_handle::{
+  DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle,
+};
 
 use crate::support::pointer_click;
 
@@ -21,6 +23,41 @@ impl RenderEngine for CountingEngine {
     self.0.fetch_add(1, Ordering::SeqCst);
     true
   }
+}
+
+/// The window an app that drives its tree by itself draws into: by its number alone, for nothing is drawn.
+struct Hosts(isize);
+
+impl HasWindowHandle for Hosts {
+  fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+    let handle = Win32WindowHandle::new(self.0.try_into().unwrap());
+    // SAFETY: nothing reads through it.
+    Ok(unsafe { WindowHandle::borrow_raw(handle.into()) })
+  }
+}
+
+impl HasDisplayHandle for Hosts {
+  fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+    Ok(DisplayHandle::windows())
+  }
+}
+
+#[test]
+fn a_tree_an_app_drives_by_itself_knows_its_window() {
+  let (mut app, mut tree) = (App::new(), Tree::new());
+  tree.set_root(Column::new());
+  let known = |tree: &Tree| match tree.window().handle().raw_window_handle() {
+    Some(RawWindowHandle::Win32(handle)) => Some(handle.hwnd.get()),
+    _ => None,
+  };
+  assert_eq!(known(&tree), None);
+  tree.pass(&mut app, &Hosts(7));
+  assert_eq!(known(&tree), Some(7));
+  // A pass that draws nowhere leaves it be, and another window is another.
+  tree.pass_headless(&mut app);
+  assert_eq!(known(&tree), Some(7));
+  tree.pass(&mut app, &Hosts(9));
+  assert_eq!(known(&tree), Some(9));
 }
 
 #[test]
