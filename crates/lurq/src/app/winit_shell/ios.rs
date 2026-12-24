@@ -349,9 +349,10 @@ impl FrameLink {
     };
     Self { link, running: false }
   }
+}
 
-  /// Starts or stops the refreshes. Stopped, a refresh already noted is forgotten.
-  pub(super) fn set_running(&mut self, running: bool) {
+impl super::frame_source::DisplayLink for FrameLink {
+  fn set_running(&mut self, running: bool) {
     if self.running == running {
       return;
     }
@@ -362,8 +363,7 @@ impl FrameLink {
     let _: () = unsafe { msg_send![&*self.link, setPaused: !running] };
   }
 
-  /// Whether the display refreshed since the last call, while running.
-  pub(super) fn take_due(&mut self) -> bool {
+  fn take_due(&mut self) -> bool {
     FRAME_DUE.swap(false, Ordering::AcqRel)
   }
 }

@@ -758,7 +758,7 @@ impl ManagedWindow {
         .set_double_click_distance(finger::DOUBLE_TAP_DISTANCE * window.scale_factor() as f32);
       self.tree.set_double_click_interval(finger::DOUBLE_TAP_INTERVAL);
       ios::watch_keyboard();
-      self.frames.attach();
+      self.frames.attach(Box::new(ios::FrameLink::new()));
       if let Ok(RawWindowHandle::UiKit(handle)) = window.window_handle().map(|handle| handle.as_raw()) {
         ios::join_scene(handle.ui_view);
         ios::hear_hardware_keys(handle.ui_view);
@@ -1020,9 +1020,7 @@ impl ManagedWindow {
   }
 
   fn request_redraw(&mut self) {
-    if let Some(window) = &self.window {
-      self.frames.request(window);
-    }
+    self.frames.request(self.window.as_ref());
   }
 
   /// Whether a frame is to be presented in this turn of the loop; see [`FrameSource::take_due`].
@@ -1195,11 +1193,12 @@ impl ManagedWindow {
   /// - the tick leaves a redraw to the direct present, and by the time of that the video may have been gone for too
   ///   long to be presented for.
   ///
-  /// While a video plays winit is not asked: the next turn presents, or waits until the window can be seen.
+  /// While a video plays, or has just gone, winit is not asked: the next turn presents, or waits until the window
+  /// can be seen.
   fn redraw_left(&mut self, drawn_directly: bool, now: Instant) -> bool {
     if drawn_directly {
       let window = self.window.as_ref();
-      self.frames.request_timeline_frame(&mut self.tree, window, now);
+      self.frames.request_frame_after_present(&mut self.tree, window, now);
     }
     self.tree.needs_redraw() && !self.has_continuous_redraw_video_recently(now)
   }
@@ -2012,9 +2011,7 @@ impl ManagedSecondaryWindow {
   }
 
   fn request_redraw(&mut self) {
-    if let Some(window) = &self.window {
-      self.frames.request(window);
-    }
+    self.frames.request(self.window.as_ref());
   }
 
   fn present_now(&mut self, app: &mut App, tree: &mut Tree) -> bool {

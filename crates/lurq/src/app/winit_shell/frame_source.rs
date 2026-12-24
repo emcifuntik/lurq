@@ -10,30 +10,39 @@
 
 use winit::{event::WindowEvent, window::Window};
 
-use super::frame_pacing::{FramePacing, PresentedFrame};
+use super::frame_pacing::{FramePacing, PresentedFrame, next_change};
 use crate::{app::Tree, time::Instant};
+
+/// The refreshes of the window's display, as turns of the event loop: what paces the frames on iOS
+/// (`ios::FrameLink`), and a stand-in for it in the tests, which have no display.
+pub(super) trait DisplayLink {
+  /// Starts or stops the refreshes. While they run each of them wakes the loop. Stopped, a refresh already noted is
+  /// forgotten.
+  fn set_running(&mut self, running: bool);
+
+  /// Whether the display refreshed since the last call, while running.
+  fn take_due(&mut self) -> bool;
+}
 
 #[derive(Default)]
 pub(super) struct FrameSource {
   pacing: FramePacing,
   /// A frame was asked for and has not started.
   pending: bool,
-  #[cfg(target_os = "ios")]
-  link: Option<super::ios::FrameLink>,
+  /// What paces the frames where the display's refreshes do; `None` where winit's redraws do.
+  link: Option<Box<dyn DisplayLink>>,
   /// Since when the display has refreshed with no frame wanted.
-  #[cfg(target_os = "ios")]
   idle_since: Option<Instant>,
 }
 
 /// How long the display's refreshes are still listened to after the last frame that was wanted.
-#[cfg(target_os = "ios")]
 const IDLE_REFRESHES: std::time::Duration = std::time::Duration::from_millis(500);
 
 impl FrameSource {
-  /// The window was made: what paces its frames starts.
-  #[cfg(target_os = "ios")]
-  pub(super) fn attach(&mut self) {
-    self.link = Some(super::ios::FrameLink::new());
+  /// The window was made: `link` paces its frames from here on.
+  #[cfg(any(target_os = "ios", test))]
+  pub(super) fn attach(&mut self, link: Box<dyn DisplayLink>) {
+    self.link = Some(link);
   }
 
   /// Takes what the window's events say about its frames: whether it can be seen, and whether it may now be on
@@ -49,23 +58,22 @@ impl FrameSource {
   }
 
   /// Asks for a frame, once until it starts.
-  pub(super) fn request(&mut self, window: &Window) {
+  pub(super) fn request(&mut self, window: Option<&Window>) {
     if self.pending {
       return;
     }
-    self.pending = true;
-    #[cfg(target_os = "ios")]
     if let Some(link) = &mut self.link {
+      self.pending = true;
       link.set_running(true);
-      return;
+    } else if let Some(window) = window {
+      self.pending = true;
+      window.request_redraw();
     }
-    window.request_redraw();
   }
 
   /// Asks the tree for the next frame its timelines need, now or when it is due. To be called before the
   /// tree's scheduled redraws are ticked.
   pub(super) fn request_timeline_frame(&mut self, tree: &mut Tree, window: Option<&Window>, now: Instant) {
-    #[cfg(target_os = "ios")]
     if self.link.is_some() {
       self.pacing.request_frame(tree, || std::time::Duration::ZERO, now);
       return;
@@ -75,11 +83,32 @@ impl FrameSource {
       .request_frame(tree, || super::frame_pacing::refresh_interval(window), now);
   }
 
+  /// [`Self::request_timeline_frame`] after a frame the loop presented by itself, for what began with that frame:
+  /// the turn's own request came before it.
+  ///
+  /// Where the display's refreshes pace the frames, the tree is asked for nothing now. The next frame is due at
+  /// once there, and a redraw the tree wants is one a playing video has the loop present in its next turn: it
+  /// would present one frame after the other. The next refresh wakes the loop, and the request of that turn is
+  /// the frame's.
+  pub(super) fn request_frame_after_present(&mut self, tree: &mut Tree, window: Option<&Window>, now: Instant) {
+    let Some(link) = &mut self.link else {
+      self.request_timeline_frame(tree, window, now);
+      return;
+    };
+    if self.pacing.hidden() {
+      return;
+    }
+    match next_change(tree, now) {
+      Some(changes_at) if changes_at > now => tree.request_redraw_at(changes_at),
+      Some(_) => link.set_running(true),
+      None => {}
+    }
+  }
+
   /// Whether the shell is to present a frame in this turn of the loop, without waiting for an event: the
   /// display refreshed and a frame is wanted, `wanted` by the tree or asked for. Where winit delivers frames
   /// as events it never is. Stops what paces the frames once none is wanted.
   pub(super) fn take_due(&mut self, wanted: bool) -> bool {
-    #[cfg(target_os = "ios")]
     if let Some(link) = &mut self.link {
       let wanted = self.pending || wanted;
       if !wanted {
@@ -98,7 +127,6 @@ impl FrameSource {
       self.idle_since = None;
       return link.take_due();
     }
-    let _ = wanted;
     false
   }
 
