@@ -297,7 +297,12 @@ fn a_field_in_a_frame_is_where_it_is_in_the_page() {
       press(&page, at);
       heard.recv_timeout(NONE).ok()
     });
-    match asked.take(20).flatten().next().expect("no list is asked for") {
+    let mut asked = asked.take(20).flatten().next().expect("no list is asked for");
+    // Of the presses it took, the last is answered.
+    while let Ok(newer) = heard.recv_timeout(NONE) {
+      asked = newer;
+    }
+    match asked {
       // A border of 3 pixels is drawn 4 wide at 150%.
       Asked::List(at, .., reply) => (at.map(|side| (side / 1.5).round()), reply),
       Asked::Picker(..) => panic!("a picker"),

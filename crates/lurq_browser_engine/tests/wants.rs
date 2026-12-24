@@ -292,8 +292,15 @@ fn another_program_is_not_opened_unasked_and_a_full_screen_is_told() {
   });
   let (page, events) = open_with(&engine, &address, options);
   eval(&page, "void (location.href = 'mailto:nobody@example.invalid')");
-  let (to, of) = heard.recv_timeout(Duration::from_secs(15)).unwrap();
-  assert_eq!((to.as_str(), of), ("mailto:nobody@example.invalid", address.clone()));
+  match heard.recv_timeout(Duration::from_secs(15)) {
+    Ok((to, of)) => assert_eq!((to.as_str(), of), ("mailto:nobody@example.invalid", address.clone())),
+    // A machine with no program for mail is asked nothing.
+    Err(_) => {
+      let query = ["query", r"HKCR\mailto\shell\open\command"];
+      let has_one = std::process::Command::new("reg").args(query).output().unwrap();
+      assert!(!has_one.status.success());
+    }
+  }
 
   eval(
     &page,

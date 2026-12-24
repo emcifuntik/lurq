@@ -439,7 +439,8 @@ fn a_page_outlives_the_process_that_draws_it() {
     for (name, color) in [("rgb(0,200,0)", GREEN), ("rgb(200,0,0)", RED)] {
       // What is asked as it falls is answered so, and right after there may be no body yet.
       let script = format!("document.body.style.background = '{name}'");
-      assert!(common::within(30_000, || open.page.eval(&script).wait().is_ok()));
+      let is_back = common::within(30_000, || open.page.eval(&script).wait().is_ok());
+      assert!(is_back, "{:?}", open.events.try_iter().collect::<Vec<_>>());
       let took = open.shared.wait_for((600, 470), color, Duration::from_secs(15));
       println!("drawn again in {took:?}");
     }
@@ -491,7 +492,9 @@ fn an_animation_keeps_the_pace_of_the_display() {
       (drew - drawn) / seconds,
       (after.captured - before.captured) as f64 / seconds,
     );
-    assert!(shown > 50.0);
+    // GitHub's machines have no graphics card.
+    let least = if std::env::var_os("CI").is_some() { 25.0 } else { 50.0 };
+    assert!(shown > least);
   }
 }
 

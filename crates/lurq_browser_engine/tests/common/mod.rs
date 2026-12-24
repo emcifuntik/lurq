@@ -4,7 +4,11 @@ use std::{
   io::{Read, Write},
   net::TcpListener,
   path::PathBuf,
-  sync::{Arc, Mutex, mpsc},
+  sync::{
+    Arc, Mutex,
+    atomic::{AtomicU32, Ordering},
+    mpsc,
+  },
   time::{Duration, Instant},
 };
 
@@ -15,15 +19,22 @@ use lurq_browser_engine::{
 use serde_json::Value;
 use windows::{
   Win32::{
-    Foundation::{CloseHandle, HWND, LPARAM, RECT},
-    System::Diagnostics::ToolHelp::{
-      CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    Foundation::{CloseHandle, HMODULE, HWND, LPARAM, RECT},
+    System::{
+      Diagnostics::{
+        Debug::{AddVectoredExceptionHandler, EXCEPTION_POINTERS},
+        ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+      },
+      LibraryLoader::{
+        GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, GetModuleFileNameW,
+        GetModuleHandleExW,
+      },
     },
     UI::WindowsAndMessaging::{
       EnumWindows, GetClassNameW, GetLayeredWindowAttributes, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
     },
   },
-  core::BOOL,
+  core::{BOOL, PCWSTR},
 };
 
 pub struct Nowhere;
@@ -179,8 +190,41 @@ pub struct Folder(pub PathBuf);
 
 impl Folder {
   pub fn new(name: &str) -> Self {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+      unsafe { AddVectoredExceptionHandler(0, Some(died)) };
+    });
     Self(std::env::temp_dir().join(format!("lurq-browser-test-{name}-{}", std::process::id())))
   }
+}
+
+/// A test program that dies says nothing of where, and there are machines nobody can look at.
+unsafe extern "system" fn died(told: *mut EXCEPTION_POINTERS) -> i32 {
+  static TOLD: AtomicU32 = AtomicU32::new(0);
+  let record = unsafe { &*(*told).ExceptionRecord };
+  // An access violation, and one that crossed a callback of the system's.
+  if [0xc000_0005_u32, 0xc000_041d].contains(&(record.ExceptionCode.0 as u32))
+    && TOLD.fetch_add(1, Ordering::Relaxed) < 3
+  {
+    let (at, mut module, mut name) = (record.ExceptionAddress as usize, HMODULE::default(), [0; 260]);
+    let from = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+    let length = unsafe {
+      let _ = GetModuleHandleExW(from, PCWSTR(at as _), &mut module);
+      GetModuleFileNameW(Some(module), &mut name)
+    } as usize;
+    let said = format!(
+      "{:x} at {}+{:x}, of {:x?}, on the thread {:?}\n{}\n",
+      record.ExceptionCode.0,
+      String::from_utf16_lossy(&name[..length]),
+      at.wrapping_sub(module.0 as usize),
+      &record.ExceptionInformation[..2],
+      std::thread::current().name(),
+      std::backtrace::Backtrace::force_capture(),
+    );
+    // Not by `eprintln`, which a test keeps to itself until it is over.
+    let _ = std::io::stderr().write_all(said.as_bytes());
+  }
+  0
 }
 
 impl Drop for Folder {

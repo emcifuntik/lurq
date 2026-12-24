@@ -1,6 +1,10 @@
 //! A `<select>` and the inputs that have a picker: the page gives them over (`fields.js`), and the app draws.
 
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+  cell::{Cell, RefCell},
+  collections::HashMap,
+  rc::Rc,
+};
 
 use serde_json::{Value, json};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
@@ -47,6 +51,7 @@ pub(super) fn hand_over(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -
       .remove(said["sessionId"].as_str().unwrap_or_default());
   })?;
   let on = asker(on_request);
+  let last = Rc::new(Cell::new(0_u64));
   hear(view, "Runtime.bindingCalled", move |view, session, said| {
     let field = said["payload"]
       .as_str()
@@ -60,9 +65,14 @@ pub(super) fn hand_over(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -
       context: said["executionContextId"].clone(),
       said: field,
     };
-    let (on, frames) = (Rc::clone(&on), Rc::clone(&frames));
+    let (on, frames, last) = (Rc::clone(&on), Rc::clone(&frames), Rc::clone(&last));
+    let number = last.get() + 1;
+    last.set(number);
     turns::spawn(async move {
-      if let Some(request) = field.request(&frames).await {
+      let request = field.request(&frames).await;
+      // Where a field is takes a while to learn, and what was asked since is what holds: that there is nothing to
+      // offer any more is known at once.
+      if let Some(request) = request.filter(|_| last.get() == number) {
         on(request);
       }
     });

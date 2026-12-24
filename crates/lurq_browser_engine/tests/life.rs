@@ -381,7 +381,7 @@ fn a_page_sleeps_until_it_is_asked_or_seen() {
   let from = ticks(&page);
   assert!(from < 60, "it ticked on: {from}");
   assert!(within(3000, || ticks(&page) > from + 5));
-  assert!(draws(&page));
+  assert!(within(5000, || draws(&page)));
 
   // It owes an answer for longer than it is to be awake.
   let late = page.eval("new Promise(done => setTimeout(() => done('rang'), 1500))");

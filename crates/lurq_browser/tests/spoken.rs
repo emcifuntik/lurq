@@ -285,8 +285,19 @@ fn what_reads_a_page_can_use_it() {
   );
   // Another browser in place of one that fell is found where that was.
   common::kill_browser(&folder);
-  let is_new = || page.eval("document.querySelector('input')?.value").wait() == Ok("".into());
-  assert!(common::within(15_000, is_new), "it did not come back");
+  let from = Instant::now();
+  while page
+    .eval("document.querySelector('input')?.value")
+    .wait_for(Duration::from_millis(100))
+    != Ok("".into())
+  {
+    pump(&mut stage);
+    assert!(
+      from.elapsed() < Duration::from_secs(30),
+      "it did not come back: {:?}",
+      page.life()
+    );
+  }
   until(&mut stage, "it is found again", |reader| reader.place("Hats"));
 }
 

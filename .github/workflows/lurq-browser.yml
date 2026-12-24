@@ -92,6 +92,9 @@ jobs:
           cargo check -p lurq_browser_engine
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo check -p lurq_browser
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # DevTools asks more of what a signal holds.
+          cargo check -p lurq_browser --features mcp,lurq/devtools
 
       - name: What needs no browser, and the README's code
         run: |
