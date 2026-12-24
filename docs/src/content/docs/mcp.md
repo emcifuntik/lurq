@@ -442,6 +442,7 @@ Two handler flavors, distinct at the type level so a blocking tool can't freeze 
 | --- | --- | --- | --- |
 | `.handler(...)` | event-loop thread | `&mut Tree` + `&mut App` via `McpToolCtx` | UI state reads/writes; same no-blocking rule as event handlers |
 | `.async_handler(...)` | server's tokio runtime | arguments only, **no** tree access | I/O-bound work (network, disk) |
+| `.async_output(...)` | server's tokio runtime | arguments only, **no** tree access | the same, answered with a picture (`McpToolOutput::Image`) or plain text |
 
 Custom tool names must not start with `lurq_` and must be unique; violations panic at `enable_mcp` so they surface in development, not in an agent session. Custom scopes (`Scope::custom("project")`) participate in listing, denial, and runtime toggling like the built-in ones.
 

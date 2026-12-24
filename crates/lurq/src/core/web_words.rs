@@ -77,13 +77,21 @@ pub struct WebWords {
   pub stuck_text: Arc<str>,
   pub wait: Arc<str>,
   pub stop: Arc<str>,
+  /// A page an agent works in: that it does, and the button by which a person takes the page over.
+  pub agent_works: Arc<str>,
+  pub take_over: Arc<str>,
+  /// The same page once a person took it over, and the button that gives it back.
+  pub agent_waits: Arc<str>,
+  pub give_back: Arc<str>,
+  /// Whose words are under it, where an agent asks something of a person.
+  pub agent_asks: Arc<str>,
   /// The browser itself did not start.
   pub not_started: Arc<str>,
 }
 
 impl WebWords {
   /// The words in the order of the fields.
-  fn of(words: [&str; 50]) -> Self {
+  fn of(words: [&str; 55]) -> Self {
     let [
       ok,
       says,
@@ -134,6 +142,11 @@ impl WebWords {
       stuck_text,
       wait,
       stop,
+      agent_works,
+      take_over,
+      agent_waits,
+      give_back,
+      agent_asks,
       not_started,
     ] = words.map(Arc::from);
     Self {
@@ -186,6 +199,11 @@ impl WebWords {
       stuck_text,
       wait,
       stop,
+      agent_works,
+      take_over,
+      agent_waits,
+      give_back,
+      agent_asks,
       not_started,
     }
   }
@@ -241,6 +259,11 @@ impl WebWords {
       "Wait for it, or stop what it does.",
       "Wait",
       "Stop",
+      "An agent is working here",
+      "Take over",
+      "The agent is waiting for you",
+      "Let the agent go on",
+      "The agent asks you",
       "The browser did not start",
     ])
   }
@@ -298,6 +321,11 @@ impl WebWords {
         "انتظرها أو أوقف ما تفعله.",
         "انتظار",
         "إيقاف",
+        "يعمل وكيل هنا",
+        "تولَّ الأمر",
+        "الوكيل في انتظارك",
+        "دع الوكيل يتابع",
+        "الوكيل يطلب منك",
         "لم يبدأ المتصفح",
       ]),
       "he" => Self::of([
@@ -350,6 +378,11 @@ impl WebWords {
         "אפשר להמתין לו או לעצור את מה שהוא עושה.",
         "המתנה",
         "עצירה",
+        "סוכן עובד כאן",
+        "לקחת שליטה",
+        "הסוכן ממתין לך",
+        "לתת לסוכן להמשיך",
+        "הסוכן מבקש ממך",
         "הדפדפן לא הופעל",
       ]),
       "uk" => Self::of([
@@ -402,6 +435,11 @@ impl WebWords {
         "Зачекайте або зупиніть те, що вона робить.",
         "Зачекати",
         "Зупинити",
+        "Тут працює агент",
+        "Перехопити",
+        "Агент чекає на вас",
+        "Хай агент продовжує",
+        "Агент просить вас",
         "Браузер не запустився",
       ]),
       "de" => Self::of([
@@ -454,6 +492,11 @@ impl WebWords {
         "Warten Sie, oder halten Sie an, was sie tut.",
         "Warten",
         "Anhalten",
+        "Hier arbeitet ein Agent",
+        "Übernehmen",
+        "Der Agent wartet auf Sie",
+        "Den Agenten fortfahren lassen",
+        "Der Agent bittet Sie",
         "Der Browser wurde nicht gestartet",
       ]),
       "fr" => Self::of([
@@ -506,6 +549,11 @@ impl WebWords {
         "Attendez-la, ou arrêtez ce qu’elle fait.",
         "Attendre",
         "Arrêter",
+        "Un agent travaille ici",
+        "Prendre la main",
+        "L’agent vous attend",
+        "Laisser l’agent continuer",
+        "L’agent vous demande",
         "Le navigateur n’a pas démarré",
       ]),
       "es" => Self::of([
@@ -558,6 +606,11 @@ impl WebWords {
         "Espere, o detenga lo que está haciendo.",
         "Esperar",
         "Detener",
+        "Un agente está trabajando aquí",
+        "Tomar el control",
+        "El agente le está esperando",
+        "Dejar que el agente continúe",
+        "El agente le pide",
         "El navegador no se ha iniciado",
       ]),
       "pl" => Self::of([
@@ -610,6 +663,11 @@ impl WebWords {
         "Poczekaj na nią albo zatrzymaj to, co robi.",
         "Poczekaj",
         "Zatrzymaj",
+        "Pracuje tu agent",
+        "Przejmij",
+        "Agent czeka na Ciebie",
+        "Pozwól agentowi kontynuować",
+        "Agent prosi Cię",
         "Przeglądarka się nie uruchomiła",
       ]),
       _ => Self::english(),
@@ -638,6 +696,7 @@ mod tests {
       assert_ne!(words.allow, words.block, "{language}");
       assert_ne!(words.leave, words.stay, "{language}");
       assert_ne!(words.wait, words.stop, "{language}");
+      assert_ne!(words.take_over, words.give_back, "{language}");
       assert_eq!(language == "en", words == WebWords::english(), "{language}");
     }
     assert_eq!(WebWords::for_language("xx"), WebWords::english());

@@ -181,8 +181,26 @@ impl McpTool {
     Fut: Future<Output = Result<serde_json::Value, String>> + Send + 'static,
   {
     self.kind = Some(CustomToolKind::Async(Arc::new(move |args| {
-      Box::pin(handler(args)) as Pin<Box<dyn Future<Output = Result<serde_json::Value, String>> + Send>>
+      let answer = handler(args);
+      Box::pin(async move { answer.await.map(McpToolOutput::Json) }) as registry::ToolAnswer
     })));
+    self
+  }
+
+  /// As [`Self::async_handler`], for a tool that answers with something else than JSON: a picture, which the client
+  /// is given as one.
+  ///
+  /// ```ignore
+  /// McpTool::new("chart").async_output(|_| async {
+  ///   Ok(McpToolOutput::Image { data: png().await, mime: "image/png" })
+  /// })
+  /// ```
+  pub fn async_output<F, Fut>(mut self, handler: F) -> Self
+  where
+    F: Fn(serde_json::Value) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = McpToolResult> + Send + 'static,
+  {
+    self.kind = Some(CustomToolKind::Async(Arc::new(move |args| Box::pin(handler(args)))));
     self
   }
 }

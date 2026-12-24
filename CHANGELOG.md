@@ -8,6 +8,7 @@ Added:
 - **A touch says whether a finger or a pen made it: `TouchEvent::pointer_kind`**, as a `MouseEvent` does.
 - **`ui::Listbox::on_choose` is told of each option a person chooses, the one chosen already too**, as a calendar's is: what closes a popup that holds the list. `on_change` is told of changes alone.
 - **`ui::Calendar::autofocus`**: the day Tab would enter at takes the focus as the calendar comes to be, for a popup of the app's that opens on it.
+- **A custom MCP tool may answer with a picture: `McpTool::async_output`.** `async_handler` answers with JSON alone; a tool that draws had to give its picture as text, which no client shows.
 - **The locale has the words said for a page of the web: `Locale::web` (`WebWords`)**, in the eight languages lurq knows: who asks in a page's dialogs, what a site wants to be allowed, that a page crashed or does not respond. `lurq_browser` draws with them.
 
 Fixed:
