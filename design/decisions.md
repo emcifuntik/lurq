@@ -28,9 +28,9 @@ dropped). When a decision is replaced, the old entry stays and says what replace
     hand. The tests over a real browser are a job of their own that does not fail the run until it was seen to pass on
     GitHub's machines, which have no graphics card.
   - The gallery has the page on Windows; elsewhere the page says that there is no browser there yet.
-- **Not decided.** When the release is, and its number. The docs name 0.87.0, for lurq gained features since 0.86.0.
-- **State.** Built on `feat/browser`; the steps of the release are in [browser.md](browser.md#to-release-it). Pushing,
-  merging and publishing are Ivan's word.
+- **The release (Ivan, 2026-12-25: "давай вмержимо і підготуємо новий реліз", "нам треба браузер на крейтс іо релізити
+  теж").** It is 0.87.0, for lurq gained features since 0.86.0, and both crates go out with it.
+- **State.** Merged (#438). They are published as the release's pull request is merged.
 
 ### What reads the screen finds a page where it is shown, in the browser's own words
 

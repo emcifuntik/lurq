@@ -1,6 +1,6 @@
 [package]
 name = "lurq_browser"
-version = "0.86.0"
+version = "0.87.0"
 edition = "2024"
 description = "Web pages in an app built on lurq, on the browser engine the system has, driven by a person and an agent."
 license = "MIT"
@@ -10,8 +10,7 @@ documentation = "https://docs.rs/lurq_browser"
 readme = "README.md"
 keywords = ["browser", "webview", "webview2", "ui", "lurq"]
 categories = ["gui", "web-programming"]
-# Versioned with lurq, as lurq_js is. Taken out by the commit of the release that publishes it first: design/browser.md.
-publish = false
+# Versioned with lurq, as lurq_js is.
 
 [package.metadata.docs.rs]
 default-target = "x86_64-pc-windows-msvc"
@@ -23,12 +22,12 @@ features = ["mcp"]
 mcp = ["lurq/mcp"]
 
 [dependencies]
-lurq = { version = "=0.86.0", path = "../lurq", default-features = false, features = [
+lurq = { version = "=0.87.0", path = "../lurq", default-features = false, features = [
   "wgpu",
   "raster",
   "file_dialog",
 ] }
-lurq_browser_engine = { version = "=0.86.0", path = "../lurq_browser_engine" }
+lurq_browser_engine = { version = "=0.87.0", path = "../lurq_browser_engine" }
 serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]

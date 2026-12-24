@@ -1,6 +1,6 @@
 [package]
 name = "lurq_js"
-version = "0.86.0"
+version = "0.87.0"
 edition = "2024"
 # oxc (the feature `compiler`) needs it.
 rust-version = "1.98"
@@ -45,7 +45,7 @@ media = ["lurq/media"]
 tokio = ["dep:tokio", "lurq/tokio"]
 
 [dependencies]
-lurq = { version = "=0.86.0", path = "../lurq", default-features = false, features = ["dynamic"] }
+lurq = { version = "=0.87.0", path = "../lurq", default-features = false, features = ["dynamic"] }
 lurq_js_macros = { version = "0.1.0", path = "../lurq_js_macros" }
 oxc = { version = "0.163", default-features = false, features = ["transformer", "codegen", "semantic"], optional = true }
 rquickjs = { version = "0.15", features = ["loader", "macro"] }

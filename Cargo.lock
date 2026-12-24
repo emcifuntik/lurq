@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "lurq"
-version = "0.86.0"
+version = "0.87.0"
 dependencies = [
  "android-activity",
  "arboard",
@@ -2322,7 +2322,7 @@ dependencies = [
 
 [[package]]
 name = "lurq_browser"
-version = "0.86.0"
+version = "0.87.0"
 dependencies = [
  "lurq",
  "lurq_browser_engine",
@@ -2333,7 +2333,7 @@ dependencies = [
 
 [[package]]
 name = "lurq_browser_engine"
-version = "0.86.0"
+version = "0.87.0"
 dependencies = [
  "rcgen",
  "rustls",
@@ -2347,7 +2347,7 @@ dependencies = [
 
 [[package]]
 name = "lurq_js"
-version = "0.86.0"
+version = "0.87.0"
 dependencies = [
  "lurq",
  "lurq_js_macros",
