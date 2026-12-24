@@ -131,20 +131,19 @@ only module that names WebView2; another system is a module beside it with the s
 | 5½ | All a page opens drawn by lurq: lists, suggestions, pickers, dialogs, sign-ins, rights, a crash | built |
 | 6 | An agent on many pages, a person who takes over, waiting for the page to settle | built |
 | 7 | Accessibility: a page is found by what reads the screen, in the window that shows it | built |
-| 8 | Release: a workflow on Windows, a page of the docs, a page of the gallery; the crates published | built, not published |
+| 8 | Release: a workflow on Windows, a page of the docs, a page of the gallery; the crates published | built |
 
 macOS comes after: it has no engine of the system's that gives its frames.
 
-### To release it
+### Its releases
 
-The crates have lurq's version and go out with a release of lurq. In the commit that raises the version:
+The crates have lurq's version and go out with each release of lurq, after it (`publish-crates.yml`), first with 0.87.0.
+The commit that raises the version raises it in both manifests, in what `lurq_browser` needs (`lurq`,
+`lurq_browser_engine`), in `docs/src/content/docs/browser.md` and in `crates/lurq_browser/README.md`.
 
-1. The version in both manifests, and in `lurq_browser` of what it needs: `lurq` and `lurq_browser_engine`.
-2. `publish = false` out of both manifests. Until then `publish-crates.yml` skips them.
-3. The version in `docs/src/content/docs/browser.md` and `crates/lurq_browser/README.md`, where it is not 0.87.0.
-
-`lurq-browser.yml` runs with that pull request. Its job `pages` runs a real browser on a machine with no graphics card,
-where nothing of this was tried before: look at what it says, and take `continue-on-error` out once it passes.
+`lurq-browser.yml` runs with that pull request. Its job `pages` runs a real browser on a machine with no graphics card and
+does not fail the run. It was not green yet: in its third run one test of 119 failed,
+`a_page_outlives_the_process_that_draws_it`, which is under the known gaps. Once it passes, take `continue-on-error` out.
 
 ## Layout
 
@@ -262,5 +261,7 @@ it in every run that is not theirs.
 - An agent does not read a frame of another site: it has a session of its own. It presses there by the picture (`x`, `y`)
   and types where the caret is.
 - An agent drags nothing, and gives a page no file.
+- Where every process of the browser but its own ends at once, a page loaded again was seen to load for ever, on GitHub's
+  machine in two runs of three; never here. It is not traced. `reload` is a person's way out.
 - Windows 10 was never tried. The capture of a visual is there since its version 1903.
 - macOS is not begun: it has no WebView2.
