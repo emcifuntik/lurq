@@ -13,7 +13,7 @@ use windows::core::{HSTRING, Interface, Result};
 
 use super::{
   hosted::{OnEvent, text},
-  kept::{Kept, Later, reply},
+  kept::{Kept, Later, asker, reply},
 };
 use crate::{OnRequest, Opens, PageEvent, Permission, Profile, Reply, Request};
 
@@ -60,7 +60,7 @@ fn size(wanted: &ICoreWebView2NewWindowRequestedEventArgs) -> Option<(u32, u32)>
 }
 
 fn windows(id: u64, view: &ICoreWebView2, profile: &Profile, on_request: &OnRequest) -> Result<()> {
-  let (on, page, profile) = (Arc::clone(on_request), view.clone(), profile.clone());
+  let (on, page, profile) = (asker(on_request), view.clone(), profile.clone());
   let handler = NewWindowRequestedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     let mut by_person = Default::default();
@@ -103,7 +103,7 @@ fn windows(id: u64, view: &ICoreWebView2, profile: &Profile, on_request: &OnRequ
 }
 
 fn permissions(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
-  let on = Arc::clone(on_request);
+  let on = asker(on_request);
   let handler = PermissionRequestedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
@@ -132,7 +132,7 @@ fn permissions(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<
 }
 
 fn downloads(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
-  let on = Arc::clone(on_request);
+  let on = asker(on_request);
   let handler = DownloadStartingEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     let mut size = -1;
@@ -169,7 +169,7 @@ fn downloads(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()
 
 /// WebView2 cannot hold a navigation, so one not answered at once is canceled, and begun again when it is allowed.
 fn navigations(id: u64, view: &ICoreWebView2, on_request: &OnRequest, on_event: &OnEvent) -> Result<()> {
-  let (on, say, page) = (Arc::clone(on_request), Arc::clone(on_event), view.clone());
+  let (on, say, page) = (asker(on_request), Arc::clone(on_event), view.clone());
   let allowed: Rc<RefCell<Option<String>>> = Rc::default();
   let mut token = 0;
   let handler = NavigationStartingEventHandler::create(Box::new(move |_, going| {

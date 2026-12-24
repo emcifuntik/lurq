@@ -1,6 +1,6 @@
 use std::{fmt, path::PathBuf};
 
-use crate::{Page, Pending, pending::pending};
+use crate::{Page, Pending, Question, pending::pending};
 
 /// Answered from any thread, now or later. Dropped, it refuses.
 pub struct Reply<T>(Option<Box<dyn FnOnce(Option<T>) + Send>>);
@@ -171,6 +171,60 @@ pub struct MenuFor {
   pub editable: bool,
 }
 
+/// An option of a `<select>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListItem {
+  /// Among all the options, those not shown too: what the list is answered with.
+  pub number: usize,
+  pub label: String,
+  pub group: Option<String>,
+  pub enabled: bool,
+  /// A line is before it.
+  pub parted: bool,
+}
+
+/// Of a `<datalist>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suggestion {
+  pub value: String,
+  /// Where the page says more of it.
+  pub label: Option<String>,
+}
+
+/// A value is written as HTML writes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickerKind {
+  /// `2026-12-24`
+  Date,
+  /// `2026-12`
+  Month,
+  /// `2026-W52`
+  Week,
+  /// `13:30`, with seconds where the page's step has them.
+  Time,
+  /// `2026-12-24T13:30`
+  DateTime,
+  /// `#ff8800`
+  Color,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickerFor {
+  /// The field, in physical pixels of the page: x, y, width and height.
+  pub at: [f64; 4],
+  pub kind: PickerKind,
+  /// Empty where nothing is chosen.
+  pub value: String,
+  pub min: Option<String>,
+  pub max: Option<String>,
+  /// In days, months, weeks or seconds.
+  pub step: Option<f64>,
+  /// Of the page's `<datalist>`.
+  pub suggested: Vec<String>,
+  /// It may not be left empty.
+  pub required: bool,
+}
+
 /// What a page wants and the app decides. Until a window or a dialog is answered the page's scripts stand still.
 #[non_exhaustive]
 pub enum Request {
@@ -204,6 +258,25 @@ pub enum Request {
     items: Vec<MenuItem>,
     reply: Reply<i32>,
   },
+  /// The list of a `<select>`. Given the `number` of an option.
+  List {
+    /// The field, in physical pixels of the page: x, y, width and height.
+    at: [f64; 4],
+    items: Vec<ListItem>,
+    chosen: Option<usize>,
+    reply: Reply<usize>,
+  },
+  /// What a field a person types in may be filled with. Asked again as they type and as the arrows go through them,
+  /// each in place of the one before; with no items there is nothing more to offer. Given the number of one. The
+  /// focus stays in the page, which reads the keys itself.
+  Suggestions {
+    at: [f64; 4],
+    items: Vec<Suggestion>,
+    active: Option<usize>,
+    reply: Reply<usize>,
+  },
+  /// Of a date, a time or a color. Given the value, or an empty one to clear it.
+  Picker { of: PickerFor, reply: Reply<String> },
   /// Given what was typed, which only a prompt reads; refused, it is canceled.
   Dialog {
     address: String,
@@ -242,6 +315,8 @@ pub enum Request {
     by_person: bool,
     reply: Reply<()>,
   },
+  /// What `Rules` do not know of. It is theirs to remember the answer.
+  Question(Question),
 }
 
 impl Request {

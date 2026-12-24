@@ -8,8 +8,10 @@ use std::{
   time::Duration,
 };
 
-use common::{Folder, Nowhere, answering, eval, loaded, open_with, site, site_with, start, within};
-use lurq_browser_engine::{Opens, PageOptions, Permission, Request};
+use common::{
+  Folder, Nowhere, answering, eval, kill_browser, loaded, open_with, press_with, site, site_with, start, within,
+};
+use lurq_browser_engine::{Button, Opens, Page, PageOptions, Permission, Request};
 use serde_json::json;
 
 #[test]
@@ -207,4 +209,101 @@ fn a_page_closes_with_what_it_asked_unanswered() {
   drop(engine);
   drop(pages);
   drop(requests);
+}
+
+/// A browser that ends with something of its page's unanswered takes the program down with it where that is not let go
+/// of first.
+fn falls_with(name: &str, body: &'static str, asks: impl Fn(&Page, &str)) {
+  let folder = Folder::new(name);
+  let engine = start(&folder);
+  let site = site_with(Box::leak(Box::new([("/", body)])));
+  let (told, heard) = mpsc::channel();
+  let options = answering(move |request| match request {
+    Request::Navigate { reply, .. } => reply.allow(),
+    other => drop(told.send(other)),
+  });
+  let (page, _events) = open_with(&engine, &site, options);
+  // A page just begun takes a moment to be led the pointer.
+  let asked = std::iter::repeat_with(|| {
+    asks(&page, &site);
+    heard.recv_timeout(Duration::from_secs(1)).ok()
+  });
+  let asked = asked.take(8).flatten().next().expect("nothing was asked for");
+  kill_browser(&folder);
+  assert!(within(10_000, || page.eval("1 + 1").wait() == Ok(json!(2))));
+  drop((page, engine));
+  drop(asked);
+}
+
+#[test]
+fn a_browser_falls_with_a_menu_open() {
+  falls_with("fell-menu", "<body>text", |page, _| {
+    press_with(page, (20, 10), Button::Right)
+  });
+}
+
+#[test]
+fn a_browser_falls_with_a_dialog_open() {
+  let ask = "setTimeout(() => alert('one'), 0)";
+  falls_with("fell-dialog", "text", |page, _| {
+    drop(page.eval(ask).wait_for(Duration::from_millis(300)))
+  });
+}
+
+#[test]
+fn a_browser_falls_as_a_site_asks_to_sign_in() {
+  falls_with("fell-sign-in", "text", |page, site| page.go(&format!("{site}secret")));
+}
+
+#[test]
+fn a_browser_falls_with_a_right_a_window_and_a_file_wanted() {
+  let ask =
+    |script: &'static str| move |page: &Page, _: &str| drop(page.eval(script).wait_for(Duration::from_millis(300)));
+  falls_with("fell-right", "text", ask("Notification.requestPermission(); 1"));
+  falls_with("fell-window", "text", ask("open('/two'); 1"));
+  falls_with(
+    "fell-files",
+    "<input type=file>",
+    ask("document.querySelector('input').click()"),
+  );
+}
+
+/// Saved it would be among the person's own downloads.
+#[test]
+fn a_file_no_one_answered_for_is_not_saved() {
+  let folder = Folder::new("unsaved");
+  let engine = start(&folder);
+  let site = site();
+  for (over, name) in ["closed", "sent elsewhere", "fallen"].into_iter().enumerate() {
+    let (told, heard) = mpsc::channel();
+    let options = answering(move |request| match request {
+      Request::Navigate { reply, .. } => reply.allow(),
+      other => drop(told.send(other)),
+    });
+    let (page, _events) = open_with(&engine, &site, options);
+    page.go(&format!("{site}file"));
+    let asked = heard.recv_timeout(Duration::from_secs(5)).unwrap();
+    let Request::Download { suggested, reply, .. } = asked else {
+      panic!("not a file")
+    };
+    let kept = match over {
+      0 => {
+        drop(page);
+        None
+      }
+      1 => {
+        page.go(&site);
+        Some(page)
+      }
+      _ => {
+        kill_browser(&folder);
+        Some(page)
+      }
+    };
+    std::thread::sleep(Duration::from_millis(1500));
+    let is_saved = suggested.exists();
+    let _ = std::fs::remove_file(&suggested);
+    assert!(!is_saved, "{name}");
+    drop((reply, kept));
+  }
 }

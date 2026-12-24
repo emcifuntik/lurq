@@ -57,6 +57,15 @@ impl Hosted {
     }
   }
 
+  /// What the page was being told ended with it.
+  pub(super) fn lets_go(&self) {
+    self.untold.take();
+    self.telling.set(false);
+    self.fingers.take();
+    self.dragging.take();
+    self.drags.set(false);
+  }
+
   /// What is dragged over the page from outside it.
   pub(super) fn dragged(&self, at: (i32, i32), what: Dragged) {
     if let Dragged::Enter(files) = &what {

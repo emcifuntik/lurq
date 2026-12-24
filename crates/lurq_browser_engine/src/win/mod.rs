@@ -1,22 +1,31 @@
 //! WebView2 on its own thread. Every COM object here is used on that thread only, which is what the `unsafe` blocks
 //! rely on.
 
+mod alive;
+mod asked;
 mod capture;
 pub(crate) mod data;
+mod fall;
+mod fields;
 mod hand;
 mod hosted;
 mod journal;
 mod kept;
 mod page;
+mod plan;
+mod processes;
 mod profile;
 mod requests;
 mod seat;
 mod sessions;
+mod shown;
+mod turns;
 mod wants;
 
 use std::{
   cell::RefCell,
   collections::HashMap,
+  path::Path,
   rc::Rc,
   sync::{
     Arc, Mutex,
@@ -26,11 +35,12 @@ use std::{
   thread::JoinHandle,
 };
 
-use capture::Bell;
 pub use capture::Lease;
-use hosted::{Hosted, Making, OnEvent};
+use capture::{Bell, Laid};
+use hosted::{Hosted, OnEvent};
 pub use page::Page;
 use page::{Opened, State};
+use plan::{Making, Plan};
 use webview2_com::{
   CoreWebView2EnvironmentOptions, CreateCoreWebView2EnvironmentCompletedHandler, Microsoft::Web::WebView2::Win32::*,
 };
@@ -38,7 +48,7 @@ use windows::{
   System::{DispatcherQueue, DispatcherQueueController, DispatcherQueueHandler},
   UI::Composition::Compositor,
   Win32::{
-    Foundation::HWND,
+    Foundation::{E_ACCESSDENIED, HWND},
     System::{
       Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
       WinRT::{CreateDispatcherQueueController, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT, DispatcherQueueOptions},
@@ -62,8 +72,6 @@ use crate::{
 /// Else a press or a key before a page's first frame is dropped with no word, and an agent is that quick.
 const EARLY_INPUT: &str = "--allow-pre-commit-input";
 
-type Work = Box<dyn FnOnce() + Send>;
-
 /// Runs what it holds when the last who shares it lets go.
 pub(crate) struct AtLast(Option<Box<dyn FnOnce()>>);
 
@@ -86,18 +94,56 @@ thread_local! {
 }
 
 struct Host {
+  options: EngineOptions,
   compositor: Compositor,
   window: HWND,
   environment: Option<ICoreWebView2Environment3>,
   failed: Option<String>,
-  waiting: Vec<Work>,
+  waiting: Vec<Box<dyn FnOnce()>>,
+  plans: HashMap<u64, Rc<Plan>>,
+  /// Those that have a view: one whose browser fell has none until it is made again.
   pages: HashMap<u64, Rc<Hosted>>,
   anchors: HashMap<Profile, ICoreWebView2Controller>,
+  /// Whether the pages awake will be counted.
+  crowded: bool,
 }
 
 impl Host {
   fn page(id: u64) -> Option<Rc<Hosted>> {
     HOST.with_borrow(|host| host.as_ref()?.pages.get(&id).cloned())
+  }
+
+  fn plan(id: u64) -> Option<Rc<Plan>> {
+    HOST.with_borrow(|host| host.as_ref()?.plans.get(&id).cloned())
+  }
+
+  /// `None` once nobody sees it.
+  fn seen(id: u64, laid: Option<Laid>) {
+    let Some(plan) = Self::plan(id) else { return };
+    plan.seen.set(Some(laid.is_some()));
+    plan.laid.set(laid.or(plan.laid.get()));
+    if let Some(page) = Self::page(id) {
+      if let Some(laid) = laid {
+        let _ = page.lay(laid);
+      }
+      page.look();
+    }
+  }
+
+  /// With no page of it left, the browser may be another by now, or there may be one at last.
+  fn begin_again() {
+    let is_over = HOST.with_borrow_mut(|host| {
+      let host = host.as_mut()?;
+      let is_over = host.pages.is_empty() && host.anchors.is_empty() && profile::makes_none();
+      let started = host.environment.is_some() || host.failed.is_some();
+      if is_over && started {
+        (host.environment, host.failed) = (None, None);
+      }
+      Some(is_over && started)
+    });
+    if is_over == Some(true) {
+      begin();
+    }
   }
 }
 
@@ -128,17 +174,14 @@ impl Thread {
 
 impl Drop for Thread {
   fn drop(&mut self) {
-    // The browser takes the refusals in before its pages are closed.
-    self.run(|| kept::let_go(|_| true));
     self.run(|| {
-      let host = HOST.with_borrow_mut(Option::take);
-      if let Some(host) = host {
-        let pages = host.pages.values().map(|page| &page.controller);
-        for controller in pages.chain(host.anchors.values()) {
-          let _ = unsafe { controller.Close() };
-        }
+      kept::let_go(|_| true);
+      let pages: Vec<_> = HOST.with_borrow(|host| host.iter().flat_map(|host| host.pages.values().cloned()).collect());
+      let last = AtLast::new(close_all);
+      for page in pages {
+        let last = Rc::clone(&last);
+        hosted::once_told(&page.view, move || drop(last));
       }
-      profile::end();
     });
     // The last clone may be dropped by an event handler, on this very thread.
     if let Some(thread) = self.joined.get_mut().unwrap().take()
@@ -147,6 +190,20 @@ impl Drop for Thread {
       let _ = thread.join();
     }
   }
+}
+
+fn close_all() {
+  let host = HOST.with_borrow_mut(Option::take);
+  if let Some(host) = host {
+    let pages = host.pages.values().map(|page| &page.controller);
+    for controller in pages.chain(host.anchors.values()) {
+      if let Ok(view) = unsafe { controller.CoreWebView2() } {
+        processes::ends(host.options.folder.clone(), &view);
+      }
+      let _ = unsafe { controller.Close() };
+    }
+  }
+  profile::end();
 }
 
 impl Engine {
@@ -200,16 +257,18 @@ impl Engine {
     }));
     let making = Making {
       id,
-      address,
       options,
       sink,
       bell,
       on_event,
       journal: page.0.journal.clone(),
       state: Arc::clone(&page.0.state),
-      queue: self.0.queue.clone(),
     };
-    self.0.run(move || when_started(Box::new(move || making.make())));
+    self.0.run(move || {
+      let plan = Plan::new(making, address);
+      HOST.with_borrow_mut(|host| host.as_mut()?.plans.insert(id, Rc::clone(&plan)));
+      when_started(Box::new(move || plan.make()));
+    });
     page
   }
 
@@ -241,6 +300,7 @@ fn run(options: EngineOptions, ready: &mpsc::Sender<Result<DispatcherQueue>>) {
       return;
     }
   };
+  let _windows = shown::Windows::watch();
   let mut message = MSG::default();
   unsafe {
     while GetMessageW(&mut message, None, 0, 0).as_bool() {
@@ -274,15 +334,54 @@ fn start(options: EngineOptions) -> Result<DispatcherQueueController> {
       None,
       None,
     )?;
+    let folder = options.folder.clone();
     HOST.set(Some(Host {
+      options,
       compositor: Compositor::new()?,
       window,
       environment: None,
       failed: None,
       waiting: Vec::new(),
+      plans: HashMap::new(),
       pages: HashMap::new(),
       anchors: HashMap::new(),
+      crowded: false,
     }));
+    // Not on the app's thread, which waits for this one to be there, nor on this one, which is to take work.
+    let queue = controller.DispatcherQueue()?;
+    std::thread::spawn(move || {
+      processes::wait_for_the_last(&folder);
+      let _ = queue.TryEnqueue(&DispatcherQueueHandler::new(|| {
+        begin();
+        Ok(())
+      }));
+    });
+    Ok(controller)
+  }
+}
+
+/// The browser tells of a folder it cannot write to in a window of its own, and nothing to the app.
+fn is_writable(folder: &Path) -> std::io::Result<()> {
+  let folder = folder.join("EBWebView");
+  std::fs::create_dir_all(&folder)?;
+  let file = folder.join(format!("lurq-{}", std::process::id()));
+  std::fs::write(&file, [])?;
+  std::fs::remove_file(file)
+}
+
+/// `started` is told of what comes of it.
+fn begin() {
+  let Some(options) = HOST.with_borrow(|host| Some(host.as_ref()?.options.clone())) else {
+    return;
+  };
+  // With none given WebView2 takes one beside the program.
+  if !options.folder.as_os_str().is_empty()
+    && let Err(error) = is_writable(&options.folder)
+  {
+    let why = format!("{}: {error}", options.folder.display());
+    return started(Err(windows::core::Error::new(E_ACCESSDENIED, why)));
+  }
+  unsafe {
     let set = CoreWebView2EnvironmentOptions::default();
     set.set_additional_browser_arguments(format!("{EARLY_INPUT} {}", options.switches));
     set.set_language(options.language);
@@ -299,7 +398,6 @@ fn start(options: EngineOptions) -> Result<DispatcherQueueController> {
     if let Err(error) = asked {
       started(Err(error));
     }
-    Ok(controller)
   }
 }
 
@@ -315,7 +413,7 @@ fn started(environment: Result<ICoreWebView2Environment3>) {
   waiting.into_iter().for_each(|work| work());
 }
 
-fn when_started(work: Work) {
+fn when_started(work: Box<dyn FnOnce()>) {
   let now = HOST.with_borrow_mut(|host| match host {
     Some(host) if host.environment.is_none() && host.failed.is_none() => {
       host.waiting.push(work);

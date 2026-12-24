@@ -1,6 +1,6 @@
 //! A frame of another site and a worker are sessions of their own in the DevTools protocol, each told to speak apart.
 
-use std::{cell::Cell, rc::Rc};
+use std::rc::Rc;
 
 use serde_json::{Value, json};
 use webview2_com::{
@@ -9,8 +9,8 @@ use webview2_com::{
 };
 use windows::core::{HSTRING, Interface, Result};
 
-use super::{AtLast, data::refused, hosted::text};
-use crate::{CdpResult, Error};
+use super::{AtLast, asked::Asked, data::refused, hosted::text};
+use crate::{CdpResult, Error, Pending, pending::pending};
 
 pub(super) type Call = (&'static str, Value);
 
@@ -22,21 +22,19 @@ pub(super) fn call(
   params: &Value,
   answered: impl FnOnce(CdpResult) + 'static,
 ) {
-  let answered = Rc::new(Cell::new(Some(answered)));
-  let answer = Rc::clone(&answered);
+  let asked = Asked::new(view, answered);
+  let answer = Rc::clone(&asked);
   let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, said| {
     let said = match result {
       Ok(()) => serde_json::from_str(&said).map_err(|error| Error::Refused(error.to_string())),
       Err(error) if said.is_empty() => Err(refused(error)),
       Err(_) => Err(Error::Refused(said)),
     };
-    if let Some(answer) = answer.take() {
-      answer(said);
-    }
+    answer.answer(said);
     Ok(())
   }));
   let (method, params) = (HSTRING::from(method), HSTRING::from(params.to_string()));
-  let asked = unsafe {
+  let sent = unsafe {
     match session {
       "" => view.CallDevToolsProtocolMethod(&method, &params, &handler),
       session => view.cast::<ICoreWebView2_11>().and_then(|view| {
@@ -44,11 +42,16 @@ pub(super) fn call(
       }),
     }
   };
-  if let Err(error) = asked
-    && let Some(answer) = answered.take()
-  {
-    answer(Err(refused(error)));
+  if let Err(error) = sent {
+    asked.answer(Err(refused(error)));
   }
+}
+
+/// The same for one that waits.
+pub(super) fn ask(view: &ICoreWebView2, session: &str, method: &str, params: &Value) -> Pending<Value> {
+  let (promise, answer) = pending();
+  call(view, session, method, params, move |said| promise.keep(said));
+  answer
 }
 
 pub(super) fn hear(

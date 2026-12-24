@@ -4,14 +4,27 @@ use std::{
   io::{Read, Write},
   net::TcpListener,
   path::PathBuf,
-  sync::{Arc, mpsc},
+  sync::{Arc, Mutex, mpsc},
   time::{Duration, Instant},
 };
 
 use lurq_browser_engine::{
-  Button, Engine, EngineOptions, Frame, FrameSink, Input, Modifiers, Mouse, Page, PageEvent, PageOptions, Request,
+  Button, Engine, EngineOptions, Frame, FrameSink, Input, Key, Life, Modifiers, Mouse, Page, PageEvent, PageOptions,
+  Request,
 };
 use serde_json::Value;
+use windows::{
+  Win32::{
+    Foundation::{CloseHandle, HWND, LPARAM, RECT},
+    System::Diagnostics::ToolHelp::{
+      CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+    },
+    UI::WindowsAndMessaging::{
+      EnumWindows, GetClassNameW, GetLayeredWindowAttributes, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+    },
+  },
+  core::BOOL,
+};
 
 pub struct Nowhere;
 
@@ -59,6 +72,16 @@ pub fn site_with(pages: &'static [(&'static str, &'static str)]) -> String {
           .nth(1)
           .unwrap_or_default()
           .to_owned();
+        let method = asked.split(|byte| *byte == b' ').next().unwrap_or_default();
+        if path == "/method" {
+          let method = String::from_utf8_lossy(method);
+          let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{method}",
+            method.len()
+          );
+          return;
+        }
         let body = pages.iter().find(|(at, _)| *at == path).map_or("ok", |(_, body)| *body);
         // "person:word"
         if path == "/secret" && !String::from_utf8_lossy(&asked[..read]).contains("Basic cGVyc29uOndvcmQ=") {
@@ -138,7 +161,7 @@ pub fn loaded(heard: &mpsc::Receiver<PageEvent>) {
   loop {
     match heard.recv_timeout(Duration::from_secs(15)).unwrap() {
       PageEvent::Loading(false) => return,
-      PageEvent::Failed(why) => panic!("{why}"),
+      PageEvent::Life(Life::Failed(why)) => panic!("{why}"),
       _ => {}
     }
   }
@@ -158,10 +181,11 @@ impl Folder {
 
 impl Drop for Folder {
   fn drop(&mut self) {
-    // The browser holds the folder a little after it is closed. One that never lets go of it has not ended.
+    // The browser holds the folder after it is closed, for some seconds on a machine that is busy. One that never lets
+    // go of it has not ended.
     let from = Instant::now();
     while self.0.exists() && std::fs::remove_dir_all(&self.0).is_err() {
-      if from.elapsed() > Duration::from_secs(15) {
+      if from.elapsed() > Duration::from_secs(60) {
         assert!(std::thread::panicking(), "the browser lives on in {:?}", self.0);
         return;
       }
@@ -172,7 +196,10 @@ impl Drop for Folder {
 
 pub fn answering(answer: impl Fn(Request) + Send + Sync + 'static) -> PageOptions {
   PageOptions {
-    on_request: Arc::new(answer),
+    on_request: Arc::new(move |request| {
+      answer(request);
+      None
+    }),
     ..Default::default()
   }
 }
@@ -186,4 +213,131 @@ pub fn within(limit: u64, what: impl Fn() -> bool) -> bool {
     std::thread::sleep(Duration::from_millis(20));
   }
   false
+}
+
+/// Ends the browser that has the folder, as a crash of it would.
+pub fn kill_browser(folder: &Folder) {
+  kill(folder, &format!("$_.ParentProcessId -eq {}", std::process::id()));
+}
+
+/// The one that draws for all its pages.
+pub fn kill_gpu_process(folder: &Folder) {
+  kill(folder, "$_.CommandLine -like '*--type=gpu-process*'");
+}
+
+/// All it has but itself: the pages', and what draws and loads for them.
+pub fn kill_its_children(folder: &Folder) {
+  kill(
+    folder,
+    "$_.CommandLine -like '*--type=*' -and $_.CommandLine -notlike '*crashpad*'",
+  );
+}
+
+fn kill(folder: &Folder, which: &str) {
+  let name = folder.0.file_name().unwrap().to_str().unwrap();
+  let kill = format!(
+    "$all = Get-CimInstance Win32_Process -Filter \"Name='msedgewebview2.exe'\"; \
+     $all | Where-Object {{ $_.CommandLine -like '*{name}*' -and {which} }} | \
+     ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force; 'ended' }}"
+  );
+  let said = std::process::Command::new("powershell")
+    .args(["-NoProfile", "-Command", &kill])
+    .output()
+    .unwrap();
+  let said = String::from_utf8_lossy(&said.stdout).into_owned();
+  assert!(
+    said.lines().count() > 0 && said.lines().all(|line| line.trim() == "ended"),
+    "{said}"
+  );
+}
+
+/// Whether a browser this program started has the window.
+fn is_ours(window: HWND) -> bool {
+  let mut process = 0;
+  unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
+  let mut is = false;
+  unsafe {
+    let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).unwrap();
+    let mut one = PROCESSENTRY32W {
+      dwSize: size_of::<PROCESSENTRY32W>() as u32,
+      ..Default::default()
+    };
+    let mut more = Process32FirstW(all, &mut one);
+    while more.is_ok() {
+      is |= one.th32ProcessID == process && one.th32ParentProcessID == std::process::id();
+      more = Process32NextW(all, &mut one);
+    }
+    let _ = CloseHandle(all);
+  }
+  is
+}
+
+/// The windows this program's browsers have on the screen, by where each is. Every page has one besides that is wholly
+/// transparent.
+pub fn drawn_by_the_system() -> Vec<(isize, RECT)> {
+  unsafe extern "system" fn each(window: HWND, found: LPARAM) -> BOOL {
+    unsafe {
+      let mut class = [0; 64];
+      let length = GetClassNameW(window, &mut class) as usize;
+      let (mut at, mut alpha) = (RECT::default(), 255);
+      let of = String::from_utf16_lossy(&class[..length]);
+      if of.starts_with("Chrome_WidgetWin")
+        && IsWindowVisible(window).as_bool()
+        && !(GetLayeredWindowAttributes(window, None, Some(&mut alpha), None).is_ok() && alpha == 0)
+        && GetWindowRect(window, &mut at).is_ok()
+        && is_ours(window)
+      {
+        (*(found.0 as *mut Vec<(isize, RECT)>)).push((window.0 as isize, at));
+      }
+    }
+    true.into()
+  }
+  let mut found = Vec::new();
+  let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut found as isize)) };
+  found
+}
+
+pub fn key(page: &Page, key: &str, code: &str, ctrl: bool) {
+  for down in [true, false] {
+    page.input(Input::Key(Key {
+      key: key.into(),
+      code: code.into(),
+      down,
+      modifiers: Modifiers {
+        ctrl,
+        ..Default::default()
+      },
+    }));
+  }
+}
+
+/// A page shown at a place on the screen, at a scale.
+pub struct Placed(pub Mutex<(i32, i32)>, pub f64);
+
+impl FrameSink for Placed {
+  fn size(&self) -> Option<(u32, u32)> {
+    Some((1280, 720))
+  }
+
+  fn scale(&self) -> f64 {
+    self.1
+  }
+
+  fn adapter(&self) -> Option<(u32, i32)> {
+    None
+  }
+
+  fn show(&self, _frame: Frame) {}
+
+  fn place(&self) -> Option<(i32, i32)> {
+    Some(*self.0.lock().unwrap())
+  }
+}
+
+/// As on a screen of 150%.
+pub fn open_scaled(engine: &Engine, address: &str, options: PageOptions) -> (Page, mpsc::Receiver<PageEvent>) {
+  let (page, events) = open_on(engine, address, options, Arc::new(Placed(Mutex::new((0, 0)), 1.5)));
+  page.look();
+  assert!(within(3000, || eval(&page, "devicePixelRatio") == 1.5));
+  (page, events)
 }

@@ -1,12 +1,16 @@
-//! A view in a tree with no window over a page that is real. Needs the machine's WebView2.
+//! A view over a page that is real. Needs the machine's WebView2; its window is past every monitor.
 #![cfg(windows)]
 
+#[path = "../../lurq_browser_engine/tests/common/mod.rs"]
+mod common;
+mod stage;
+
 use std::{
-  path::PathBuf,
   sync::Arc,
   time::{Duration, Instant},
 };
 
+use common::Folder;
 use lurq::{
   app::{
     App, Tree,
@@ -16,27 +20,13 @@ use lurq::{
   },
   components::{Column, Row},
   node::Element,
-  raw_window_handle::{DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle},
 };
-use lurq_browser::{Browser, EngineOptions, PageMenu, PageOptions, Request, WebPage, WebView};
+use lurq_browser::{Browser, EngineOptions, PageOptions, Request, WebPage, WebView};
 use serde_json::{Value, json};
-
-struct Nowhere;
-
-impl HasWindowHandle for Nowhere {
-  fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-    Err(HandleError::Unavailable)
-  }
-}
-
-impl HasDisplayHandle for Nowhere {
-  fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
-    Err(HandleError::Unavailable)
-  }
-}
+use stage::Away;
 
 #[derive(Clone, PartialEq)]
-struct Shown(WebPage, PageMenu);
+struct Shown(WebPage);
 
 impl DevtoolsInspectable for Shown {}
 
@@ -51,10 +41,10 @@ impl Component for Root {
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let Shown(page, menu) = ctx.props::<Shown>().clone();
+    let Shown(page) = ctx.props::<Shown>().clone();
     Column::new()
       .child(Row::new().size(1280.0, 40.0))
-      .child(Row::new().size(1280.0, 720.0).child(WebView::new(&page).menu(&menu)))
+      .child(Row::new().size(1280.0, 720.0).child(WebView::new(&page)))
   }
 }
 
@@ -62,26 +52,13 @@ impl Component for Root {
 struct Fixture {
   app: App,
   tree: Tree,
+  window: Away,
   page: WebPage,
-  menu: PageMenu,
   folder: Folder,
 }
 
-struct Folder(PathBuf);
-
-impl Drop for Folder {
-  fn drop(&mut self) {
-    // The browser holds the folder a little after it is closed. One that never lets go of it has not ended.
-    let from = Instant::now();
-    while self.0.exists() && std::fs::remove_dir_all(&self.0).is_err() {
-      if from.elapsed() > Duration::from_secs(15) {
-        assert!(std::thread::panicking(), "the browser lives on in {:?}", self.0);
-        return;
-      }
-      std::thread::sleep(Duration::from_millis(100));
-    }
-  }
-}
+/// A word of the app's for the menu's one command.
+const COMMAND: &str = "All of it";
 
 const PAGE: &str = "data:text/html,<body style='margin:0;height:3000px'><input id=i value=four style='position:absolute;left:0;top:0;\
                     width:200px;height:50px'><script>said = []; for (const kind of ['pointerdown', 'touchend']) \
@@ -91,34 +68,33 @@ const PAGE: &str = "data:text/html,<body style='margin:0;height:3000px'><input i
 
 impl Fixture {
   fn new(name: &str) -> Self {
-    let folder = std::env::temp_dir().join(format!("lurq-browser-test-{name}-{}", std::process::id()));
+    let folder = Folder::new(name);
     let browser = Browser::start(EngineOptions {
-      folder: folder.clone(),
+      folder: folder.0.clone(),
       ..Default::default()
     })
     .unwrap();
-    let menu = PageMenu::default();
-    let shown = menu.clone();
     let options = PageOptions {
       on_request: Arc::new(move |request| match request {
         Request::Menu { of, mut items, reply } => {
           items.retain(|item| item.name == "selectAll");
-          shown.show(of, items, reply);
+          items.iter_mut().for_each(|item| item.label = COMMAND.into());
+          Some(Request::Menu { of, items, reply })
         }
-        other => other.by_default(),
+        other => Some(other),
       }),
       ..Default::default()
     };
     let page = browser.open(PAGE, options);
     let (mut app, mut tree) = (App::new(), Tree::new());
     tree.resize(1280, 760);
-    tree.mount_root::<Root>(&mut app, Shown(page.clone(), menu.clone()));
+    tree.mount_root::<Root>(&mut app, Shown(page.clone()));
     let mut fixture = Self {
       app,
       tree,
+      window: Away::new(),
       page,
-      menu,
-      folder: Folder(folder),
+      folder,
     };
     fixture.until("the page loads", |f| !f.page.loading().get_untracked());
     fixture
@@ -127,7 +103,7 @@ impl Fixture {
   fn until(&mut self, what: &str, is: impl Fn(&mut Self) -> bool) {
     let from = Instant::now();
     loop {
-      self.tree.pass(&mut self.app, &Nowhere);
+      self.tree.pass(&mut self.app, &self.window);
       if is(self) {
         return;
       }
@@ -138,6 +114,13 @@ impl Fixture {
 
   fn eval(&self, script: &str) -> Value {
     self.page.eval(script).wait().unwrap()
+  }
+
+  fn menu_is_open(&mut self) -> bool {
+    self
+      .tree
+      .find_element(|element| element.text_content() == Some(COMMAND))
+      .is_some()
   }
 
   fn press(&mut self, x: f32, y: f32, button: MouseButton) {
@@ -188,11 +171,8 @@ fn the_menu_files_and_fingers_reach_the_page() {
 
   f.press(100.0, 65.0, MouseButton::Right);
   f.until("the menu has the focus", |f| {
-    f.menu.is_open()
-      && f
-        .tree
-        .focused_element()
-        .is_some_and(|focused| Some(focused.node_id()) != page)
+    let focused = f.tree.focused_element().map(|focused| focused.node_id());
+    f.menu_is_open() && focused.is_some() && focused != page
   });
   f.eval("said.length = 0; addEventListener('keydown', e => said.push(e.key))");
   f.tree.key_down("Enter".into(), "Enter".into(), false, false, false);
@@ -200,14 +180,14 @@ fn the_menu_files_and_fingers_reach_the_page() {
   f.until("all is selected", |f| {
     f.eval("[i.selectionStart, i.selectionEnd]") == json!([0, 4])
   });
-  assert!(!f.menu.is_open());
+  assert!(!f.menu_is_open());
   assert_eq!(f.eval("said.length"), 0, "the menu's key went to the page too");
 
   f.press(100.0, 65.0, MouseButton::Right);
-  f.until("it is open again", |f| f.menu.is_open());
-  f.tree.pass(&mut f.app, &Nowhere);
+  f.until("it is open again", |f| f.menu_is_open());
+  f.tree.pass(&mut f.app, &f.window);
   f.tree.key_down("Escape".into(), "Escape".into(), false, false, false);
-  f.until("it is closed", |f| !f.menu.is_open());
+  f.until("it is closed", |f| !f.menu_is_open());
   f.until("the page has the focus again", |f| {
     f.tree.key_down("z".into(), "KeyZ".into(), false, false, false);
     f.eval("said.at(-1)") == "z"

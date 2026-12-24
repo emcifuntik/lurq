@@ -11,6 +11,47 @@ dropped). When a decision is replaced, the old entry stays and says what replace
 
 ## 2026-12-24
 
+### What a page opens is drawn by lurq
+
+- **Question.** A page opens much that is not in it: the list of a `<select>`, a calendar, a choice of color, an `alert`, a
+  question to sign in, one for a right. The system drew the first three in windows of its own, and the app was to draw the
+  rest by itself, all but the menu of the right button.
+- **Decision (Ivan, 2026-12-24: "нам доречі треба реалізувати всі ці селекти, алерти і тд в рамках нашої ліби").** The
+  library draws all of it with lurq's components, in the app's theme and language. Claude chose the forms:
+  - It is there with nothing asked of the app: `WebView` shows what its page wants. An app that wants another takes the
+    request first, and gives back what it leaves (`on_request` answers `Option<Request>`).
+  - The engine still draws nothing. A `<select>`'s list and an input's picker are requests as an `alert` is, taken from the
+    page by a script in a world of its own, which the page does not see.
+  - What nobody can see is refused as before: a page in no view must not wait for an answer that will not come.
+  - A crash and a page that hangs are said over the page, with what to do. This changes what was said of the crates that
+    morning, that they say nothing to a person: the engine does not, `lurq_browser` does, in the words of lurq's locale
+    (`Locale::web`).
+- **In lurq.** `Listbox::on_choose`, `Calendar::autofocus`, a popup entered at the chosen option, and a tree an app drives by
+  itself knows its window.
+- **State.** Built on `feat/browser`, each held by a test over a real page. The tip of a `title` is the browser's still.
+
+### A page outlives its process, and one that nobody sees rests
+
+- **Question.** The fifth stage of [browser.md](browser.md): what becomes of a page whose process crashed, of all pages
+  where the browser did, of one that hangs, and of those that nobody sees?
+- **Measured first (WebView2 159).** With the page's process every call in flight, and each after it, is left with no
+  answer. A page in an endless script does not reload, and WebView2 says that it hangs only where a person touched it.
+  Where the whole browser is killed its environment starts another one. A page told that it has the focus goes on drawing
+  while it is hidden. One put to sleep keeps a promise of a timer waiting for ever.
+- **Decision (Ivan: "Так, далі"; Claude chose the forms).**
+  - The app holds one `Page` through it all. A crash answers what was asked with `Error::Crashed`; the page is loaded
+    again by itself, twice in a minute at most (`PageOptions::revive`), and then waits for `reload` or `go`. As Safari
+    does: a page that always crashes must not do so for ever.
+  - How a page is, is one thing (`Life`): awake, asleep, stuck, crashed, failed. The app draws it: the crates still say
+    nothing to a person.
+  - What nobody sees is not captured and is told that it is hidden, as a tab in the back is. It sleeps only where the
+    app says after how long (`Unseen::Asleep`): asleep it gets no message of a chat, so that is no default.
+  - A page that was never shown is as if it were seen: an agent works in it.
+  - What is asked of a sleeping page wakes it.
+- **Limits.** How many unseen pages are awake at once (`EngineOptions::awake`), and what a page takes of the memory
+  (`Page::memory`), for the app to judge by.
+- **State.** Built on `feat/browser`, each held by a test that ends the very processes.
+
 ### The page's place, its input and its menu
 
 - **Question.** The fourth stage of [browser.md](browser.md): what the system draws for a page is where the page is; an input

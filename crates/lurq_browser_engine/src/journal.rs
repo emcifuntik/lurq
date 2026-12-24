@@ -6,6 +6,8 @@ use std::{
 
 use serde_json::Value;
 
+use crate::Crash;
+
 /// Requests that never ended are forgotten past this many.
 const UNDER_WAY: usize = 2000;
 
@@ -105,6 +107,9 @@ pub enum What {
     took: Duration,
     end: End,
   },
+  Crashed(Crash),
+  /// The page does not answer: `Life::Stuck`.
+  Stuck,
   /// The app's, or an agent's.
   Note(String),
 }

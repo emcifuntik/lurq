@@ -1,6 +1,6 @@
 //! cargo run -p lurq_browser --features mcp --example browser -- [address] [--keep] [--mcp] [--away]
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use lurq::{
   app::{
@@ -17,7 +17,7 @@ use lurq::{
   ui::{Button, ButtonVariant, Input, icons},
 };
 use lurq_browser::{
-  Browser, EngineOptions, JournalOptions, PageMenu, PageOptions, Profile, Request, WebPage, WebView,
+  Browser, EngineOptions, JournalOptions, Opens, PageOptions, Profile, Request, Rules, Unseen, WebPage, WebView,
   agent::{self, AgentOptions, Tool},
 };
 
@@ -25,6 +25,7 @@ use lurq_browser::{
 struct World {
   browser: Browser,
   profile: Profile,
+  rules: Rules,
   windows: WindowOpener,
   away: bool,
 }
@@ -33,34 +34,34 @@ struct World {
 struct Shown {
   world: World,
   page: WebPage,
-  menu: PageMenu,
 }
 
 impl World {
   fn shown(&self, page: impl FnOnce(&Browser, PageOptions) -> WebPage) -> Shown {
-    let menu = PageMenu::default();
     Shown {
-      page: page(&self.browser, self.options(&menu)),
-      menu,
+      page: page(&self.browser, self.options()),
       world: self.clone(),
     }
   }
 
-  /// A page's windows are windows of lurq, each with a page of the same options.
-  fn options(&self, menu: &PageMenu) -> PageOptions {
-    let (world, menu) = (self.clone(), menu.clone());
+  /// A page's windows are windows of lurq, each with a page of the same options. What a site may do is remembered.
+  fn options(&self) -> PageOptions {
+    let (world, rules) = (self.clone(), self.rules.requests(|_| Opens::Here));
     PageOptions {
       profile: self.profile.clone(),
       journal: JournalOptions::all(),
+      unseen: Unseen::Asleep {
+        after: Duration::from_secs(300),
+      },
       on_request: Arc::new(move |request| match request {
         Request::Window { size, reply, .. } => {
           let shown = world.shown(Browser::blank);
           reply.give((&shown.page).into());
           let (width, height) = size.unwrap_or((900, 640));
           world.open(shown, width, height + 52);
+          None
         }
-        Request::Menu { of, items, reply } => menu.show(of, items, reply),
-        other => other.by_default(),
+        other => rules(other),
       }),
       ..Default::default()
     }
@@ -110,7 +111,7 @@ impl Component for Window {
         Row::new()
           .width(Dimension::Pct(100.0))
           .flex(1.0)
-          .child(WebView::new(&shown.page).menu(&shown.menu)),
+          .child(WebView::new(&shown.page)),
       )
   }
 }
@@ -202,6 +203,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   let world = World {
     browser,
     profile,
+    rules: Rules::default(),
     windows: app.window_opener(),
     away: has("--away"),
   };
@@ -217,10 +219,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
       Scope::custom(agent::SCOPE),
       Scope::custom(agent::FULL),
     ]);
-    let options = AgentOptions {
-      tools: Tool::ALL.to_vec(),
-      ..Default::default()
-    };
+    let asked = shown.page.clone();
+    let mut options = AgentOptions::by(&world.rules, move |question| asked.ask(question));
+    options.tools = Tool::ALL.to_vec();
+    if has("--away") {
+      options.on_use = Arc::new(|wanted| wanted.reply.allow());
+    }
     for tool in agent::tools(&shown.page, &options) {
       config = config.tool(tool);
     }

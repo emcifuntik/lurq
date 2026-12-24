@@ -9,7 +9,7 @@ driven by a person and an agent at once. Windows alone (WebView2); elsewhere the
 ```text
   the app            asks, answers, decides
     │
-  lurq_browser       Browser · WebPage (signals) · WebView · agent tools
+  lurq_browser       Browser · WebPage (signals) · WebView and what is drawn over it · agent tools
     │
   lurq_browser_engine
     │   Page          a page: goes, is driven, tells
@@ -30,11 +30,13 @@ driven by a person and an agent at once. Windows alone (WebView2); elsewhere the
 3. **What happens is written down, not only told.** A `Journal` keeps the last entries by number. "What happened since"
    is one call, which no one has to have listened for; a listener may be added beside it. What was dropped for room is
    counted.
-4. **What a page wants is a `Request`.** The app answers from any thread, at once or later. Unanswered it is refused.
+4. **What a page wants is a `Request`.** The app answers from any thread, at once or later. Unanswered it is refused. What
+   the app leaves (`on_request` gives it back) `lurq_browser` draws over the page, where a view shows it: menus, lists,
+   pickers, dialogs, questions. The engine draws nothing, and does for the rest what is safe (`Request::by_default`).
 5. **`Rules` remember, and the app asks.** A right (the camera, a download, an agent's tool) of a site is allowed or not
-   for once, for this run, or always. They answer what is decided; what is not, they hand to the app as one question,
-   however many times the page asks meanwhile. The app keeps the lasting ones where it keeps its settings. The words of
-   the question are the app's: the crates say nothing to a person.
+   for once, for this run, or always. They answer what is decided; what is not, they give back as one question,
+   however many times the page asks meanwhile. The app keeps the lasting ones where it keeps its settings. The engine
+   says nothing to a person; the words over a page are of lurq's locale (`Locale::web`).
 6. **An agent has no way of its own.** Its tools are calls an app can make, each of a right the app gives.
 
 ### Answers and threads
@@ -42,12 +44,41 @@ driven by a person and an agent at once. Windows alone (WebView2); elsewhere the
 - The browser has one thread, and every COM object of WebView2 is used there. A call from any other thread is sent to it
   and gives a `Pending`: a future of no runtime's, which may be waited for (`wait`) or given what to do (`then`).
 - Waiting on the browser's own thread, in a handler, would never end: it is an error at once (`Error::OwnThread`).
-- An answer always comes: a page that ends answers what it owes with `Error::Gone`.
+- An answer always comes: a page that ends answers what it owes with `Error::Gone`, and one that crashes with
+  `Error::Crashed`. WebView2 says nothing of what a dead process was asked, so each call is kept in `win/asked.rs` until
+  it is answered.
+
+### A page's life
+
+- **`Plan` outlives the page.** It is what the page is made of and made again of (`win/plan.rs`): its options, where it
+  is, the hidden window, the visual its frames are captured from. `Hosted` is the page in one browser, and falls with it.
+- What is asked while a page is being made, or brought back, waits in its state (`Opening`). Of one that lies (`Down`) it
+  is refused at once.
+- A page that crashed is reloaded in its own view, with its history. Where the browser fell a new view is made, and the
+  history is lost, as a temporary profile's data is.
+- WebView2 says that a page hangs only where a person's input waits for it. So whatever takes a page away first has it
+  answer, and ends its script where it does not in half a second (`Hosted::free`).
+- Who shows a page says whether it is seen, with its size (`FrameSink::size`). A window minimized, hidden or on another
+  desktop is told by Windows (`win/shown.rs`).
 
 ### What is safe by default
 
 A temporary profile. No permission, no download. No scripts, cookies or storage for an agent. No journal, for it holds
 what a page says. No DevTools port. A cookie's value and a snapshot are never in a `Debug`.
+
+### What a page opens
+
+- **Lists and pickers are taken by a script in a world of its own** (`win/fields.js`), which the page's scripts do not see.
+  It lets the page have the event first, for a page may draw a list itself, and then keeps the browser from opening its
+  own. `showPicker()` alone is replaced in the page's world (`win/pickers.js`).
+- The script is heard through a binding made for each frame. One for all to come would need `Runtime.enable`, which keeps
+  what a page writes to its console and which a page can tell.
+- Where a field is, the DevTools protocol says and not the script: a frame of another site is a session of its own, and
+  where it stands is asked of the one around it.
+- The browser shows a `<datalist>` wherever a field has one, so a field has none while it is typed in.
+- What is drawn (`crates/lurq_browser/src/over/`) is beside the page in the tree. What closes unanswered is refused there
+  and then, not when its component is let go of, or the page's scripts would stand still meanwhile.
+- Nobody can answer for a page in no view, so there all is refused at once.
 
 ### The platform's border
 
@@ -61,8 +92,9 @@ only module that names WebView2; another system is a module beside it with the s
 | 1 | Pages, frames without a copy, input, profiles, options, requests to navigate, for a permission, a download | built |
 | 2 | `Pending`, `ProfileData` (cookies, storage, clearing, snapshot), `Journal`, `Rules`, the agent's tools of them | built |
 | 3 | All a page asks: a window that knows its opener, `alert` and its kin, files, a sign-in of HTTP, a bad certificate, another app | built |
-| 4 | The page's place on the screen: a `<select>`'s list, a date picker, an input method; touch, a pen, dragged files; the menu | built |
-| 5 | Its life: a page's process that crashed, the browser's that did, pages nobody sees asleep, limits | |
+| 4 | The page's place on the screen, an input method; touch, a pen, dragged files; the menu | built |
+| 5 | Its life: a page's process that crashed, the browser's that did, pages nobody sees asleep, limits | built |
+| 5½ | All a page opens drawn by lurq: lists, suggestions, pickers, dialogs, sign-ins, rights, a crash | built |
 | 6 | An agent on many pages, a person who takes over, waiting for the page to settle | |
 | 7 | Accessibility | |
 | 8 | Release: a workflow on Windows, a page of the docs, a page of the gallery, the crates published | |
@@ -74,9 +106,11 @@ macOS comes after: it has no engine of the system's that gives its frames.
 - `crates/lurq_browser_engine`: the browser with no lurq in it. What an app sees: `page.rs`, `data.rs`, `journal.rs`,
   `request.rs`, `rules.rs`, `pending.rs`, `site.rs`, `input.rs`. What does it on Windows: `win/mod.rs` (its thread),
   `win/hosted.rs` (a page there), `win/hand.rs` (the pointer, fingers, a pen, what is dragged), `win/seat.rs` (where the
-  page is on the screen), `win/capture.rs` (its frames), `win/wants.rs` (dialogs, files, sign-ins, the menu),
+  page is on the screen), `win/plan.rs` (what a page is made again of), `win/alive.rs` (it falls, comes back, hides,
+  sleeps), `win/asked.rs` (what is owed an answer), `win/capture.rs` (its frames),
+  `win/wants.rs` (dialogs, files, sign-ins, the menu), `win/fields.rs` (lists and pickers),
   `win/requests.rs` (the other requests), `win/profile.rs`, `win/data.rs`, `win/journal.rs`.
-- `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component and its `PageMenu`; `agent.rs` (feature `mcp`) has
+- `crates/lurq_browser`: `Browser`, `WebPage`, the `WebView` component, `over/` (what is drawn over it); `agent.rs` (feature `mcp`) has
   the tools for an agent. `examples/browser.rs` is a small browser.
 
 ## Commands
@@ -91,9 +125,9 @@ cargo clippy -p lurq_browser -p lurq_browser_engine --features lurq_browser/mcp 
 cargo run -p lurq_browser --features mcp --example browser -- https://example.com --mcp --away
 ```
 
-The tests need WebView2 and a graphics card, and open no window of their own; that of a `<select>` has the system's list
-on the screen for a moment. No workflow runs them. `--away` puts the
-example's window past every monitor and gives it no focus, so that the person's own mouse and keys do not reach it: use
+The tests need WebView2 and a graphics card, and no window of theirs is seen: those that need one have it past every
+monitor. The one of the system's own list is ignored, for it shows it. No workflow runs them. `--away` puts the example's
+window past every monitor and gives it no focus, so that the person's own mouse and keys do not reach it: use
 it in every run that is not theirs.
 
 ## Rules
@@ -111,15 +145,22 @@ it in every run that is not theirs.
   made and closed, or its process would live on with the data. Each test fails where the browser keeps its folder after it.
 - **A deferral is always completed** (`Later`): the page's scripts stand still until a window or a dialog is answered. What
   waits for it is let go of with the answer, with a page that was not made, and with the browser. **A page closed with its
-  menu unanswered ends the whole process**, so what a page still asks is refused a turn of the loop before it is closed
-  (`kept::let_go`).
+  menu unanswered ends the whole process**, and so does one closed while the refusal is still under way: a turn of the
+  loop was not enough on a busy machine, one time of ten. What a page still asks is refused, the page is asked something
+  that the browser answers in order, and it is closed after (`once_told`).
+- **What is unanswered is refused, never only let go of** (`kept::let_go`). WebView2 left to itself saves the file among
+  the person's downloads, or opens a dialog of its own.
+- **Nothing of WebView2's is let go of as the thread ends** (`turns::end`): a page held by a timer then took the whole
+  process with it.
+- **A browser is not started in a folder before the last one there is over** (`wait_for_the_last`): it would be the same
+  one, with the temporary profiles in it. Two programs of one folder share them still.
 - **Places are in physical pixels of the page**, as the frame is: `Input`, `MenuFor::at`, `Page::caret`. WebView2 and the
   DevTools protocol speak in pixels of the scale of 1, so each is converted where it is met. A test of a place is made at
   150%, where the two differ.
 - **A drag is told one event at a time.** The browser looks for what is under each apart, so a drop sent at once may come
   before what it drops has entered, and nothing is dropped.
 - **`WebView` takes a key only with the focus in it** (`KeyboardEvent::focus_within`): lurq tells every element of every
-  key. What the app shows over the page (`PageMenu`) is beside it in the tree and not in it, or its keys and presses would
+  key. What is shown over the page is beside it in the tree and not in it, or its keys and presses would
   go on to the page.
 - **What is not `Send` stays on the browser's thread** and is held from others by its number (`Kept`).
 - **A person's press is a press.** WebView2 takes no script's word for one (`userGesture` of the DevTools protocol): a
@@ -128,6 +169,10 @@ it in every run that is not theirs.
 - **The person's cursor is never moved.** `SendPointerInput` of WebView2 takes the system's cursor to where the finger is:
   the tests of touch pulled Ivan's mouse to (100, 100) while he worked (2026-12-24). Fingers and a pen go through the
   DevTools protocol, which does not, and the test of them fails where the cursor follows.
+- **A page that is told it has the focus is never hidden.** `Emulation.setFocusEmulationEnabled` keeps it drawing, so it
+  is taken off before `SetIsVisible(false)`.
+- **The browser is never given a folder it cannot write to.** It tells of that in a window of its own and not to the app,
+  so the folder is tried first (`is_writable`).
 - **No DevTools port by default.** Agents go through `WebPage::cdp`. A port opens the browser to every program on the
   machine, so only the app's own switches may ask for one.
 - **This is a library: it gives the means, and the app decides.** Nothing an app may want otherwise is fixed in the code:
@@ -147,8 +192,11 @@ it in every run that is not theirs.
 
 ## Known gaps
 
-- The hidden window that keeps the page's place is moved at the next input, so a list that is open while the app's window
-  is dragged stays behind until then. Where the focus leaves the page it is closed.
+- The browser still draws the tip of a `title` in a window of its own.
+- What is chosen in a list is told to the page by a script, so its `input` and `change` are not trusted events
+  (`isTrusted`). A color is given once its picker is closed, not as it is dragged.
+- A line between the options of a `<select>` (`<hr>`) is told to the app and not drawn. A `<select>` in a closed shadow
+  tree opens the browser's own list.
 - A pen that hovers is told as a mouse, and its tilt is not told at all.
 - An input method is tried through lurq's own events and not with one of the system's by hand.
 - What is dragged out of a page to another program goes nowhere: a drag stays in the page.
@@ -156,4 +204,6 @@ it in every run that is not theirs.
   protocol have no way to take them, or none is used yet.
 - That an address of another app is opened once allowed (`ShellExecuteW`) is held by no test, for it would open one.
 - The page is not in lurq's accessibility tree.
+- A page asleep gives its memory back only where Windows needs it. None is closed to be loaded anew when it is wanted.
+- A frame of another site that hangs is not told of: WebView2 speaks of the page's own process.
 - macOS is not begun: it has no WebView2.

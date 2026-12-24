@@ -3,7 +3,8 @@ use std::{
   cell::{Cell, RefCell},
   collections::HashMap,
   marker::PhantomData,
-  sync::Mutex,
+  rc::Rc,
+  sync::{Arc, Mutex},
 };
 
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral;
@@ -12,9 +13,16 @@ use windows::{
   core::Result,
 };
 
-use crate::{Reply, pending::ON_THE_BROWSERS_THREAD};
+use crate::{OnRequest, Reply, Request, pending::ON_THE_BROWSERS_THREAD};
 
-type OfPage = (u64, Box<dyn Any>);
+type Answered<T> = Box<dyn FnOnce(Option<T>)>;
+
+struct OfPage {
+  page: u64,
+  value: Box<dyn Any>,
+  /// What is to be done with it where its page is over.
+  refuse: fn(Box<dyn Any>),
+}
 
 thread_local! {
   static KEPT: RefCell<HashMap<u64, OfPage>> = RefCell::default();
@@ -30,9 +38,14 @@ pub(super) struct Kept<T: 'static> {
 
 impl<T: 'static> Kept<T> {
   pub(super) fn new(page: u64, value: T) -> Result<Self> {
+    Self::refused_by(page, value, drop)
+  }
+
+  fn refused_by(page: u64, value: T, refuse: fn(Box<dyn Any>)) -> Result<Self> {
     let queue = DispatcherQueue::GetForCurrentThread()?;
     let id = NEXT.replace(NEXT.get() + 1);
-    KEPT.with_borrow_mut(|kept| kept.insert(id, (page, Box::new(value))));
+    let value = Box::new(value);
+    KEPT.with_borrow_mut(|kept| kept.insert(id, OfPage { page, value, refuse }));
     Ok(Self {
       id: Some(id),
       queue,
@@ -42,8 +55,8 @@ impl<T: 'static> Kept<T> {
 
   /// `None` on any other thread.
   pub(super) fn take(mut self) -> Option<T> {
-    let (_, value) = KEPT.with_borrow_mut(|kept| kept.remove(&self.id.take()?))?;
-    value.downcast().ok().map(|value| *value)
+    let kept = KEPT.with_borrow_mut(|kept| kept.remove(&self.id.take()?))?;
+    kept.value.downcast().ok().map(|value| *value)
   }
 }
 
@@ -61,10 +74,22 @@ impl<T: 'static> Drop for Kept<T> {
   }
 }
 
-/// Refuses what the pages closed still ask: a page closed with its menu unanswered ends the whole process.
+/// Whether the page waits for the app.
+pub(super) fn waits(page: u64) -> bool {
+  KEPT.with_borrow(|kept| kept.values().any(|kept| kept.page == page))
+}
+
+/// Refuses what the pages closed still ask: a page closed with its menu unanswered ends the whole process. Let go of
+/// and not refused, WebView2 would do as it does by itself: save the file, open a dialog of its own.
 pub(super) fn let_go(closes: impl Fn(u64) -> bool) {
-  let left: Vec<_> = KEPT.with_borrow_mut(|kept| kept.extract_if(|_, (page, _)| closes(*page)).collect());
-  drop(left);
+  let left: Vec<_> = KEPT.with_borrow_mut(|kept| kept.extract_if(|_, kept| closes(kept.page)).collect());
+  left.into_iter().for_each(|(_, kept)| (kept.refuse)(kept.value));
+}
+
+fn refuse<T: 'static>(answered: Box<dyn Any>) {
+  if let Ok(answered) = answered.downcast::<Answered<T>>() {
+    answered(None);
+  }
 }
 
 /// WebView2 waits, and often the page's scripts with it, until this is dropped.
@@ -76,11 +101,21 @@ impl Drop for Later {
   }
 }
 
+/// Has the app answer, and answers what it leaves.
+pub(super) fn asker(on_request: &OnRequest) -> Rc<dyn Fn(Request)> {
+  let on = Arc::clone(on_request);
+  Rc::new(move |request| {
+    if let Some(left) = on(request) {
+      left.by_default();
+    }
+  })
+}
+
 /// A reply that may come from any thread, for `answered`, which stays on this one.
 pub(super) fn reply<T: Send + 'static>(page: u64, answered: impl FnOnce(Option<T>) + 'static) -> Result<Reply<T>> {
   let queue = DispatcherQueue::GetForCurrentThread()?;
-  let answered: Box<dyn FnOnce(Option<T>)> = Box::new(answered);
-  let kept = Kept::new(page, answered)?;
+  let answered: Answered<T> = Box::new(answered);
+  let kept = Kept::refused_by(page, answered, refuse::<T>)?;
   Ok(Reply::new(move |answer| {
     let answer = Mutex::new(Some((kept, answer)));
     let _ = queue.TryEnqueue(&DispatcherQueueHandler::new(move || {

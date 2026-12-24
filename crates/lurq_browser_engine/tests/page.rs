@@ -1,6 +1,8 @@
 //! Needs the machine's WebView2. No window is opened.
 #![cfg(windows)]
 
+mod common;
+
 use std::{
   collections::VecDeque,
   os::windows::io::AsRawHandle,
@@ -8,8 +10,9 @@ use std::{
   time::{Duration, Instant},
 };
 
+use common::{Folder, kill_browser, kill_gpu_process, kill_its_children};
 use lurq_browser_engine::{
-  Button, Engine, EngineOptions, Frame, FrameSink, Input, Key, Lease, Modifiers, Mouse, Page, PageEvent, PageOptions,
+  Button, Engine, Frame, FrameSink, Input, Key, Lease, Life, Modifiers, Mouse, Page, PageEvent, PageOptions,
 };
 use serde_json::json;
 use windows::{
@@ -55,6 +58,8 @@ struct Shown {
 }
 
 struct Sink(Arc<Shared>);
+
+const UNSEEN: (u32, u32) = (0, 0);
 
 impl Shared {
   fn new(size: (u32, u32)) -> Arc<Self> {
@@ -169,7 +174,7 @@ impl Shared {
 
 impl FrameSink for Sink {
   fn size(&self) -> Option<(u32, u32)> {
-    Some(*self.0.size.lock().unwrap())
+    Some(*self.0.size.lock().unwrap()).filter(|size| *size != UNSEEN)
   }
 
   fn scale(&self) -> f64 {
@@ -227,23 +232,7 @@ struct Open {
   page: Page,
   events: mpsc::Receiver<PageEvent>,
   _engine: Engine,
-  _folder: Folder,
-}
-
-struct Folder(std::path::PathBuf);
-
-impl Drop for Folder {
-  fn drop(&mut self) {
-    // The browser holds the folder a little after it is closed. One that never lets go of it has not ended.
-    let from = Instant::now();
-    while self.0.exists() && std::fs::remove_dir_all(&self.0).is_err() {
-      if from.elapsed() > Duration::from_secs(15) {
-        assert!(std::thread::panicking(), "the browser lives on in {:?}", self.0);
-        return;
-      }
-      std::thread::sleep(Duration::from_millis(100));
-    }
-  }
+  folder: Folder,
 }
 
 fn open(name: &str, address: &str) -> Open {
@@ -255,12 +244,8 @@ fn open_sized(name: &str, address: &str, size: (u32, u32)) -> Open {
 }
 
 fn open_with(name: &str, address: &str, size: (u32, u32), options: PageOptions) -> Open {
-  let folder = std::env::temp_dir().join(format!("lurq-browser-test-{name}-{}", std::process::id()));
-  let engine = Engine::start(EngineOptions {
-    folder: folder.clone(),
-    ..Default::default()
-  })
-  .unwrap();
+  let folder = Folder::new(name);
+  let engine = common::start(&folder);
   let shared = Shared::new(size);
   let (told, events) = mpsc::channel();
   let page = engine.open(address, options, Arc::new(Sink(Arc::clone(&shared))), move |event| {
@@ -271,7 +256,7 @@ fn open_with(name: &str, address: &str, size: (u32, u32), options: PageOptions) 
     page,
     events,
     _engine: engine,
-    _folder: Folder(folder),
+    folder,
   };
   open.until(|event| *event == PageEvent::Loading(false));
   open
@@ -291,7 +276,7 @@ impl Open {
     loop {
       match self.events.recv_timeout(Duration::from_secs(15)) {
         Ok(event) if wanted(&event) => return event,
-        Ok(PageEvent::Failed(why)) => panic!("{why}"),
+        Ok(PageEvent::Life(Life::Failed(why))) => panic!("{why}"),
         Ok(event) => heard.push(event),
         Err(_) => panic!("not told; heard {heard:?}"),
       }
@@ -407,6 +392,64 @@ fn a_page_follows_the_size_of_its_box() {
     open.eval("[innerWidth, innerHeight, devicePixelRatio].join()"),
     "900,700,1"
   );
+}
+
+#[test]
+fn a_page_seen_again_is_drawn_as_it_is_now() {
+  let open = open("seen", PAGE);
+  open.shared.wait_for((600, 470), RED, Duration::from_secs(5));
+  let see = |size| {
+    *open.shared.size.lock().unwrap() = size;
+    open.page.look();
+  };
+  see(UNSEEN);
+  std::thread::sleep(Duration::from_millis(500));
+  let before = open.page.frame_stats();
+  open.eval("document.body.style.background = 'rgb(0,200,0)'");
+  std::thread::sleep(Duration::from_millis(300));
+  assert_eq!(open.page.frame_stats(), before);
+  see((640, 480));
+  let took = open.shared.wait_for((600, 470), GREEN, Duration::from_secs(3));
+  println!("a page seen again is drawn in {took:?}");
+}
+
+#[test]
+fn a_page_that_fell_is_drawn_again() {
+  let open = open("fell", PAGE);
+  let green = || {
+    open.eval("document.body.style.background = 'rgb(0,200,0)'");
+    open.shared.wait_for((600, 470), GREEN, Duration::from_secs(5));
+  };
+  green();
+  let _ = open.page.cdp("Page.crash", json!({})).wait();
+  let took = open.shared.wait_for((600, 470), RED, Duration::from_secs(5));
+  println!("a page that crashed is drawn again in {took:?}");
+  green();
+  kill_browser(&open.folder);
+  let took = open.shared.wait_for((600, 470), RED, Duration::from_secs(8));
+  println!("a page whose browser was killed is drawn again in {took:?}");
+}
+
+#[test]
+fn a_page_outlives_the_process_that_draws_it() {
+  let open = open("gpu", PAGE);
+  open.shared.wait_for((600, 470), RED, Duration::from_secs(5));
+  for kill in [kill_gpu_process, kill_its_children] {
+    kill(&open.folder);
+    for (name, color) in [("rgb(0,200,0)", GREEN), ("rgb(200,0,0)", RED)] {
+      // What is asked as it falls is answered so, and right after there may be no body yet.
+      let script = format!("document.body.style.background = '{name}'");
+      assert!(common::within(30_000, || open.page.eval(&script).wait().is_ok()));
+      let took = open.shared.wait_for((600, 470), color, Duration::from_secs(15));
+      println!("drawn again in {took:?}");
+    }
+    std::thread::sleep(Duration::from_millis(700));
+    let still = open
+      .shared
+      .newest()
+      .map(|frame| open.shared.colors(&frame, &[(600, 470)])[0]);
+    assert_eq!(still, Some(RED));
+  }
 }
 
 #[test]

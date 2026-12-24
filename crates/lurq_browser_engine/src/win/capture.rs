@@ -39,6 +39,9 @@ const WRITTEN: Duration = Duration::from_millis(50);
 const SETTLES: Duration = Duration::from_millis(300);
 const LOOK: Duration = Duration::from_millis(2);
 
+/// The page's size in physical pixels, and its scale.
+pub(super) type Laid = ((u32, u32), f64);
+
 #[derive(Default)]
 struct Told {
   frame: bool,
@@ -291,18 +294,18 @@ pub fn run(
   sink: Arc<dyn FrameSink>,
   bell: Arc<Bell>,
   interval: Duration,
-  resize: impl Fn((u32, u32), f64) + Send,
+  seen: impl Fn(Option<Laid>) + Send,
 ) {
   let mut card: Option<Card> = None;
   let mut pool: Option<Pool> = None;
-  let mut laid: Option<((u32, u32), f64)> = None;
+  let mut laid: Option<Laid> = None;
   let mut looked = Instant::now();
   let (mut captured, mut shown) = (0, 0);
   loop {
     let (stop, look) = {
       let mut told = bell.told.lock().unwrap();
       // No event tells of a new size or a card.
-      let awaits = pool.is_none() || looked.elapsed() < SETTLES;
+      let awaits = (laid.is_some() && pool.is_none()) || looked.elapsed() < SETTLES;
       while !(told.frame || told.look || told.stop) {
         if awaits {
           told = bell.rung.wait_timeout(told, LOOK).unwrap().0;
@@ -319,12 +322,19 @@ pub fn run(
     if look {
       looked = Instant::now();
     }
-    let Some(size) = sink.size() else { continue };
+    let Some(size) = sink.size() else {
+      // Taken from one window to another it is in none for a moment.
+      if laid.is_some() && looked.elapsed() >= SETTLES {
+        (laid, pool) = (None, None);
+        seen(None);
+      }
+      continue;
+    };
     let wanted = (size, sink.scale());
     if laid != Some(wanted) {
       laid = Some(wanted);
       looked = Instant::now();
-      resize(wanted.0, wanted.1);
+      seen(laid);
     }
     let Some(adapter) = sink.adapter() else { continue };
     if card.as_ref().is_none_or(|card| card.adapter != adapter) {

@@ -257,8 +257,8 @@ impl Rules {
     }
   }
 
-  /// Answers by the rules, or by `ask`, which is called once however often the same is wanted meanwhile.
-  pub fn settle(&self, address: &str, right: Right, reply: Reply<()>, ask: &dyn Fn(Question)) {
+  /// Answers by the rules. What they do not know is one question, however often the same is wanted meanwhile.
+  pub fn settle(&self, address: &str, right: Right, reply: Reply<()>) -> Option<Question> {
     match self.decide(address, &right) {
       Some(true) => reply.allow(),
       Some(false) => reply.refuse(),
@@ -269,16 +269,19 @@ impl Rules {
           waiting.push(reply);
           waiting.len() == 1
         };
-        if first {
-          ask(Question {
-            address: address.to_owned(),
-            right,
-            rules: self.clone(),
-            answered: false,
-          });
-        }
+        return first.then(|| Question {
+          address: address.to_owned(),
+          right,
+          rules: self.clone(),
+          answered: false,
+        });
       }
     }
+    None
+  }
+
+  fn question(&self, address: &str, right: Right, reply: Reply<()>) -> Option<Request> {
+    self.settle(address, right, reply).map(Request::Question)
   }
 
   fn key(address: &str, right: &Right) -> (String, Right) {
@@ -294,26 +297,22 @@ impl Rules {
   }
 
   /// A page's requests, answered by the rules. An allowed window opens where `opens` says, and an allowed download goes
-  /// where the browser suggests. What no rule can answer (a dialog, files, a sign-in, a bad certificate) is answered as
-  /// `Request::by_default` does: an app that has more to say takes those itself, and gives the rest here.
-  pub fn requests(
-    &self,
-    opens: impl Fn(&str) -> Opens + Send + Sync + 'static,
-    ask: impl Fn(Question) + Send + Sync + 'static,
-  ) -> OnRequest {
+  /// where the browser suggests. What they do not know is given back as one `Request::Question`, and what no rule can
+  /// answer (a dialog, files, a sign-in, a bad certificate) as it came.
+  pub fn requests(&self, opens: impl Fn(&str) -> Opens + Send + Sync + 'static) -> OnRequest {
     let (rules, opens) = (self.clone(), Arc::new(opens));
     Arc::new(move |request| match request {
-      Request::Navigate { address, reply } => rules.settle(&address, Right::Navigate, reply, &ask),
+      Request::Navigate { address, reply } => rules.question(&address, Right::Navigate, reply),
       Request::Window { address, reply, .. } => {
         let (opens, there) = (Arc::clone(&opens), address.clone());
         let reply = Reply::new(move |allowed: Option<()>| match allowed {
           Some(()) => reply.give(opens(&there)),
           None => reply.refuse(),
         });
-        rules.settle(&address, Right::Window, reply, &ask);
+        rules.question(&address, Right::Window, reply)
       }
-      Request::Permission { site, what, reply } => rules.settle(&site, Right::Permission(what), reply, &ask),
-      Request::OutsideApp { site, reply, .. } => rules.settle(&site, Right::OutsideApp, reply, &ask),
+      Request::Permission { site, what, reply } => rules.question(&site, Right::Permission(what), reply),
+      Request::OutsideApp { site, reply, .. } => rules.question(&site, Right::OutsideApp, reply),
       Request::Download {
         address,
         suggested,
@@ -324,9 +323,9 @@ impl Rules {
           Some(()) => reply.give(suggested),
           None => reply.refuse(),
         });
-        rules.settle(&address, Right::Download, reply, &ask);
+        rules.question(&address, Right::Download, reply)
       }
-      other => other.by_default(),
+      other => Some(other),
     })
   }
 
@@ -411,7 +410,9 @@ mod tests {
     let said = Arc::new(Mutex::new(None));
     let into = Arc::clone(&said);
     let reply = Reply::new(move |given: Option<()>| *into.lock().unwrap() = Some(given.is_some()));
-    rules.settle(address, CAMERA, reply, ask);
+    if let Some(question) = rules.settle(address, CAMERA, reply) {
+      ask(question);
+    }
     said
   }
 

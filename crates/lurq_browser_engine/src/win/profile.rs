@@ -10,8 +10,12 @@ use windows::{
   core::{Error, HSTRING, Interface, Result},
 };
 
-use super::HOST;
-use crate::Profile;
+use super::{
+  HOST, asked,
+  fall::{self, Fall},
+  turns,
+};
+use crate::{Crash, Part, Profile};
 
 fn options(environment: &ICoreWebView2Environment10, profile: &Profile) -> Result<ICoreWebView2ControllerOptions> {
   // One name is one profile, whichever kind it was first.
@@ -84,6 +88,21 @@ fn ask(
   unsafe { environment.CreateCoreWebView2CompositionControllerWithOptions(window, &options, &made) }
 }
 
+/// Has a view that is no page's answer what it owes where its browser falls.
+pub(super) fn answers(view: &ICoreWebView2, fallen: impl Fn() + 'static) -> Result<()> {
+  let whose = asked::of(view);
+  fall::hear(view, move |fall| {
+    if let Fall::Ended(Crash {
+      of: Part::Browser | Part::Page,
+      ..
+    }) = fall
+    {
+      asked::crashed(whose);
+      fallen();
+    }
+  })
+}
+
 /// With a profile's last page WebView2 forgets what is not on the disk: a temporary profile, the cookies of the
 /// session. So an empty page is kept open for it.
 pub(super) fn anchor(profile: &Profile, then: impl FnOnce() + 'static) {
@@ -98,6 +117,15 @@ pub(super) fn anchor(profile: &Profile, then: impl FnOnce() + 'static) {
   let of = profile.clone();
   controller(profile, move |made| {
     if let Some(controller) = made.ok().and_then(|made| made.cast::<ICoreWebView2Controller>().ok()) {
+      let falls = of.clone();
+      let _ = unsafe { controller.CoreWebView2() }.and_then(|view| {
+        answers(&view, move || {
+          let fallen = HOST.with_borrow_mut(|host| host.as_mut()?.anchors.remove(&falls));
+          if let Some(fallen) = fallen {
+            close_later(fallen, ());
+          }
+        })
+      });
       let spare = HOST.with_borrow_mut(|host| match host {
         Some(host) => host.anchors.insert(of, controller),
         None => Some(controller),
@@ -135,10 +163,15 @@ pub(super) fn end() {
   quit_when_none_is_made();
 }
 
+pub(super) fn makes_none() -> bool {
+  MAKING.get() == 0
+}
+
 fn quit_when_none_is_made() {
-  if MAKING.get() == 0 {
+  if makes_none() {
     // After what is in the queue: a page to be closed.
     let quit = DispatcherQueueHandler::new(|| {
+      turns::end();
       unsafe { PostQuitMessage(0) };
       Ok(())
     });

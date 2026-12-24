@@ -1,5 +1,5 @@
 use std::{
-  cell::{Cell, RefCell},
+  cell::RefCell,
   rc::Rc,
   time::{Duration, SystemTime},
 };
@@ -16,8 +16,9 @@ use windows::{
 
 use super::{
   HOST,
+  asked::Asked,
   hosted::{cdp, evaluate, text},
-  profile::{anchor, close_later, controller},
+  profile::{anchor, answers, close_later, controller},
 };
 use crate::{
   Area, Cookie, Data, Error, Items, Profile, SameSite, Site,
@@ -50,6 +51,7 @@ fn made(profile: &Profile, work: impl FnOnce(std::result::Result<Held, Error>) +
       let held = made.map_err(Error::NoBrowser).and_then(|composition| {
         let controller: ICoreWebView2Controller = composition.cast().map_err(refused)?;
         let view = unsafe { controller.CoreWebView2() }.map_err(refused)?;
+        answers(&view, || {}).map_err(refused)?;
         Ok(Held {
           view,
           made: Some(controller),
@@ -76,43 +78,20 @@ fn held(profile: &Profile, work: impl FnOnce(std::result::Result<Held, Error>) +
   });
 }
 
-/// Keeps the promise once, by whichever of two ways comes first.
-struct Once<T>(Rc<Cell<Option<Promise<T>>>>);
-
-impl<T> Clone for Once<T> {
-  fn clone(&self) -> Self {
-    Self(Rc::clone(&self.0))
-  }
-}
-
-impl<T> Once<T> {
-  fn new(promise: Promise<T>) -> Self {
-    Self(Rc::new(Cell::new(Some(promise))))
-  }
-
-  fn keep(&self, answer: std::result::Result<T, Error>) {
-    if let Some(promise) = self.0.take() {
-      promise.keep(answer);
-    }
-  }
-}
-
 /// Does `ask` with a view of the profile, and answers for it where it fails.
 fn with<T: 'static>(
   profile: &Profile,
   answer: Promise<T>,
-  ask: impl FnOnce(Rc<Held>, Once<T>) -> Result<()> + 'static,
+  ask: impl FnOnce(Rc<Held>, Rc<Asked<T>>) -> Result<()> + 'static,
 ) {
-  held(profile, move |held| {
-    let answer = Once::new(answer);
-    match held {
-      Ok(held) => {
-        if let Err(error) = ask(Rc::new(held), answer.clone()) {
-          answer.keep(Err(refused(error)));
-        }
+  held(profile, move |held| match held {
+    Ok(held) => {
+      let asked = Asked::new(&held.view, move |said| answer.keep(said));
+      if let Err(error) = ask(Rc::new(held), Rc::clone(&asked)) {
+        asked.answer(Err(refused(error)));
       }
-      Err(error) => answer.keep(Err(error)),
     }
+    Err(error) => answer.keep(Err(error)),
   });
 }
 
@@ -180,7 +159,7 @@ fn list(
 pub(crate) fn cookies(profile: &Profile, address: &str, answer: Promise<Vec<Cookie>>) {
   let address = address.to_owned();
   with(profile, answer, move |held, answer| {
-    list(&held, &address, move |cookies| answer.keep(cookies))
+    list(&held, &address, move |cookies| answer.answer(cookies))
   });
 }
 
@@ -210,7 +189,7 @@ pub(crate) fn set_cookie(profile: &Profile, cookie: Cookie, answer: Promise<()>)
           && other.value == cookie.value
           && other.domain.trim_start_matches('.') == cookie.domain.trim_start_matches('.')
       };
-      answer.keep(cookies.and_then(|cookies| match past || cookies.iter().any(same) {
+      answer.answer(cookies.and_then(|cookies| match past || cookies.iter().any(same) {
         true => Ok(()),
         false => Err(Error::Refused(format!("the browser did not take {cookie:?}"))),
       }));
@@ -223,7 +202,7 @@ pub(crate) fn remove_cookie(profile: &Profile, name: &str, domain: &str, path: &
   with(profile, answer, move |held, answer| {
     unsafe { manager(&held)?.DeleteCookiesWithDomainAndPath(&name, &domain, &path)? };
     // Answered after the removal, for the browser does one at a time.
-    list(&held, "", move |cookies| answer.keep(cookies.map(|_| ())))
+    list(&held, "", move |cookies| answer.answer(cookies.map(|_| ())))
   });
 }
 
@@ -243,7 +222,7 @@ pub(crate) fn clear(profile: &Profile, what: &[Data], within: Option<Duration>, 
   with(profile, answer, move |held, answer| unsafe {
     let profile: ICoreWebView2Profile2 = held.view.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
     let handler = ClearBrowsingDataCompletedHandler::create(Box::new(move |result| {
-      answer.keep(result.map_err(refused));
+      answer.answer(result.map_err(refused));
       drop(held);
       Ok(())
     }));
@@ -273,11 +252,11 @@ pub(crate) fn write(changes: &[(String, Option<String>)]) -> String {
 pub(crate) fn in_site(profile: &Profile, site: &Site, script: &str, answer: Promise<Value>) {
   let (site, script) = (HSTRING::from(site.as_str()), script.to_owned());
   made(profile, move |held| {
-    let answer = Once::new(answer);
     let held = match held {
       Ok(held) => held,
       Err(error) => return answer.keep(Err(error)),
     };
+    let answer = Asked::new(&held.view, move |said| answer.keep(said));
     let ask = || unsafe {
       let environment = HOST
         .with_borrow(|host| host.as_ref()?.environment.clone())
@@ -313,7 +292,7 @@ pub(crate) fn in_site(profile: &Profile, site: &Site, script: &str, answer: Prom
           if let (Some(view), Some(held)) = (view, held.take()) {
             let told = told.clone();
             evaluate(&view, &script, move |value| {
-              told.keep(value);
+              told.answer(value);
               drop(held);
             });
           }
@@ -324,7 +303,7 @@ pub(crate) fn in_site(profile: &Profile, site: &Site, script: &str, answer: Prom
       view.Navigate(&site)
     };
     if let Err(error) = ask() {
-      answer.keep(Err(refused(error)));
+      answer.answer(Err(refused(error)));
     }
   });
 }
@@ -365,7 +344,7 @@ pub(crate) fn change_page_storage(
     Err(error) => return answer.keep(Err(error)),
   };
   cdp(view, "DOMStorage.enable", &json!({}), |_| {});
-  let answer = Once::new(answer);
+  let answer = Asked::new(view, move |said| answer.keep(said));
   for (key, value) in changes {
     let failed = answer.clone();
     let (method, params) = match value {
@@ -380,7 +359,7 @@ pub(crate) fn change_page_storage(
     };
     cdp(view, method, &params, move |said| {
       if let Err(error) = said {
-        failed.keep(Err(error));
+        failed.answer(Err(error));
       }
     });
   }
@@ -390,7 +369,7 @@ pub(crate) fn change_page_storage(
     "DOMStorage.getDOMStorageItems",
     &json!({ "storageId": storage }),
     move |said| {
-      answer.keep(said.map(|_| ()));
+      answer.answer(said.map(|_| ()));
     },
   );
 }

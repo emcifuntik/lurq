@@ -2,50 +2,44 @@ use std::{
   cell::{Cell, RefCell},
   collections::{BTreeMap, VecDeque},
   rc::Rc,
-  sync::{Arc, Mutex},
+  sync::Arc,
   time::Duration,
 };
 
 use serde_json::{Value, json};
 use webview2_com::{
-  AddScriptToExecuteOnDocumentCreatedCompletedHandler, ContainsFullScreenElementChangedEventHandler,
-  CursorChangedEventHandler, DocumentTitleChangedEventHandler, HistoryChangedEventHandler,
-  Microsoft::Web::WebView2::Win32::*, NavigationCompletedEventHandler, ProcessFailedEventHandler,
-  SourceChangedEventHandler, WindowCloseRequestedEventHandler,
+  ContainsFullScreenElementChangedEventHandler, CursorChangedEventHandler, DocumentTitleChangedEventHandler,
+  HistoryChangedEventHandler, Microsoft::Web::WebView2::Win32::*, SourceChangedEventHandler,
+  WindowCloseRequestedEventHandler,
 };
 use windows::{
-  Graphics::Capture::GraphicsCaptureItem,
-  System::{DispatcherQueue, DispatcherQueueHandler},
-  UI::Composition::{ContainerVisual, Visual},
   Win32::{Foundation::RECT, System::Com::CoTaskMemFree},
   core::{HSTRING, Interface, PWSTR, Result},
 };
 use windows_numerics::Vector2;
 
 use super::{
-  AtLast, HOST, Host,
-  capture::{self, Bell},
-  journal, kept,
-  page::State,
-  profile::{anchor, close_later, controller},
-  requests,
-  seat::Seat,
-  sessions, wants,
+  HOST, Host,
+  alive::Alive,
+  capture::Laid,
+  kept,
+  plan::Plan,
+  profile::{anchor, close_later},
+  sessions, turns,
 };
-use crate::{CdpResult, Error, FrameSink, Journal, PageEvent, PageOptions, Profile, What, input::Input};
+use crate::{CdpResult, Error, PageEvent, Profile, What, input::Input};
 
 pub(super) type OnEvent = Arc<dyn Fn(PageEvent) + Send + Sync>;
 
+const TAKES_IN: Duration = Duration::from_secs(1);
+
 pub(super) struct Hosted {
+  pub(super) plan: Rc<Plan>,
   pub(super) controller: ICoreWebView2Controller,
   pub(super) composition: ICoreWebView2CompositionController,
   pub(super) view: ICoreWebView2,
-  root: ContainerVisual,
-  pub(super) profile: Profile,
   closing: Cell<bool>,
   pub(super) id: u64,
-  sink: Arc<dyn FrameSink>,
-  seat: Seat,
   pub(super) scale: Cell<f64>,
   /// What a drag begun in the page carries, and whether the page was told it came in.
   pub(super) dragging: Cell<Option<Value>>,
@@ -57,179 +51,41 @@ pub(super) struct Hosted {
   pub(super) fingers: RefCell<BTreeMap<u32, Value>>,
   /// What is dragged over the page from outside.
   pub(super) brought: RefCell<Value>,
-}
-
-pub(super) struct Making {
-  pub(super) id: u64,
-  /// `None` for a page that another is to be let go in.
-  pub(super) address: Option<String>,
-  pub(super) options: PageOptions,
-  pub(super) sink: Arc<dyn FrameSink>,
-  pub(super) bell: Arc<Bell>,
-  pub(super) on_event: OnEvent,
-  pub(super) state: Arc<Mutex<State>>,
-  pub(super) queue: DispatcherQueue,
-  pub(super) journal: Journal,
-}
-
-impl Making {
-  pub(super) fn make(self) {
-    let (on_event, state) = (Arc::clone(&self.on_event), Arc::clone(&self.state));
-    let profile = self.options.profile.clone();
-    controller(&profile, move |made| {
-      let hosted = made.and_then(|composition| self.host(composition).map_err(|error| error.message()));
-      if let Err(why) = hosted {
-        *state.lock().unwrap() = State::Gone(Some(why.clone()));
-        on_event(PageEvent::Failed(why));
-      }
-    });
-  }
-
-  fn host(self, composition: ICoreWebView2CompositionController) -> Result<()> {
-    let controller: ICoreWebView2Controller = composition.cast()?;
-    let compositor = HOST
-      .with_borrow(|host| host.as_ref().map(|host| host.compositor.clone()))
-      .ok_or_else(windows::core::Error::empty)?;
-    let root = compositor.CreateContainerVisual()?;
-    let shown = compositor.CreateContainerVisual()?;
-    shown.SetRelativeSizeAdjustment(Vector2 { X: 1.0, Y: 1.0 })?;
-    root.Children()?.InsertAtTop(&shown)?;
-    let seat = Seat::new()?;
-    let view = unsafe {
-      controller.SetParentWindow(seat.window)?;
-      let third: ICoreWebView2Controller3 = controller.cast()?;
-      third.SetShouldDetectMonitorScaleChanges(false)?;
-      third.SetBoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS)?;
-      composition.SetRootVisualTarget(&shown)?;
-      controller.SetIsVisible(true)?;
-      let view = controller.CoreWebView2()?;
-      let settings = view.Settings()?;
-      settings.SetIsStatusBarEnabled(false)?;
-      settings.SetIsScriptEnabled(self.options.runs_scripts)?;
-      if let Some(agent) = &self.options.user_agent {
-        settings
-          .cast::<ICoreWebView2Settings2>()?
-          .SetUserAgent(&HSTRING::from(agent))?;
-      }
-      view.cast::<ICoreWebView2_8>()?.SetIsMuted(self.options.muted)?;
-      controller.SetZoomFactor(self.options.zoom)?;
-      let [red, green, blue] = self.options.background;
-      controller
-        .cast::<ICoreWebView2Controller2>()?
-        .SetDefaultBackgroundColor(COREWEBVIEW2_COLOR {
-          A: 255,
-          R: red,
-          G: green,
-          B: blue,
-        })?;
-      view
-    };
-    let hosted = Rc::new(Hosted {
-      controller,
-      composition,
-      view,
-      root,
-      profile: self.options.profile.clone(),
-      closing: Cell::new(false),
-      id: self.id,
-      sink: Arc::clone(&self.sink),
-      seat,
-      scale: Cell::new(1.0),
-      dragging: Cell::new(None),
-      drags: Cell::new(false),
-      untold: RefCell::default(),
-      telling: Cell::new(false),
-      fingers: RefCell::default(),
-      brought: RefCell::default(),
-    });
-    hosted.takes_drags()?;
-    hosted.lay((1280, 720), 1.0)?;
-    hosted.tell(&self.on_event, &self.journal)?;
-    requests::ask(
-      hosted.id,
-      &hosted.view,
-      &hosted.profile,
-      &self.options.on_request,
-      &self.on_event,
-    )?;
-    let wants = wants::ask(hosted.id, &hosted.view, &self.options.on_request)?;
-    // The hidden window never has the focus, so the page is told that it does.
-    hosted.cdp(
-      "Emulation.setFocusEmulationEnabled",
-      &json!({ "enabled": true }),
-      |_| {},
-    );
-    let item = GraphicsCaptureItem::CreateFromVisual(&hosted.root.cast::<Visual>()?)?;
-    let (id, queue) = (self.id, self.queue.clone());
-    let resize = move |size, scale| {
-      let _ = queue.TryEnqueue(&DispatcherQueueHandler::new(move || {
-        Host::page(id).map_or(Ok(()), |page| page.lay(size, scale))
-      }));
-    };
-    let (sink, bell) = (Arc::clone(&self.sink), Arc::clone(&self.bell));
-    let interval = self.options.frame_rate.map_or(Duration::from_millis(1), |rate| {
-      Duration::from_secs_f64(1.0 / rate.max(0.1))
-    });
-    let _ = std::thread::Builder::new()
-      .name("browser frames".into())
-      .spawn(move || capture::run(item, sink, bell, interval, resize));
-    HOST.with_borrow_mut(|host| {
-      if let Some(host) = host {
-        host.pages.insert(id, Rc::clone(&hosted));
-      }
-    });
-    let (scripts, journal, view) = (
-      self.options.start_scripts.clone(),
-      self.journal.clone(),
-      hosted.view.clone(),
-    );
-    // A document begun before these are taken would have no start scripts, and its first words would not be kept.
-    let ready = Rc::downgrade(&hosted);
-    let ready = AtLast::new(move || {
-      if let Some(hosted) = ready.upgrade() {
-        self.open(&hosted);
-      }
-    });
-    for script in scripts {
-      let ready = Rc::clone(&ready);
-      let taken = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, _| {
-        drop(ready);
-        Ok(())
-      }));
-      unsafe { view.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(script), &taken)? };
-    }
-    let calls = journal::keep(&view, &journal)?.into_iter().chain(wants).collect();
-    sessions::speak(&view, calls, &ready)
-  }
-
-  fn open(self, hosted: &Hosted) {
-    let asked = std::mem::replace(&mut *self.state.lock().unwrap(), State::Open);
-    match asked {
-      State::Opening(asked) => {
-        if let Some(address) = &self.address {
-          hosted.go(address);
-        }
-        asked.into_iter().for_each(|work| work(hosted));
-        (self.on_event)(PageEvent::Ready);
-      }
-      // It was let go of while it was made.
-      State::Open | State::Gone(_) => {
-        *self.state.lock().unwrap() = State::Gone(None);
-        close(self.id);
-      }
-    }
-  }
+  pub(super) alive: Alive,
 }
 
 pub(super) fn close(id: u64) {
-  let Some(page) = Host::page(id) else { return };
-  page.closing.set(true);
+  HOST.with_borrow_mut(|host| host.as_mut()?.plans.remove(&id));
+  let Some(page) = Host::page(id).filter(|page| !page.closing.replace(true)) else {
+    return;
+  };
   kept::let_go(|of| of == id);
-  // Until then it is among the pages, so that it is closed too where the browser ends first.
-  anchor(&page.profile.clone(), move || {
-    let page = HOST.with_borrow_mut(|host| host.as_mut()?.pages.remove(&id));
-    if let Some(page) = page {
-      close_later(page.controller.clone(), page);
+  // Until it is closed the page is among the others, so that it is closed too where the browser ends first.
+  once_told(&page.view.clone(), move || {
+    anchor(page.profile(), move || {
+      let page = HOST.with_borrow_mut(|host| host.as_mut()?.pages.remove(&id));
+      if let Some(page) = page {
+        close_later(page.controller.clone(), page);
+      }
+    });
+  });
+}
+
+/// Does it once the browser has taken in all that it was told of the page: it answers in order. A page closed while the
+/// refusal of its menu is still under way ends the whole process.
+pub(super) fn once_told(view: &ICoreWebView2, does: impl FnOnce() + 'static) {
+  let does = Rc::new(Cell::new(Some(does)));
+  let answered = Rc::clone(&does);
+  // Not in the handler, in which nothing may be closed.
+  cdp(view, "Page.getNavigationHistory", &json!({}), move |_| {
+    if let Some(does) = answered.take() {
+      turns::next(does);
+    }
+  });
+  // One that fell answers nothing.
+  turns::after(TAKES_IN, move || {
+    if let Some(does) = does.take() {
+      does();
     }
   });
 }
@@ -265,16 +121,50 @@ pub(super) fn evaluate(view: &ICoreWebView2, script: &str, answered: impl FnOnce
 }
 
 impl Hosted {
-  pub(super) fn is_of(&self, profile: &Profile) -> bool {
-    self.profile == *profile && !self.closing.get()
+  pub(super) fn new(
+    plan: Rc<Plan>,
+    controller: ICoreWebView2Controller,
+    composition: ICoreWebView2CompositionController,
+    view: ICoreWebView2,
+  ) -> Rc<Self> {
+    Rc::new(Self {
+      id: plan.of.id,
+      plan,
+      controller,
+      composition,
+      view,
+      closing: Cell::new(false),
+      scale: Cell::new(1.0),
+      dragging: Cell::new(None),
+      drags: Cell::new(false),
+      untold: RefCell::default(),
+      telling: Cell::new(false),
+      fingers: RefCell::default(),
+      brought: RefCell::default(),
+      alive: Alive::default(),
+    })
   }
 
-  pub(super) fn lay(&self, (width, height): (u32, u32), scale: f64) -> Result<()> {
+  pub(super) fn profile(&self) -> &Profile {
+    &self.plan.of.options.profile
+  }
+
+  pub(super) fn is_closing(&self) -> bool {
+    self.closing.get()
+  }
+
+  pub(super) fn is_of(&self, profile: &Profile) -> bool {
+    self.profile() == profile && !self.closing.get()
+  }
+
+  pub(super) fn lay(&self, ((width, height), scale): Laid) -> Result<()> {
     self.scale.set(scale);
-    self.root.SetSize(Vector2 {
-      X: width as f32,
-      Y: height as f32,
-    })?;
+    if let Some(root) = self.plan.root() {
+      root.SetSize(Vector2 {
+        X: width as f32,
+        Y: height as f32,
+      })?;
+    }
     unsafe {
       self
         .controller
@@ -293,13 +183,21 @@ impl Hosted {
     let _ = unsafe { self.view.Navigate(&HSTRING::from(address)) };
   }
 
-  fn tell(&self, on_event: &OnEvent, journal: &Journal) -> Result<()> {
+  pub(super) fn tell(&self) -> Result<()> {
+    let on_event = &self.plan.of.on_event;
     let mut token = 0;
     unsafe {
-      let (say, journal) = (Arc::clone(on_event), journal.clone());
+      let (say, journal, plan) = (
+        Arc::clone(on_event),
+        self.plan.of.journal.clone(),
+        Rc::clone(&self.plan),
+      );
       self.view.add_SourceChanged(
         &SourceChangedEventHandler::create(Box::new(move |view, _| {
           if let Some(address) = view.and_then(|view| text(|out| view.Source(out))) {
+            if !address.is_empty() {
+              *plan.at.borrow_mut() = Some(address.clone());
+            }
             if journal.options().is_on() {
               journal.write(What::Went(address.clone()));
             }
@@ -315,14 +213,6 @@ impl Hosted {
           if let Some(title) = view.and_then(|view| text(|out| view.DocumentTitle(out))) {
             say(PageEvent::Title(title));
           }
-          Ok(())
-        })),
-        &mut token,
-      )?;
-      let say = Arc::clone(on_event);
-      self.view.add_NavigationCompleted(
-        &NavigationCompletedEventHandler::create(Box::new(move |_, _| {
-          say(PageEvent::Loading(false));
           Ok(())
         })),
         &mut token,
@@ -364,14 +254,6 @@ impl Hosted {
         &mut token,
       )?;
       let say = Arc::clone(on_event);
-      self.view.add_ProcessFailed(
-        &ProcessFailedEventHandler::create(Box::new(move |_, _| {
-          say(PageEvent::Crashed);
-          Ok(())
-        })),
-        &mut token,
-      )?;
-      let say = Arc::clone(on_event);
       self.composition.add_CursorChanged(
         &CursorChangedEventHandler::create(Box::new(move |composition, _| {
           let mut cursor = 0;
@@ -394,15 +276,16 @@ impl Hosted {
   /// The browser closes its lists where its window is taken elsewhere: a pixel aside, until the next input. Brought
   /// back at once, it would not be seen to have moved.
   pub(super) fn dismiss(&self) {
-    let at = self.seat.at();
-    self.seat.go((at.0 ^ 1, at.1));
+    let Some(seat) = self.plan.seat() else { return };
+    let at = seat.at();
+    seat.go((at.0 ^ 1, at.1));
     let _ = unsafe { self.controller.NotifyParentWindowPositionChanged() };
   }
 
   /// Before what may open a window of the system's.
   fn settle(&self) {
-    if let Some(place) = self.sink.place()
-      && self.seat.go(place)
+    if let Some(place) = self.plan.of.sink.place()
+      && self.plan.seat().is_some_and(|seat| seat.go(place))
     {
       let _ = unsafe { self.controller.NotifyParentWindowPositionChanged() };
     }

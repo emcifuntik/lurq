@@ -7,6 +7,7 @@ mod data;
 mod error;
 mod input;
 mod journal;
+mod life;
 mod pending;
 mod request;
 mod rules;
@@ -17,14 +18,20 @@ pub use data::{Area, Cookie, Data, Items, Profile, ProfileData, SameSite, Snapsh
 pub use error::Error;
 pub use input::{Button, Dragged, Finger, Input, Key, Modifiers, Mouse};
 pub use journal::{At, End, Entries, Entry, Journal, JournalOptions, Level, Listening, What};
+pub use life::{Cause, Crash, Life, Part, Revive, Unseen};
 pub use pending::Pending;
-pub use request::{Dialog, Fault, MenuFor, MenuItem, MenuKind, Opens, Permission, Reply, Request, SignIn};
+pub use request::{
+  Dialog, Fault, ListItem, MenuFor, MenuItem, MenuKind, Opens, Permission, PickerFor, PickerKind, Reply, Request,
+  SignIn, Suggestion,
+};
 pub use rules::{Lasts, Otherwise, Question, Right, Rule, Rules, Sites};
 use serde_json::Value;
 pub use site::Site;
 pub use win::{Engine, Lease, Page};
 
+/// The page looks at it anew after `Page::look`.
 pub trait FrameSink: Send + Sync + 'static {
+  /// `None` where nobody sees the page: once it was seen, it is as `PageOptions::unseen` says.
   fn size(&self) -> Option<(u32, u32)>;
   /// Physical pixels per CSS pixel.
   fn scale(&self) -> f64;
@@ -54,8 +61,9 @@ pub struct Textures {
   pub fence: OwnedHandle,
 }
 
-/// Runs on the browser's thread and must not block: a request is answered later from another.
-pub type OnRequest = Arc<dyn Fn(Request) + Send + Sync>;
+/// Runs on the browser's thread and must not block: a request is answered later from another. What it gives back is
+/// answered as `Request::by_default` does.
+pub type OnRequest = Arc<dyn Fn(Request) -> Option<Request> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct PageOptions {
@@ -73,13 +81,20 @@ pub struct PageOptions {
   /// At most as many frames a second; before Windows 11 24H2 it does nothing.
   pub frame_rate: Option<f64>,
   pub journal: JournalOptions,
+  /// The browser opens its own lists and pickers, in windows of the system's, and asks the app for none
+  /// (`Request::List`, `Request::Picker`).
+  pub system_pickers: bool,
+  /// What was typed in fields is kept in the profile, and offered again in a window of the system's.
+  pub autofill: bool,
+  pub unseen: Unseen,
+  pub revive: Revive,
 }
 
 impl Default for PageOptions {
   fn default() -> Self {
     Self {
       profile: Profile::default(),
-      on_request: Arc::new(Request::by_default),
+      on_request: Arc::new(Some),
       start_scripts: Vec::new(),
       runs_scripts: true,
       user_agent: None,
@@ -88,24 +103,33 @@ impl Default for PageOptions {
       background: [255; 3],
       frame_rate: None,
       journal: JournalOptions::default(),
+      system_pickers: false,
+      autofill: false,
+      unseen: Unseen::default(),
+      revive: Revive::default(),
     }
   }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct EngineOptions {
-  /// Every profile is in it, and none of the person's own browser.
+  /// Every profile is in it, and none of the person's own browser. The app must be able to write there.
   pub folder: std::path::PathBuf,
   /// `--remote-debugging-port` lets any program on the machine drive the browser.
   pub switches: String,
   /// Of the browser's own words and of `Accept-Language`, as `uk` or `en-US`; the system's where it is empty.
   pub language: String,
+  /// So many of the pages that nobody sees may be awake at once, of those that may sleep (`Unseen::Asleep`). The one
+  /// used longest ago sleeps first. With `None` only time puts them to sleep.
+  pub awake: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum PageEvent {
+  /// It takes what it is asked: once it is made, and again where it was made anew after its browser fell.
   Ready,
+  Life(Life),
   Address(String),
   Title(String),
   Loading(bool),
@@ -118,8 +142,6 @@ pub enum PageEvent {
   /// A script closed its window, as a sign-in does once it is done. The page stays until it is let go of.
   CloseWanted,
   FullScreen(bool),
-  Crashed,
-  Failed(String),
 }
 
 pub(crate) type CdpResult = Result<Value, Error>;

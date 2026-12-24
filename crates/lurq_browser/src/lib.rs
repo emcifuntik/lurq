@@ -6,33 +6,27 @@ pub mod agent;
 #[cfg(doctest)]
 #[doc = include_str!("../README.md")]
 mod readme {}
-mod menu;
+mod over;
+mod sink;
 mod view;
 
-use std::{
-  os::windows::io::IntoRawHandle,
-  sync::{Arc, Mutex},
-};
+use std::sync::Arc;
 
 use lurq::{
   core::{Signal, SignalValue},
-  images::{CardFrame, CardFrames, CardFramesWay, CardSurface, ImageData, NativeImageData, card_frames_adapter},
+  images::CardFramesWay,
   node::CursorIcon,
 };
 pub use lurq_browser_engine::{
-  Area, At, Cookie, Data, Dialog, End, EngineOptions, Entries, Entry, Error, Fault, FrameStats, Items, Journal,
-  JournalOptions, Lasts, Level, Listening, MenuFor, MenuItem, MenuKind, OnRequest, Opens, Otherwise, PageOptions,
-  Pending, Permission, Profile, ProfileData, Question, Reply, Request, Right, Rule, Rules, SameSite, SignIn, Site,
-  Sites, Snapshot, What,
+  Area, At, Cause, Cookie, Crash, Data, Dialog, End, EngineOptions, Entries, Entry, Error, Fault, FrameStats, Items,
+  Journal, JournalOptions, Lasts, Level, Life, ListItem, Listening, MenuFor, MenuItem, MenuKind, OnRequest, Opens,
+  Otherwise, PageOptions, Part, Pending, Permission, PickerFor, PickerKind, Profile, ProfileData, Question, Reply,
+  Request, Revive, Right, Rule, Rules, SameSite, SignIn, Site, Sites, Snapshot, Suggestion, Unseen, What,
 };
-use lurq_browser_engine::{Engine, Frame, FrameSink, Page, PageEvent};
-pub use menu::PageMenu;
+use lurq_browser_engine::{Engine, FrameSink, Page, PageEvent};
+use over::Over;
+use sink::Sink;
 pub use view::{WebView, WebViewHost};
-use windows::Win32::{
-  Foundation::{HWND, POINT},
-  Graphics::Gdi::ClientToScreen,
-  UI::HiDpi::GetDpiForWindow,
-};
 
 #[derive(Clone)]
 pub struct Browser(Engine);
@@ -64,23 +58,34 @@ impl Browser {
   fn page(
     &self,
     address: &str,
-    options: PageOptions,
+    mut options: PageOptions,
     make: impl FnOnce(&Engine, PageOptions, Arc<Sink>, Hears) -> Page,
   ) -> WebPage {
-    let said = Said::new(address);
-    let sink = Arc::new(Sink {
-      shown_in: Mutex::default(),
-      frames: Mutex::default(),
-      picture: Signal::new(None),
-    });
+    let (over, sink) = (Over::new(), Arc::new(Sink::new()));
+    let said = Said::new(address, over.clone());
     let (told, data) = (said.clone(), self.data(&options.profile));
+    let (asks, drawn, shown) = (options.on_request, over.clone(), Arc::clone(&sink));
+    options.on_request = Arc::new(move |request| {
+      let left = asks(request)?;
+      // Where nobody can answer, a page is not to wait.
+      match shown.is_in_a_view() {
+        true => drawn.show(left),
+        false => Some(left),
+      }
+    });
     let page = make(
       &self.0,
       options,
       Arc::clone(&sink),
       Box::new(move |event| told.hear(event)),
     );
-    WebPage(Arc::new(Opened { page, sink, said, data }))
+    WebPage(Arc::new(Opened {
+      page,
+      sink,
+      said,
+      data,
+      over,
+    }))
   }
 }
 
@@ -101,6 +106,7 @@ struct Opened {
   sink: Arc<Sink>,
   said: Said,
   data: ProfileData,
+  over: Over,
 }
 
 impl PartialEq for WebPage {
@@ -111,19 +117,29 @@ impl PartialEq for WebPage {
 
 impl WebPage {
   pub fn go(&self, address: &str) {
+    self.0.over.clear();
     self.0.page.go(address);
   }
 
   pub fn back(&self) {
+    self.0.over.clear();
     self.0.page.back();
   }
 
   pub fn forward(&self) {
+    self.0.over.clear();
     self.0.page.forward();
   }
 
+  /// Brings a page that crashed back.
   pub fn reload(&self) {
+    self.0.over.clear();
     self.0.page.reload();
+  }
+
+  /// Stops what loads, and a script that never ends.
+  pub fn stop(&self) {
+    self.0.page.stop();
   }
 
   pub fn address(&self) -> &Signal<String> {
@@ -157,8 +173,15 @@ impl WebPage {
     &self.0.said.full_screen
   }
 
-  pub fn failed(&self) -> &Signal<Option<String>> {
-    &self.0.said.failed
+  /// Whether it is awake, asleep, stuck, crashed, or could not be made. Its view says so, with what to do.
+  pub fn life(&self) -> &Signal<Life> {
+    &self.0.said.life
+  }
+
+  /// What the processes that show the page take, in bytes. Pages of one site may be in one process, which is then of
+  /// each.
+  pub fn memory(&self) -> Pending<u64> {
+    self.0.page.memory()
   }
 
   /// The value of the last expression, a promise's once it is kept. What the script throws is an error.
@@ -200,6 +223,18 @@ impl WebPage {
     self.0.sink.frames.lock().unwrap().as_ref()?.way()
   }
 
+  /// Has the person decide, over the page: what `AgentOptions::by` asks, for one. Where no view shows it, it is
+  /// refused.
+  pub fn ask(&self, question: Question) {
+    if self.0.sink.is_in_a_view() {
+      self.0.over.show(Request::Question(question));
+    }
+  }
+
+  pub(crate) fn scale(&self) -> f64 {
+    self.0.sink.scale()
+  }
+
   /// A point of the page, as `MenuFor::at` is, in the logical pixels of the window that shows it: where an app opens a
   /// menu of its own.
   pub fn in_window(&self, (x, y): (i32, i32)) -> (f32, f32) {
@@ -221,10 +256,11 @@ struct Said {
   loading: Signal<bool>,
   back: Signal<bool>,
   forward: Signal<bool>,
-  failed: Signal<Option<String>>,
+  life: Signal<Life>,
   cursor: Signal<CursorIcon>,
   close_wanted: Signal<bool>,
   full_screen: Signal<bool>,
+  over: Over,
 }
 
 /// `set` renders the readers even when the value is equal.
@@ -235,17 +271,18 @@ fn tell<T: SignalValue + PartialEq + Clone + Send + Sync + 'static>(signal: &Sig
 }
 
 impl Said {
-  fn new(address: &str) -> Self {
+  fn new(address: &str, over: Over) -> Self {
     Self {
       address: Signal::new(address.to_owned()),
       title: Signal::new(String::new()),
       loading: Signal::new(true),
       back: Signal::new(false),
       forward: Signal::new(false),
-      failed: Signal::new(None),
+      life: Signal::new(Life::Awake),
       cursor: Signal::new(CursorIcon::Default),
       close_wanted: Signal::new(false),
       full_screen: Signal::new(false),
+      over,
     }
   }
 
@@ -253,7 +290,12 @@ impl Said {
     match event {
       PageEvent::Address(address) => tell(&self.address, address),
       PageEvent::Title(title) => tell(&self.title, title),
-      PageEvent::Loading(loading) => tell(&self.loading, loading),
+      PageEvent::Loading(loading) => {
+        if loading {
+          self.over.begin();
+        }
+        tell(&self.loading, loading);
+      }
       PageEvent::History { back, forward } => {
         tell(&self.back, back);
         tell(&self.forward, forward);
@@ -261,80 +303,15 @@ impl Said {
       PageEvent::Cursor(cursor) => tell(&self.cursor, view::cursor(cursor)),
       PageEvent::CloseWanted => tell(&self.close_wanted, true),
       PageEvent::FullScreen(full) => tell(&self.full_screen, full),
-      PageEvent::Failed(why) => tell(&self.failed, Some(why)),
+      PageEvent::Life(life) => {
+        if matches!(life, Life::Crashed(_) | Life::Failed(_)) {
+          tell(&self.cursor, CursorIcon::Default);
+          tell(&self.full_screen, false);
+          self.over.begin();
+        }
+        tell(&self.life, life);
+      }
       _ => {}
     }
-  }
-}
-
-/// The window's handle, and the box in it in logical pixels.
-#[derive(Clone, Copy)]
-struct ShownIn {
-  window: isize,
-  x: f32,
-  y: f32,
-  width: f32,
-  height: f32,
-}
-
-struct Sink {
-  shown_in: Mutex<Option<ShownIn>>,
-  frames: Mutex<Option<CardFrames>>,
-  picture: Signal<Option<ImageData>>,
-}
-
-impl FrameSink for Sink {
-  fn size(&self) -> Option<(u32, u32)> {
-    let ShownIn { width, height, .. } = (*self.shown_in.lock().unwrap())?;
-    let scale = self.scale();
-    let side = |length: f32| (f64::from(length) * scale).ceil() as u32;
-    (width > 0.0 && height > 0.0).then(|| (side(width), side(height)))
-  }
-
-  fn scale(&self) -> f64 {
-    let window = self.shown_in.lock().unwrap().map_or(0, |shown| shown.window);
-    match unsafe { GetDpiForWindow(HWND(window as _)) } {
-      0 => 1.0,
-      dpi => f64::from(dpi) / 96.0,
-    }
-  }
-
-  fn adapter(&self) -> Option<(u32, i32)> {
-    card_frames_adapter()
-  }
-
-  fn place(&self) -> Option<(i32, i32)> {
-    let ShownIn { window, x, y, .. } = (*self.shown_in.lock().unwrap())?;
-    let scale = self.scale();
-    let side = |length: f32| (f64::from(length) * scale).round() as i32;
-    let mut at = POINT { x: side(x), y: side(y) };
-    unsafe { ClientToScreen(HWND(window as _), &mut at) }
-      .as_bool()
-      .then_some((at.x, at.y))
-  }
-
-  fn show(&self, frame: Frame) {
-    let shown = CardFrame::of(frame.texture).ready_at(frame.ready).lease(frame.lease);
-    let mut frames = self.frames.lock().unwrap();
-    let Some(given) = frame.textures else {
-      if let Some(frames) = &*frames {
-        frames.show(shown);
-      }
-      return;
-    };
-    let surfaces = given
-      .textures
-      .into_iter()
-      .map(|handle| CardSurface::Rgba(handle.into_raw_handle() as isize))
-      .collect();
-    // SAFETY: the handles are of shared textures of one size and of a fence, and are given away.
-    let new = unsafe { CardFrames::with_fence(surfaces, given.fence.into_raw_handle() as isize) };
-    new.show(shown);
-    *frames = Some(new.clone());
-    drop(frames);
-    let (width, height) = frame.size;
-    self
-      .picture
-      .set(Some(NativeImageData::from_card_frames(width, height, new).image_data()));
   }
 }

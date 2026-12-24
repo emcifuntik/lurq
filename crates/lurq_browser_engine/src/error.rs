@@ -7,6 +7,8 @@ pub enum Error {
   NoBrowser(String),
   /// The page or the browser ended.
   Gone,
+  /// The page's process ended before it answered, and may be there again soon: `Life`.
+  Crashed,
   Late,
   /// Waited for on the browser's own thread, where the answer could never come.
   OwnThread,
@@ -20,6 +22,7 @@ impl fmt::Display for Error {
     match self {
       Self::NoBrowser(why) => write!(f, "no browser: {why}"),
       Self::Gone => f.write_str("the page is gone"),
+      Self::Crashed => f.write_str("the page crashed"),
       Self::Late => f.write_str("the answer did not come in time"),
       Self::OwnThread => f.write_str("waited for on the browser's own thread"),
       Self::Refused(why) => write!(f, "refused: {why}"),

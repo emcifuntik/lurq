@@ -1,6 +1,6 @@
 //! What a page wants beside going somewhere: `requests.rs` has the rest.
 
-use std::{path::PathBuf, rc::Rc, sync::Arc};
+use std::{path::PathBuf, rc::Rc};
 
 use serde_json::{Value, json};
 use webview2_com::{
@@ -17,7 +17,7 @@ use windows::{
 
 use super::{
   hosted::text,
-  kept::{Later, reply},
+  kept::{Later, asker, reply},
   sessions::{Call, call, hear},
 };
 use crate::{Dialog, Fault, MenuFor, MenuItem, MenuKind, OnRequest, Request, SignIn};
@@ -32,7 +32,7 @@ pub(super) fn ask(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Resu
 }
 
 fn dialogs(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
-  let on = Arc::clone(on_request);
+  let on = asker(on_request);
   let handler = ScriptDialogOpeningEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND::default();
@@ -80,7 +80,7 @@ fn realm(challenge: &str) -> String {
 }
 
 fn sign_ins(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
-  let on = Arc::clone(on_request);
+  let on = asker(on_request);
   let handler = BasicAuthenticationRequestedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     unsafe {
@@ -113,7 +113,7 @@ fn sign_ins(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()>
 }
 
 fn certificates(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
-  let on = Arc::clone(on_request);
+  let on = asker(on_request);
   let handler = ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
@@ -157,7 +157,7 @@ fn certificates(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result
 }
 
 fn outside(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
-  let on = Arc::clone(on_request);
+  let on = asker(on_request);
   let handler = LaunchingExternalUriSchemeEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     let mut by_person = Default::default();
@@ -229,7 +229,7 @@ unsafe fn item(of: &ICoreWebView2ContextMenuItem) -> Result<MenuItem> {
 }
 
 fn menus(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<()> {
-  let on = Arc::clone(on_request);
+  let on = asker(on_request);
   let handler = ContextMenuRequestedEventHandler::create(Box::new(move |_, wanted| {
     let Some(wanted) = wanted else { return Ok(()) };
     let (mut at, mut editable) = (POINT::default(), Default::default());
@@ -273,10 +273,10 @@ const ABOUT: &str = "function() { return { address: this.ownerDocument.location.
 
 /// WebView2 has no event of a file being chosen, and the DevTools protocol has.
 fn files(id: u64, view: &ICoreWebView2, on_request: &OnRequest) -> Result<Vec<Call>> {
-  let on = Arc::clone(on_request);
+  let on = asker(on_request);
   hear(view, "Page.fileChooserOpened", move |view, session, said| {
     let node = said["backendNodeId"].clone();
-    let (on, inner, of): (_, _, Rc<str>) = (Arc::clone(&on), view.clone(), session.into());
+    let (on, inner, of): (_, _, Rc<str>) = (Rc::clone(&on), view.clone(), session.into());
     let resolve = json!({ "backendNodeId": node });
     call(view, session, "DOM.resolveNode", &resolve, move |found| {
       let object = found

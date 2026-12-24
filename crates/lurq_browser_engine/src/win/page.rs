@@ -1,14 +1,16 @@
-use std::sync::{Arc, Mutex};
+use std::{
+  rc::Rc,
+  sync::{Arc, Mutex},
+};
 
 use serde_json::Value;
-use webview2_com::DevToolsProtocolEventReceivedEventHandler;
-use windows::core::HSTRING;
 
 use super::{
   Host, Thread,
   capture::Bell,
   data,
-  hosted::{Hosted, close, evaluate, text},
+  hosted::{Hosted, close, evaluate},
+  plan::Way,
 };
 use crate::{
   Area, Error, FrameStats, Items, Journal, Pending,
@@ -16,7 +18,8 @@ use crate::{
   pending::{Promise, pending},
 };
 
-type Asked = Box<dyn FnOnce(&Hosted) + Send>;
+/// Told of the page, or why there is none.
+type Asked = Box<dyn FnOnce(Result<&Rc<Hosted>, Error>) + Send>;
 
 /// A caret past the last letter has no box of its own: the letter's is taken.
 const CARET: &str = r"(() => {
@@ -39,10 +42,12 @@ const CARET: &str = r"(() => {
 })()";
 
 pub(super) enum State {
+  /// Made, or made again: with what is to be done then.
   Opening(Vec<Asked>),
   Open,
-  /// With why it was never made, where it was not.
-  Gone(Option<String>),
+  /// It crashed or could not be made, and waits to be brought back.
+  Down(Error),
+  Gone,
 }
 
 #[derive(Clone)]
@@ -60,10 +65,8 @@ impl Drop for Opened {
   fn drop(&mut self) {
     self.bell.stop();
     let id = self.id;
-    let state = std::mem::replace(&mut *self.state.lock().unwrap(), State::Gone(None));
-    if matches!(state, State::Open) {
-      self.thread.run(move || close(id));
-    }
+    *self.state.lock().unwrap() = State::Gone;
+    self.thread.run(move || close(id));
   }
 }
 
@@ -80,47 +83,87 @@ impl std::fmt::Debug for Page {
 }
 
 impl Page {
-  pub(super) fn with(&self, work: impl FnOnce(&Hosted) + Send + 'static) -> bool {
-    let mut state = self.0.state.lock().unwrap();
-    match &mut *state {
-      State::Opening(asked) => {
-        asked.push(Box::new(work));
-        true
+  fn tell(&self, work: Asked) {
+    let Some(work) = wait(&self.0.state, work) else { return };
+    let (id, state) = (self.0.id, Arc::clone(&self.0.state));
+    self.0.thread.run(move || match Host::page(id) {
+      Some(page) if page.alive.fallen.get().is_none() => work(Ok(&page)),
+      // It fell since.
+      _ => {
+        if let Some(work) = wait(&state, work) {
+          work(Err(Error::Gone));
+        }
       }
-      State::Open => {
-        let id = self.0.id;
-        self.0.thread.run(move || {
-          if let Some(page) = Host::page(id) {
-            work(&page);
-          }
-        })
-      }
-      State::Gone(_) => false,
-    }
+    });
   }
 
-  fn gone(&self) -> Error {
-    match &*self.0.state.lock().unwrap() {
-      State::Gone(Some(why)) => Error::NoBrowser(why.clone()),
-      _ => Error::Gone,
+  /// A page that is not there has nothing done to it.
+  pub(super) fn with(&self, work: impl FnOnce(&Rc<Hosted>) + Send + 'static) {
+    self.tell(Box::new(move |page| {
+      if let Ok(page) = page {
+        page.used();
+        work(page);
+      }
+    }));
+  }
+
+  fn act(&self, way: Way) {
+    let id = self.0.id;
+    let lies = {
+      let mut state = self.0.state.lock().unwrap();
+      let lies = matches!(*state, State::Down(_));
+      if lies {
+        *state = State::Opening(Vec::new());
+      }
+      lies
+    };
+    if lies {
+      self.0.thread.run(move || {
+        if let Some(plan) = Host::plan(id) {
+          plan.revive(way);
+        }
+      });
+    } else {
+      self.with(move |page| {
+        page.act(way);
+      });
     }
   }
 
   pub fn go(&self, address: &str) {
-    let address = address.to_owned();
-    self.with(move |page| page.go(&address));
+    self.act(Way::To(address.to_owned()));
   }
 
   pub fn back(&self) {
-    self.with(|page| drop(unsafe { page.view.GoBack() }));
+    self.act(Way::Back);
   }
 
   pub fn forward(&self) {
-    self.with(|page| drop(unsafe { page.view.GoForward() }));
+    self.act(Way::Forward);
   }
 
+  /// Brings a page that crashed back.
   pub fn reload(&self) {
-    self.with(|page| drop(unsafe { page.view.Reload() }));
+    self.act(Way::Again);
+  }
+
+  /// Stops what loads, and a script that never ends.
+  pub fn stop(&self) {
+    self.with(|page| {
+      let _ = unsafe { page.view.Stop() };
+      page.free();
+    });
+  }
+
+  /// What the processes that show the page take, in bytes. Pages of one site may be in one process, which is then of
+  /// each.
+  pub fn memory(&self) -> Pending<u64> {
+    let (promise, answer) = pending();
+    self.tell(Box::new(move |page| match page {
+      Ok(page) => page.memory(promise),
+      Err(error) => promise.keep(Err(error)),
+    }));
+    answer
   }
 
   pub fn input(&self, input: Input) {
@@ -129,7 +172,7 @@ impl Page {
 
   /// Closes what the system draws over the page, a `<select>`'s list among them: what shows the page lost the focus.
   pub fn dismiss(&self) {
-    self.with(|page| page.dismiss());
+    self.tell(Box::new(|page| drop(page.map(|page| page.dismiss()))));
   }
 
   /// Where text is typed, in physical pixels of the page: x, y, width and height. The caret where the page says it,
@@ -141,6 +184,7 @@ impl Page {
     })
   }
 
+  /// Where the page is shown, or whether it is, is no longer as it was.
   pub fn look(&self) {
     self.0.bell.look();
   }
@@ -152,10 +196,14 @@ impl Page {
   /// Has `work` answer on the browser's thread.
   fn ask<T: Send + 'static>(&self, work: impl FnOnce(&Hosted, Promise<T>) + Send + 'static) -> Pending<T> {
     let (promise, answer) = pending();
-    match self.with(move |page| work(page, promise)) {
-      true => answer,
-      false => Pending::now(Err(self.gone())),
-    }
+    self.tell(Box::new(move |page| match page {
+      Ok(page) => {
+        page.used();
+        work(page, promise);
+      }
+      Err(error) => promise.keep(Err(error)),
+    }));
+    answer
   }
 
   /// Any method of the DevTools protocol.
@@ -185,23 +233,30 @@ impl Page {
     &self.0.journal
   }
 
-  /// A domain sends events once it is enabled (`Network.enable`).
+  /// A domain sends events once it is enabled (`Network.enable`), and again after `PageEvent::Ready`.
   pub fn on_cdp(&self, event: &str, told: impl Fn(Value) + Send + 'static) {
-    let event = event.to_owned();
-    self.with(move |page| {
-      let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, event| {
-        let said = event.and_then(|event| unsafe { text(|out| event.ParameterObjectAsJson(out)) });
-        if let Some(said) = said.and_then(|said| serde_json::from_str(&said).ok()) {
-          told(said);
-        }
-        Ok(())
-      }));
-      let mut token = 0;
-      unsafe {
-        if let Ok(events) = page.view.GetDevToolsProtocolEventReceiver(&HSTRING::from(event)) {
-          let _ = events.add_DevToolsProtocolEventReceived(&handler, &mut token);
-        }
+    let (id, event) = (self.0.id, event.to_owned());
+    self.0.thread.run(move || {
+      if let Some(plan) = Host::plan(id) {
+        plan.hears(event, told);
       }
     });
   }
+}
+
+/// Gives the work back where it need not wait. What cannot be done is told so.
+fn wait(state: &Mutex<State>, work: Asked) -> Option<Asked> {
+  let mut state = state.lock().unwrap();
+  let why = match &mut *state {
+    State::Open => return Some(work),
+    State::Opening(asked) => {
+      asked.push(work);
+      return None;
+    }
+    State::Down(why) => why.clone(),
+    State::Gone => Error::Gone,
+  };
+  drop(state);
+  work(Err(why));
+  None
 }

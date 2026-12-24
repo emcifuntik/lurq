@@ -1,4 +1,4 @@
-//! Needs the machine's WebView2. A list the system draws is seen for a moment.
+//! Needs the machine's WebView2. No window is opened, but by the test that is ignored.
 #![cfg(windows)]
 
 mod common;
@@ -8,93 +8,22 @@ use std::{
   time::Duration,
 };
 
-use common::{Folder, answering, eval, mouse, open_on, open_with, press_with, site_with, start, within};
-use lurq_browser_engine::{
-  Button, Dragged, Engine, Finger, Frame, FrameSink, Input, Key, MenuFor, MenuItem, Modifiers, Mouse, Page, PageEvent,
-  PageOptions, Request,
+use common::{
+  Folder, Placed, answering, drawn_by_the_system, eval, key, mouse, open_on, open_scaled, open_with, press_with,
+  site_with, start, within,
 };
+use lurq_browser_engine::{Button, Dragged, Finger, Input, MenuFor, MenuItem, Mouse, Page, PageOptions, Request};
 use serde_json::json;
-use windows::{
-  Win32::{
-    Foundation::{HWND, LPARAM, POINT, RECT},
-    UI::{
-      HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
-      WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetCursorPos, GetLayeredWindowAttributes, GetWindowRect, IsWindowVisible,
-      },
-    },
+use windows::Win32::{
+  Foundation::POINT,
+  UI::{
+    HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+    WindowsAndMessaging::GetCursorPos,
   },
-  core::BOOL,
 };
-
-struct Placed(Mutex<(i32, i32)>, f64);
-
-impl FrameSink for Placed {
-  fn size(&self) -> Option<(u32, u32)> {
-    Some((1280, 720))
-  }
-
-  fn scale(&self) -> f64 {
-    self.1
-  }
-
-  fn adapter(&self) -> Option<(u32, i32)> {
-    None
-  }
-
-  fn show(&self, _frame: Frame) {}
-
-  fn place(&self) -> Option<(i32, i32)> {
-    Some(*self.0.lock().unwrap())
-  }
-}
-
-/// As on a screen of 150%.
-fn open_scaled(engine: &Engine, address: &str, options: PageOptions) -> (Page, mpsc::Receiver<PageEvent>) {
-  let (page, events) = open_on(engine, address, options, Arc::new(Placed(Mutex::new((0, 0)), 1.5)));
-  page.look();
-  assert!(within(3000, || eval(&page, "devicePixelRatio") == 1.5));
-  (page, events)
-}
-
-/// The browser's windows on the screen, by where each is. Every page has one besides that is wholly transparent.
-fn drawn_by_the_system() -> Vec<(isize, RECT)> {
-  unsafe extern "system" fn each(window: HWND, found: LPARAM) -> BOOL {
-    unsafe {
-      let mut class = [0; 64];
-      let length = GetClassNameW(window, &mut class) as usize;
-      let (mut at, mut alpha) = (RECT::default(), 255);
-      let of = String::from_utf16_lossy(&class[..length]);
-      if of.starts_with("Chrome_WidgetWin")
-        && IsWindowVisible(window).as_bool()
-        && !(GetLayeredWindowAttributes(window, None, Some(&mut alpha), None).is_ok() && alpha == 0)
-        && GetWindowRect(window, &mut at).is_ok()
-      {
-        (*(found.0 as *mut Vec<(isize, RECT)>)).push((window.0 as isize, at));
-      }
-    }
-    true.into()
-  }
-  let mut found = Vec::new();
-  let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut found as isize)) };
-  found
-}
-
-fn key(page: &Page, key: &str, code: &str, ctrl: bool) {
-  for down in [true, false] {
-    page.input(Input::Key(Key {
-      key: key.into(),
-      code: code.into(),
-      down,
-      modifiers: Modifiers {
-        ctrl,
-        ..Default::default()
-      },
-    }));
-  }
-}
 
 #[test]
+#[ignore = "opens a list of the system's on the screen"]
 fn a_list_the_system_draws_is_where_the_page_is() {
   const LIST: &str = "<body style='margin:0'><select style='width:200px;height:30px'><option>a<option>b<option>c</select>\
      <script>moves = 0; addEventListener('mousemove', () => moves++)</script>";
@@ -103,7 +32,11 @@ fn a_list_the_system_draws_is_where_the_page_is() {
   let (folder, address) = (Folder::new("list"), site_with(&[("/", LIST)]));
   let engine = start(&folder);
   let sink = Arc::new(Placed(Mutex::new((900, 700)), 1.0));
-  let (page, _events) = open_on(&engine, &address, PageOptions::default(), Arc::clone(&sink) as _);
+  let options = PageOptions {
+    system_pickers: true,
+    ..Default::default()
+  };
+  let (page, _events) = open_on(&engine, &address, options, Arc::clone(&sink) as _);
   let before: Vec<_> = drawn_by_the_system().into_iter().map(|(window, _)| window).collect();
   // Told by its width, for the pages of other tests have windows too.
   let new = || {

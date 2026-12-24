@@ -14,15 +14,15 @@ use lurq::{
     },
   },
   components::{self, Row},
-  core::ElementRef,
+  core::{ElementRect, ElementRef, VisibilityObserver, VisibilityOptions},
   node::{CursorIcon, Element, dimension::Dimension},
   raw_window_handle::RawWindowHandle,
 };
 use lurq_browser_engine::{Button, Dragged, Finger, FrameSink, Input, Key, Modifiers, Mouse};
 
 use crate::{
-  PageMenu, ShownIn, WebPage,
-  menu::{MenuHost, MenuPlace},
+  WebPage, over,
+  sink::{ShownIn, ViewId},
 };
 
 const DOUBLE: (Duration, i32) = (Duration::from_millis(500), 4);
@@ -35,7 +35,6 @@ const TRAVEL: f32 = 1.2;
 pub struct WebView {
   page: WebPage,
   captures_keys: bool,
-  menu: Option<PageMenu>,
 }
 
 impl WebView {
@@ -43,14 +42,7 @@ impl WebView {
     Self {
       page: page.clone(),
       captures_keys: true,
-      menu: None,
     }
-  }
-
-  /// Where the menus the page asks for are drawn. With none given, what answers `Request::Menu` draws its own.
-  pub fn menu(mut self, menu: &PageMenu) -> Self {
-    self.menu = Some(menu.clone());
-    self
   }
 
   /// Whether the focused page takes every key of the window, the app's shortcuts too. It does unless told.
@@ -74,8 +66,25 @@ pub struct WebViewHost {
   area: ElementRef,
   /// The page the composer is for, as last rendered.
   shown: Arc<Mutex<WebPage>>,
+  view: ViewId,
+  _in_view: VisibilityObserver,
   composer: TextComposer,
   hand: Arc<Mutex<Hand>>,
+}
+
+/// The page is no longer in this view, and may be in another already.
+fn leave(page: &WebPage, view: ViewId) {
+  let left = page.0.sink.shown_in.lock().unwrap().take_if(|shown| shown.by == view);
+  if left.is_some() {
+    page.0.over.clear();
+  }
+  page.0.page.look();
+}
+
+impl Drop for WebViewHost {
+  fn drop(&mut self) {
+    leave(&self.shown.lock().unwrap(), self.view);
+  }
 }
 
 #[derive(Default)]
@@ -103,40 +112,58 @@ impl Component for WebViewHost {
       };
       into.lock().unwrap().0.page.input(input);
     });
+    let (of, view) = (Arc::clone(&shown), ViewId::new());
+    let in_view = area.observe_visibility(VisibilityOptions::new(), move |seen| {
+      let page = of.lock().unwrap().clone();
+      if let Some(shown) = page.0.sink.shown_in.lock().unwrap().as_mut()
+        && shown.by == view
+      {
+        shown.in_view = seen.visible;
+      }
+      page.0.page.look();
+    });
     Self {
       area,
       shown,
+      view,
+      _in_view: in_view,
       composer,
       hand: Arc::default(),
     }
   }
 
   fn render(&self, ctx: &mut Ctx) -> impl Into<Element> {
-    let WebView {
-      page,
-      captures_keys,
-      menu,
-    } = ctx.props::<WebView>().clone();
+    let WebView { page, captures_keys } = ctx.props::<WebView>().clone();
     let to = To {
       page: page.clone(),
       area: self.area.clone(),
       hand: Arc::clone(&self.hand),
       composer: self.composer.clone(),
     };
-    *self.shown.lock().unwrap() = page.clone();
-    let (watched, window) = (page.clone(), ctx.window());
-    self.area.observe_rect(move |rect| {
+    let (watched, window, view) = (page.clone(), ctx.window(), self.view);
+    let show = move |rect: ElementRect| {
       if let Some(RawWindowHandle::Win32(handle)) = window.raw_window_handle() {
-        *watched.0.sink.shown_in.lock().unwrap() = Some(ShownIn {
+        let mut shown = watched.0.sink.shown_in.lock().unwrap();
+        *shown = Some(ShownIn {
+          by: view,
           window: handle.hwnd.get(),
           x: rect.x,
           y: rect.y,
           width: rect.width,
           height: rect.height,
+          in_view: shown.is_none_or(|shown| shown.by != view || shown.in_view),
         });
+        drop(shown);
         watched.0.page.look();
       }
-    });
+    };
+    let before = std::mem::replace(&mut *self.shown.lock().unwrap(), page.clone());
+    if before != page {
+      leave(&before, view);
+      // The box is as it was, so nothing else tells of it.
+      show(self.area.bounds());
+    }
+    self.area.observe_rect(show);
     let on = || to.clone();
     let (down, up, moved, leave, wheel, drag, end, key_down, key_up) =
       (on(), on(), on(), on(), on(), on(), on(), on(), on());
@@ -177,16 +204,11 @@ impl Component for WebViewHost {
       .on_file_drag_leave(move || left.drag((0.0, 0.0), Dragged::Leave))
       .on_file_drop(move |event: FileDropEvent| dropped.drag((event.x, event.y), Dragged::Drop));
     let full = Dimension::Pct(100.0);
-    let view = Row::new().width(full).height(full).child(area);
-    match menu {
-      // Beside the page and not in it: what is pressed in the menu would go on to the page.
-      Some(menu) => view.child(ctx.mount::<MenuHost>(MenuPlace {
-        page,
-        menu,
-        anchor: self.area.clone(),
-      })),
-      None => view,
-    }
+    Row::new()
+      .width(full)
+      .height(full)
+      .child(area)
+      .with_children(over::mount(ctx, &page, &self.area))
   }
 }
 

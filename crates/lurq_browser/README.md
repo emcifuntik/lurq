@@ -12,22 +12,14 @@ Windows only, and a prototype: see what it lacks in [design/browser.md](https://
 ## A page
 
 ```rust,no_run
-use std::sync::Arc;
-
 use lurq::{components::Column, node::Element};
-use lurq_browser::{Browser, EngineOptions, PageOptions, Permission, Profile, Request, WebView};
+use lurq_browser::{Browser, EngineOptions, PageOptions, Profile, WebView};
 
 fn page(data: std::path::PathBuf) -> Result<Element, lurq_browser::Error> {
   let browser = Browser::start(EngineOptions { folder: data, ..Default::default() })?;
   let options = PageOptions {
     // Sign-ins kept between runs; `Profile::temporary` keeps none.
     profile: Profile::kept("work"),
-    // Answered at once, or later from any thread. Not answered, it is refused.
-    on_request: Arc::new(|request| match request {
-      Request::Permission { what: Permission::Microphone, reply, .. } => reply.allow(),
-      Request::Download { suggested, reply, .. } => reply.give(suggested),
-      other => other.by_default(),
-    }),
     ..Default::default()
   };
   let page = browser.open("https://example.com", options);
@@ -39,91 +31,65 @@ fn page(data: std::path::PathBuf) -> Result<Element, lurq_browser::Error> {
 
 What comes later is a `Pending`: a future, which may also be waited for (`wait`) or given what to do (`then`).
 
-## Permissions
+## What a page opens
 
-`Rules` remember what was decided for a site: for once, for this run, or always. What they do not know they ask, once:
+`WebView` draws it with lurq's own components, in the app's theme and language (`lurq::core::Locale`): the menu of the
+right button, the list of a `<select>`, the pickers of dates, times and colors, `alert` and its kin, a site's sign-in, a bad
+certificate, a question for the camera or a download. Nothing has to be asked for. A page that no view shows is refused at
+once, for nobody could answer it.
 
-```rust,no_run
-use lurq_browser::{Lasts, Opens, PageOptions, Rules};
-
-fn options(kept: &str) -> Result<PageOptions, lurq_browser::Error> {
-  let rules = Rules::from_json(kept)?;
-  rules.on_change(|rules| println!("to keep: {}", rules.to_json()));
-  Ok(PageOptions {
-    // Put the question to the person, in the app's own words, and answer when they do.
-    on_request: rules.requests(|_| Opens::Here, |question| {
-      println!("{} wants {}", question.address, question.right);
-      question.allow(Lasts::Run);
-    }),
-    ..Default::default()
-  })
-}
-```
-
-## Windows, dialogs, files
-
-A page opens nothing by itself: each wish is a `Request`. A window is answered with a page made for it, and the app shows
-that page where it wants, in a tab or a window. The two pages know of each other, so a sign-in in a window works:
+An app takes what it wants to answer itself, and gives the rest back, changed or as it came:
 
 ```rust,no_run
 use std::sync::Arc;
 
-use lurq_browser::{Browser, PageOptions, Request, WebPage};
+use lurq_browser::{Browser, PageOptions, Permission, Request, WebPage};
 
 fn options(browser: Browser, show: Arc<dyn Fn(WebPage) + Send + Sync>) -> PageOptions {
   PageOptions {
     on_request: Arc::new(move |request| match request {
+      Request::Permission { what: Permission::Microphone, reply, .. } => {
+        reply.allow();
+        None
+      }
+      // A window is a page the app shows where it wants. The two know of each other, so a sign-in in a window works. It
+      // is of the same profile, and is let go of when `page.close_wanted()` says so.
       Request::Window { reply, .. } => {
-        // Of the same profile. It is let go of when `page.close_wanted()` says so.
         let page = browser.blank(PageOptions::default());
         reply.give((&page).into());
         show(page);
+        None
       }
-      // Until a dialog is answered the page stands still.
-      Request::Dialog { text, reply, .. } => {
-        println!("{text}");
-        reply.give(String::new());
+      // The browser's own commands, by names that are the same in every language.
+      Request::Menu { of, mut items, reply } => {
+        items.retain(|item| item.name != "inspectElement");
+        Some(Request::Menu { of, items, reply })
       }
-      Request::Files { reply, .. } => reply.give(vec!["picture.png".into()]),
-      other => other.by_default(),
+      other => Some(other),
     }),
     ..Default::default()
   }
 }
 ```
 
-A sign-in of HTTP, a certificate no one trusts and an address of another app (`mailto:`) are asked the same way, and
-refused where nobody answers.
+A request may be answered at once, or later from any thread. One that is let go of is refused.
 
-## The menu of the right button
+## Permissions
 
-`PageMenu` draws it with lurq's own menu, in the app's theme. The commands are the browser's, by names that are the same
-in every language; an app takes some away before it shows them, or draws a menu of its own at `page.in_window(of.at)`:
+`Rules` remember what was decided for a site: for once, for this run, or always. What they do not know is asked over the
+page, once, with a box to remember the answer:
 
 ```rust,no_run
-use std::sync::Arc;
+use lurq_browser::{Opens, PageOptions, Rules};
 
-use lurq::node::Element;
-use lurq_browser::{Browser, PageMenu, PageOptions, Request, WebView};
-
-fn page(browser: &Browser) -> Element {
-  let menu = PageMenu::default();
-  let shown = menu.clone();
-  let page = browser.open("https://example.com", PageOptions {
-    on_request: Arc::new(move |request| match request {
-      Request::Menu { of, mut items, reply } => {
-        items.retain(|item| item.name != "inspectElement");
-        shown.show(of, items, reply);
-      }
-      other => other.by_default(),
-    }),
-    ..Default::default()
-  });
-  WebView::new(&page).menu(&menu).into()
+fn options(kept: &str) -> Result<PageOptions, lurq_browser::Error> {
+  let rules = Rules::from_json(kept)?;
+  rules.on_change(|rules| println!("to keep: {}", rules.to_json()));
+  Ok(PageOptions { on_request: rules.requests(|_| Opens::Here), ..Default::default() })
 }
 ```
 
-Not answered, a page has no menu.
+An app that asks in a way of its own takes the `Request::Question` that comes of it.
 
 ## Cookies and storage
 
@@ -165,6 +131,45 @@ fn errors_since(page: &WebPage, mark: u64) -> Vec<String> {
 The console, errors no script caught, and requests are kept from the page's first word, those of other sites' frames
 and of workers too. `mark()` before an act and `since(mark)` after it give what came of it.
 
+## A page that crashed, hangs, or is not seen
+
+The app holds one `WebPage` through it all, and `page.life()` says how it is:
+
+```rust,no_run
+use std::time::Duration;
+
+use lurq_browser::{EngineOptions, Life, PageOptions, Revive, Unseen, WebPage};
+
+fn options() -> PageOptions {
+  PageOptions {
+    // Loaded again by itself, but no more than so often: then it waits for `reload`.
+    revive: Revive { times: 2, within: Duration::from_secs(60) },
+    // Asleep it takes no processor, and hears of no message. Seen or asked something, it wakes.
+    unseen: Unseen::Asleep { after: Duration::from_secs(15 * 60) },
+    ..Default::default()
+  }
+}
+
+fn engine(folder: std::path::PathBuf) -> EngineOptions {
+  // No more than eight that nobody sees are awake at once.
+  EngineOptions { folder, awake: Some(8), ..Default::default() }
+}
+
+fn try_again(page: &WebPage) {
+  match page.life().get_untracked() {
+    // A script that never ends.
+    Life::Stuck => page.stop(),
+    Life::Crashed(_) | Life::Failed(_) => page.reload(),
+    _ => {}
+  }
+}
+```
+
+Where the whole browser falls, it is started again and each page is loaded where it was. What was asked of a page that
+crashed is answered with `Error::Crashed`, and what is asked after waits until the page is back. Unless told, a page
+that nobody sees is hidden, as a tab in the back is, and does not sleep. One that no view ever showed goes on as if it
+were seen, for an agent to work in. `page.memory()` is what its processes take.
+
 ## An agent
 
 With the feature `mcp`, the page's tools are served by the app's own MCP server, beside lurq's:
@@ -195,7 +200,7 @@ fn serve(tree: &mut lurq::app::Tree, page: &lurq_browser::WebPage) {
 
 An agent has no scripts, cookies, storage or DevTools protocol unless it is given them (`Tool::Script`, `Tool::Cookies`,
 `Tool::Storage`, `Tool::Cdp`, of the scope `agent::FULL`): each reads the profile's sign-ins. `AgentOptions::by(&rules, ask)`
-has the same `Rules` decide for it.
+has the same `Rules` decide for it, and `page.ask(question)` puts to the person what they do not know.
 
 ## Try it
 

@@ -83,12 +83,15 @@ pub struct AgentOptions {
 
 impl AgentOptions {
   /// The rules say what the agent may use at a site (`Right::Agent` of the tool's name), and `ask` what they do not.
+  /// `WebPage::ask` has the person decide over the page.
   pub fn by(rules: &Rules, ask: impl Fn(Question) + Send + Sync + 'static) -> Self {
     let rules = rules.clone();
     Self {
       on_use: Arc::new(move |wanted| {
         let right = Right::Agent(wanted.tool.name().to_owned());
-        rules.settle(&wanted.address, right, wanted.reply, &ask);
+        if let Some(question) = rules.settle(&wanted.address, right, wanted.reply) {
+          ask(question);
+        }
       }),
       ..Default::default()
     }
@@ -243,6 +246,8 @@ fn line(entry: &Entry) -> String {
       };
       format!("{method} {} → {end}, {} ms", bare(address), took.as_millis())
     }
+    What::Crashed(crash) => format!("crashed: {:?}, {:?}", crash.of, crash.why),
+    What::Stuck => "the page does not answer".to_owned(),
     What::Note(text) => format!("note: {text}"),
     other => format!("{other:?}"),
   };
