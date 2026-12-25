@@ -69,6 +69,8 @@ mod card {
     time::{Duration, Instant},
   };
 
+  use super::super::device_request::device_of;
+
   /// A card, as wgpu names it.
   #[derive(Clone, Debug, PartialEq, Eq)]
   struct Card {
@@ -285,7 +287,7 @@ mod card {
       if Card::of(&adapter) != *card || surface.is_some_and(|surface| !adapter.is_surface_supported(surface)) {
         continue;
       }
-      if let Ok((device, queue)) = adapter.request_device(&describe(&adapter)).await {
+      if let Ok((device, queue)) = device_of(&adapter, &describe(&adapter)).await {
         return Some((adapter, device, queue));
       }
     }
@@ -317,7 +319,7 @@ mod card {
       wgpu::DeviceType::Cpu => 4,
     });
     for adapter in others {
-      if let Ok((device, queue)) = adapter.request_device(&describe(&adapter)).await {
+      if let Ok((device, queue)) = device_of(&adapter, &describe(&adapter)).await {
         return Some((adapter, device, queue));
       }
     }

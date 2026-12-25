@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+Added:
+
+- **`images::HardwareBufferFrames`: the frames of an app's own video decoder on Android are drawn from where the decoder left them.** Each is an `AHardwareBuffer`, as an `ImageReader` gives it, with the part of it that is the picture, its colors and a lease that is let go of once the graphics card has read it. The `wgpu` renderer reads it under Vulkan, through a sampler that converts its gray and color, into a texture that is drawn as any picture is; nothing goes through the program's memory. `images::hardware_buffer_frames_drawn()` says whether the device can, which is asked for with what it takes wherever lurq asks for one, after a lost one too. See [Android](docs/src/content/docs/android.md).
+
 Fixed:
 
 - **A page that takes the place of a video appears whole, and not only its first frame.** For half a second after a video has left the window its frames are still presented straight from the loop, and an animation or a transition that began with such a frame had its next one asked for by nothing: with the video gone the loop slept until the next input, the page as transparent as it starts. The next frame is asked for after that present too; on iOS, where the display's refreshes pace the frames, they go on for it, and it comes with the next one. A redraw asked for in the turn in which the half second ends is no longer left out either.

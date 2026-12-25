@@ -1,5 +1,7 @@
 # Shaders are text with LF line ends in every checkout: lurq reads and rewrites parts of them (the I420 shader).
 *.wgsl text eol=lf
+# What the NDK's compiler made of the shaders of Vulkan's own.
+*.spv binary
 docs/evidence/mcp-file-dialogs/run1/dialogs.json -text
 docs/evidence/mcp-file-dialogs/run1/dialogs.log -text
 docs/evidence/mcp-file-dialogs/run1/run.ps1 -text

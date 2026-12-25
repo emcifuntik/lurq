@@ -41,7 +41,7 @@ use windows::{
   core::{Interface, PCWSTR},
 };
 
-use super::{card_copies, card_frames};
+use super::{card_copies, card_frames, leases};
 use crate::{
   app::card_read::ON_THE_CARD,
   images::{
@@ -481,7 +481,7 @@ fn opened_frames(
   device: &wgpu::Device,
   frames: &CardFrames,
   picture: (u32, u32),
-  leases: &card_frames::Leases,
+  leases: &leases::Leases,
 ) -> card_frames::Opened {
   let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
     label: None,
@@ -515,7 +515,7 @@ fn a_decoder_of_the_apps_own_shows_frames_when_they_are_written_and_gets_its_tex
     return;
   };
   let mut decoder = Decoder::on_the_card_of(&device);
-  let leases = card_frames::Leases::default();
+  let leases = leases::Leases::default();
 
   // Two surfaces of gray and color apart, as a decoder gives them that cannot write one NV12 texture.
   let surfaces: Vec<_> = (0..2)
@@ -725,7 +725,7 @@ fn copied_frames(
   device: &wgpu::Device,
   frames: &CardFrames,
   picture: (u32, u32),
-  leases: &card_frames::Leases,
+  leases: &leases::Leases,
   readers: &mut card_copies::Readers,
 ) -> card_frames::Opened {
   let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -765,7 +765,7 @@ fn the_frames_of_a_decoder_on_another_card_come_through_memory() {
     return;
   };
   let mut decoder = Decoder::on_the_card_of(&device);
-  let leases = card_frames::Leases::default();
+  let leases = leases::Leases::default();
   let mut readers = card_copies::Readers::default();
 
   // Two surfaces of gray and color apart, with a fence, copied through memory.
@@ -1109,7 +1109,7 @@ fn under_vulkan_the_frames_of_a_decoder_stay_on_the_card_but_for_one_nv12_textur
     LowPart: low,
     HighPart: high,
   });
-  let leases = card_frames::Leases::default();
+  let leases = leases::Leases::default();
   let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
     label: None,
     entries: &[],
@@ -1321,7 +1321,7 @@ fn under_vulkan_a_media_gives_red_green_and_blue_converted_on_the_card() {
   assert_eq!(frames.is_rgba(), !nv12);
 
   // The renderer takes the textures as they are: nothing is copied through memory.
-  let leases = card_frames::Leases::default();
+  let leases = leases::Leases::default();
   let mut readers = card_copies::Readers::default();
   let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
     label: None,

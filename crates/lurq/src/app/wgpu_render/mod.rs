@@ -16,9 +16,13 @@ mod extension;
 #[cfg(feature = "perf_profile")]
 mod gpu_timing;
 mod gradients;
+#[cfg(all(feature = "raster", any(target_os = "android", all(windows, test))))]
+mod hardware_buffers;
 #[cfg(all(test, feature = "raster"))]
 mod i420_tests;
 mod layers;
+#[cfg(all(feature = "raster", any(windows, target_os = "android")))]
+mod leases;
 #[cfg(all(
   test,
   feature = "raster",
@@ -308,6 +312,9 @@ enum CachedImageTexture {
   /// frame to draw drawn.
   #[cfg(windows)]
   Card(card_frames::Opened),
+  /// The frames of a video in its decoder's buffers, the newest of which is read into a texture.
+  #[cfg(target_os = "android")]
+  HardwareBuffers(hardware_buffers::Picture),
 }
 
 #[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
@@ -471,6 +478,9 @@ impl CachedImageTexture {
       Self::Card(opened) => {
         card_frames::of(image).is_some_and(|frames| opened.is_of(&frames, (image.image_width, image.image_height)))
       }
+      #[cfg(target_os = "android")]
+      Self::HardwareBuffers(picture) => hardware_buffers::of(image)
+        .is_some_and(|frames| picture.is_of(&frames, (image.image_width, image.image_height))),
     }
   }
 }
@@ -485,7 +495,11 @@ fn is_card_frames(image: &crate::images::ImageCmd) -> bool {
       .as_ref()
       .is_some_and(|native| native.backend() == crate::images::NativeImageBackend::CardFrames)
   }
-  #[cfg(not(windows))]
+  #[cfg(target_os = "android")]
+  {
+    hardware_buffers::of(image).is_some()
+  }
+  #[cfg(not(any(windows, target_os = "android")))]
   {
     let _ = image;
     false
@@ -576,8 +590,11 @@ pub struct WgpuRenderEngine {
   #[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
   retired_card_frames: Vec<CachedImageTexture>,
   /// The leases of the card's frames that are drawn no more, until the card has finished with them.
-  #[cfg(all(feature = "raster", windows))]
-  card_leases: card_frames::Leases,
+  #[cfg(all(feature = "raster", any(windows, target_os = "android")))]
+  card_leases: leases::Leases,
+  /// What reads a decoder's buffers, once there is one to read; the inner `None` where the device cannot.
+  #[cfg(all(feature = "raster", target_os = "android"))]
+  hardware_buffer_reader: Option<Option<hardware_buffers::Reader>>,
   /// A device on each of the machine's cards, for frames the renderer's own card does not open.
   #[cfg(all(feature = "raster", windows))]
   card_readers: card_copies::Readers,
@@ -1007,8 +1024,7 @@ impl WgpuDevice {
       .adapter(instance, surface)
       .await
       .map_err(|error| WgpuDeviceError(format!("no suitable GPU adapter found: {error}")))?;
-    let (device, queue) = adapter
-      .request_device(&request.describe(&adapter))
+    let (device, queue) = device_request::device_of(&adapter, &request.describe(&adapter))
       .await
       .map_err(|error| WgpuDeviceError(format!("failed to create device: {error}")))?;
     Ok((adapter, device, queue))
@@ -1191,8 +1207,10 @@ impl WgpuRenderEngine {
       image_texture_cache: std::collections::HashMap::new(),
       #[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
       retired_card_frames: Vec::new(),
-      #[cfg(all(feature = "raster", windows))]
-      card_leases: card_frames::Leases::default(),
+      #[cfg(all(feature = "raster", any(windows, target_os = "android")))]
+      card_leases: leases::Leases::default(),
+      #[cfg(all(feature = "raster", target_os = "android"))]
+      hardware_buffer_reader: None,
       #[cfg(all(feature = "raster", windows))]
       card_readers: card_copies::Readers::default(),
       #[cfg(feature = "raster")]
@@ -1484,6 +1502,15 @@ impl WgpuRenderEngine {
     {
       self.image_texture_cache.clear();
       self.image_clip_bind_groups.clear();
+    }
+    // What the images were read with and from goes when the card has done with it, before the device goes.
+    #[cfg(all(feature = "raster", target_os = "android"))]
+    {
+      self.hardware_buffer_reader = None;
+      match &self.queue {
+        Some(queue) if !lost => self.card_leases.let_go_after(queue),
+        _ => self.card_leases.let_go(),
+      }
     }
     self.clip_globals.clear();
     self.quad_clip_bind_groups.clear();
@@ -1855,7 +1882,7 @@ impl WgpuRenderEngine {
       return None;
     }
     let adapter = adapter.expect("no suitable GPU adapter found");
-    let made = pollster::block_on(adapter.request_device(&self.request.describe(&adapter)));
+    let made = pollster::block_on(device_request::device_of(&adapter, &self.request.describe(&adapter)));
     if made.is_err() && device_loss::happened() {
       return None;
     }
@@ -1988,6 +2015,8 @@ impl WgpuRenderEngine {
     // On Metal the buffer the system's decoder gives is drawn where it is.
     #[cfg(all(feature = "raster", any(target_os = "macos", target_os = "ios")))]
     crate::images::set_cv_pixel_buffer_frames_drawn(unsafe { device.as_hal::<wgpu_hal::api::Metal>() }.is_some());
+    #[cfg(all(feature = "raster", target_os = "android"))]
+    hardware_buffers::announce(&device);
 
     let format = self.configure_surface(surface, &adapter, &device);
     let config = self.surface_config.as_ref().unwrap();
@@ -3229,6 +3258,60 @@ impl RenderEngine for WgpuRenderEngine {
       }
     }
 
+    // On Android the newest frame in a decoder's buffer is read into the image's texture, by work of the card's of its
+    // own that is given to it before this frame's.
+    #[cfg(all(feature = "raster", target_os = "android"))]
+    if let (Some(image_bgl), Some(image_sampler)) = (self.image_bgl.as_ref(), self.image_sampler.as_ref()) {
+      let bind = |view: &wgpu::TextureView| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+          label: Some("lurq_hardware_buffer_frame_bg"),
+          layout: image_bgl,
+          entries: &[
+            wgpu::BindGroupEntry {
+              binding: 0,
+              resource: globals_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+              binding: 1,
+              resource: wgpu::BindingResource::TextureView(view),
+            },
+            wgpu::BindGroupEntry {
+              binding: 2,
+              resource: wgpu::BindingResource::Sampler(image_sampler),
+            },
+          ],
+        })
+      };
+      let mut reads = None;
+      for img in &list.images {
+        let Some(frames) = hardware_buffers::of(img) else {
+          continue;
+        };
+        let kept = self
+          .image_texture_cache
+          .get(&img.image_id)
+          .is_some_and(|cached| cached.is_compatible(img));
+        if !kept {
+          let picture = hardware_buffers::Picture::new(&frames, (img.image_width, img.image_height), &self.card_leases);
+          self
+            .image_texture_cache
+            .insert(img.image_id, CachedImageTexture::HardwareBuffers(picture));
+          self.image_clip_bind_groups.clear();
+        }
+        if let Some(CachedImageTexture::HardwareBuffers(picture)) = self.image_texture_cache.get_mut(&img.image_id) {
+          let reader = self
+            .hardware_buffer_reader
+            .get_or_insert_with(|| hardware_buffers::Reader::new(device));
+          if picture.read(reader.as_mut(), &mut reads, bind) {
+            self.image_clip_bind_groups.clear();
+          }
+        }
+      }
+      if let Some(reads) = reads {
+        queue.submit(std::iter::once(reads.finish()));
+      }
+    }
+
     #[cfg(feature = "raster")]
     let image_instance_buf = {
       self.scratch_image_instances.clear();
@@ -3946,6 +4029,8 @@ impl RenderEngine for WgpuRenderEngine {
                 // Nothing is sent to the card for a frame that is there already.
                 #[cfg(windows)]
                 CachedImageTexture::Card(_) => {}
+                #[cfg(target_os = "android")]
+                CachedImageTexture::HardwareBuffers(_) => {}
               }
 
               if !set_scissor(&mut pass, space.clip(img.clip), &space) {
@@ -3968,6 +4053,11 @@ impl RenderEngine for WgpuRenderEngine {
                 (CachedImageTexture::ExternalRgba { bind_group, view, .. }, None) => Some((bind_group, view, 0)),
                 #[cfg(any(target_os = "macos", target_os = "ios"))]
                 (CachedImageTexture::CvRgba { bind_group, view, .. }, None) => Some((bind_group, view, 0)),
+                #[cfg(target_os = "android")]
+                (CachedImageTexture::HardwareBuffers(picture), None) => match picture.drawn() {
+                  Some((bind_group, view)) => Some((bind_group, view, 0)),
+                  None => continue,
+                },
                 _ => None,
               };
 
@@ -4243,7 +4333,7 @@ impl RenderEngine for WgpuRenderEngine {
       .map(|context| context.phase(crate::app::profiler::Phase::RenderSubmit));
     queue.submit(std::iter::once(encoder.finish()));
     // The card's frames that were drawn before this one are let go of once the card has done this far.
-    #[cfg(all(feature = "raster", windows))]
+    #[cfg(all(feature = "raster", any(windows, target_os = "android")))]
     self.card_leases.let_go_after(queue);
     // The textures the frame blurred backdrops into hold them from here on.
     if let Some(compositor) = self.layer_compositor.as_mut() {
@@ -5793,6 +5883,14 @@ fn canvas_image_flag(native: &Option<crate::images::NativeImageData>) -> f32 {
     .as_ref()
     .and_then(crate::images::NativeImageData::card_frames)
     .is_some_and(|frames| frames.is_rgba())
+  {
+    return 1.;
+  }
+  // So are the bytes a decoder's buffer was read into.
+  #[cfg(target_os = "android")]
+  if native
+    .as_ref()
+    .is_some_and(|n| n.backend() == crate::images::NativeImageBackend::HardwareBufferFrames)
   {
     return 1.;
   }

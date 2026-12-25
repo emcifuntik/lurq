@@ -12,7 +12,7 @@ use windows::Win32::{
   Graphics::Direct3D12::{ID3D12Fence, ID3D12Resource},
 };
 
-use super::{card_copies, card_frames};
+use super::{card_copies, card_frames, leases};
 use crate::images::{CardFrames, SharedFrame, SharedFrames};
 
 /// A device of Direct3D 12 on the card `card`, or on any where `card` is `None`, with its card.
@@ -212,7 +212,7 @@ fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> 
 struct Lurq<'a> {
   device: &'a wgpu::Device,
   queue: &'a wgpu::Queue,
-  leases: card_frames::Leases,
+  leases: leases::Leases,
   opened: Option<card_frames::Opened>,
 }
 
@@ -294,7 +294,7 @@ fn frames_of_another_renderer_are_drawn_by(lurq_device: &wgpu::Device, lurq_queu
   let mut lurq = Lurq {
     device: lurq_device,
     queue: lurq_queue,
-    leases: card_frames::Leases::default(),
+    leases: leases::Leases::default(),
     opened: None,
   };
   let shared = SharedFrames::with_textures(2);

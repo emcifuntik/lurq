@@ -93,6 +93,9 @@ pub enum NativeImageBackend {
   WgpuExternalRgba,
   #[cfg(any(target_os = "macos", target_os = "ios"))]
   MacosCvPixelBufferNv12,
+  /// Frames in `AHardwareBuffer`s: [`HardwareBufferFrames`](super::HardwareBufferFrames).
+  #[cfg(target_os = "android")]
+  HardwareBufferFrames,
 }
 
 #[derive(Clone)]
@@ -1096,6 +1099,11 @@ impl NativeImageData {
       return frames.count();
     }
 
+    #[cfg(target_os = "android")]
+    if let Some(frames) = self.payload::<super::HardwareBufferFrames>() {
+      return frames.count();
+    }
+
     self.version.load(Ordering::Acquire)
   }
 
@@ -1120,6 +1128,11 @@ impl NativeImageData {
       return;
     }
 
+    #[cfg(target_os = "android")]
+    if self.payload::<super::HardwareBufferFrames>().is_some() {
+      return;
+    }
+
     self.version.fetch_add(1, Ordering::Release);
   }
 
@@ -1139,6 +1152,10 @@ impl NativeImageData {
     }
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     if let Some(frames) = self.payload::<CvPixelBufferFrames>() {
+      return Some(frames.wakers());
+    }
+    #[cfg(target_os = "android")]
+    if let Some(frames) = self.payload::<super::HardwareBufferFrames>() {
       return Some(frames.wakers());
     }
     None
@@ -1219,6 +1236,21 @@ impl NativeImageData {
       height,
       ImagePixelFormat::Nv12,
       NativeImageBackend::MacosCvPixelBufferNv12,
+      frames,
+      true,
+    )
+  }
+}
+
+#[cfg(target_os = "android")]
+impl NativeImageData {
+  /// An image of `frames`, whose picture is `width` by `height`: drawn again by itself as frames come.
+  pub fn from_hardware_buffer_frames(width: u32, height: u32, frames: super::HardwareBufferFrames) -> Self {
+    Self::new_with_continuous_redraw(
+      width,
+      height,
+      ImagePixelFormat::Nv12,
+      NativeImageBackend::HardwareBufferFrames,
       frames,
       true,
     )

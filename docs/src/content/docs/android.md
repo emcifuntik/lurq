@@ -53,6 +53,42 @@ Two things in the manifest, both as the demo has them:
   app what they are from a keyboard with keys. Of a long text the keyboard is given the part around the caret.
 - **Fonts.** The system's are loaded from `/system/fonts`; Roboto and the Noto families are the generic ones.
 - **Touch, momentum, the coarse pointer and Android's back** are the same code as on iOS and in the browser.
+- **The frames of the app's own video decoder.** What `MediaCodec` renders into the surface of an `ImageReader` stays
+  on the graphics card: see below.
+
+## A video's frames in hardware buffers
+
+An app that decodes a video by itself shows its frames where the decoder left them: each is an `AHardwareBuffer`, which
+the `wgpu` renderer reads with the graphics card, under Vulkan.
+
+```rust
+use lurq::images::{
+  CardCrop, HardwareBuffer, HardwareBufferFrame, HardwareBufferFrames, NativeImageData, YuvColors,
+  hardware_buffer_frames_drawn,
+};
+
+let frames = HardwareBufferFrames::new();
+let image = NativeImageData::from_hardware_buffer_frames(1280, 720, frames.clone()).image_data();
+
+// For each image the reader gives. `held` closes the `AImage` when it is dropped.
+let buffer = unsafe { HardwareBuffer::retain(hardware_buffer) };
+let crop = CardCrop { left: 0, top: 0, width: 1280, height: 720 };
+frames.show(HardwareBufferFrame::of(buffer).crop(crop).colors(YuvColors::BT709).lease(held));
+```
+
+- **Ask first.** `hardware_buffer_frames_drawn()` says whether the renderer's device takes such buffers: Vulkan with
+  `VK_ANDROID_external_memory_android_hardware_buffer` and `samplerYcbcrConversion`. It says no before the first window
+  has its device, and for a device the app gave (`with_device`) that was not made with both. Where it says no, give the
+  frames in an image of memory (`ImageData::streaming_nv12`).
+- **A frame that is shown is written.** There is no fence to give with it: one of `AImageReader_acquireNextImageAsync`
+  is waited for before.
+- **The lease** goes once another frame was shown and the card has read this one. Two images are held at a time, a third
+  for as long as the card reads: the reader has these to spare beside its decoder's.
+- **The colors** are the ones the frame says, BT.709 of the video range without a word. What the driver suggests for a
+  buffer is not asked.
+- **The buffer** is of one layer, made to be sampled (`AImageReader_newWithUsage` with
+  `AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE`) and not protected.
+- **What cannot be read** draws nothing, and `frames.way()` is `CardFramesWay::Nowhere`.
 
 ## What is not done
 
